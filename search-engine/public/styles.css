@@ -227,6 +227,13 @@ body { font-size: 13.5px; line-height: 1.55; }
 .results-header { margin-bottom: 20px; }
 .search-summary { font-size: 20px; font-weight: 700; color: var(--text); margin-bottom: 6px; letter-spacing: -0.3px; }
 .search-meta { font-size: 13px; color: var(--text-muted); }
+.clear-row { margin-bottom: 8px; }
+.btn-clear {
+  background: transparent; border: 1px solid var(--border); color: var(--text-muted);
+  padding: 7px 14px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 500;
+  font-family: var(--font); transition: all 0.2s;
+}
+.btn-clear:hover { color: var(--text); border-color: var(--accent); background: var(--surface-hover); }
 
 /* AI Answer (Zero-Click Answer) — в стиле Google AI Overviews, Perplexity */
 .ai-answer {

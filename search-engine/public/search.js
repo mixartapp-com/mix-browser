@@ -30,6 +30,7 @@
   const elAiFactsList = document.getElementById('aiFactsList');
   const elAiEntities = document.getElementById('aiEntities');
   const elAiEntityChips = document.getElementById('aiEntityChips');
+  const elBtnClearResults = document.getElementById('btnClearResults');
 
   let currentQuery = '';
   let currentRegion = 'ru';
@@ -139,6 +140,17 @@
     elSettingsPanel.style.display = elSettingsPanel.style.display === 'block' ? 'none' : 'block';
   }
 
+  function backToStart() {
+    elResultsView.style.display = 'none';
+    elStartView.style.display = 'flex';
+    currentQuery = '';
+    currentOffset = 0;
+    elInput.value = '';
+    elInput.focus();
+    elBtnClearResults.style.display = 'none';
+  }
+  elBtnClearResults.addEventListener('click', backToStart);
+
   async function onSubmit(e) {
     e.preventDefault();
     const q = elInput.value.trim();
@@ -199,6 +211,7 @@
     `;
     elResultsView.style.display = 'block';
     elStartView.style.display = 'none';
+    elBtnClearResults.style.display = 'block';
     elInstantAnswer.style.display = 'none';
     elAiAnswer.style.display = 'none';
     elRelatedQuestions.style.display = 'none';
@@ -229,6 +242,7 @@
   function showStart() {
     elStartView.style.display = 'flex';
     elResultsView.style.display = 'none';
+    elBtnClearResults.style.display = 'none';
   }
 
   function renderResults(data) {
