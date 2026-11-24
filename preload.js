@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Tor ===
   torStatus: () => ipcRenderer.invoke('browser:tor-status'),
   platform: () => ipcRenderer.invoke('browser:platform'),
+  appVersion: () => ipcRenderer.invoke('browser:app-version'),
 
   // === Состояние ===
   saveWindowState: (state) => ipcRenderer.invoke('browser:save-window-state', state),

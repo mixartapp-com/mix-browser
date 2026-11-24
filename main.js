@@ -1334,6 +1334,7 @@ ipcMain.handle('browser:tor-status', () => {
 });
 
 ipcMain.handle('browser:platform', () => process.platform);
+ipcMain.handle('browser:app-version', () => ({ version: app.getVersion(), isPackaged: app.isPackaged }));
 
 // --- Автообновление ---
 const { checkForUpdates, downloadUpdate, installUpdate } = require('./scripts/auto-updater');
