@@ -429,6 +429,13 @@
       margin-top: 26px; font-size: 11.5px; color: var(--text-muted); text-align: center;
       font-variant-numeric: tabular-nums;
     }
+    .settings-search-wrap { margin: -4px 0 14px; }
+    .settings-search-wrap input[type="text"] {
+      width: 100%; padding: 9px 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--panel); color: var(--text);
+      font-size: 13px; outline: none; transition: all 0.2s;
+    }
+    .settings-search-wrap input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
 
     /* ===== ПАНЕЛИ ФУНКЦИЙ (Пароли, История, Закладки, Загрузки) ===== */
     .feature-panel {
@@ -1019,6 +1026,7 @@
   <div class="modal-backdrop" id="modalSettings" role="dialog" aria-modal="true" aria-label="Настройки">
     <div class="modal-card">
       <h3>Настройки MIX Browser</h3>
+      <div class="settings-search-wrap"><input type="text" id="settingsSearch" placeholder="Поиск в настройках…" aria-label="Поиск в настройках" autocomplete="off" /></div>
       <div class="section-title">Безопасность</div>
       <div class="setting">
         <label>
@@ -1355,6 +1363,7 @@
     const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
     const elBtnFindInPage = document.getElementById('btnFindInPage');
     const elSettingsFooter = document.getElementById('settingsFooter');
+    const elSettingsSearch = document.getElementById('settingsSearch');
 
     // Переменные состояния
     let tabs = [];
@@ -1873,6 +1882,8 @@ elBtnCompressData.addEventListener('click', compressData);
       // Настройки
       elBtnSettings.addEventListener('click', () => {
         renderConfig();
+        elSettingsSearch.value = '';
+        filterSettingsByQuery('');
         elModal.classList.add('open');
       });
       document.getElementById('btnCloseSettings').addEventListener('click', () => elModal.classList.remove('open'));
@@ -3014,6 +3025,19 @@ elBtnCompressData.addEventListener('click', compressData);
       elDotAd.className = 'dot ' + (config.adBlockEnabled ? 'on' : 'off');
       elDotTrack.className = 'dot ' + (config.trackerBlockEnabled ? 'on' : 'off');
     }
+
+    // --- Поиск в настройках ---
+    function filterSettingsByQuery(q) {
+      const card = elModal.querySelector('.modal-card');
+      if (!card) return;
+      card.querySelectorAll('.section-title, .setting, .ie-row').forEach((item) => {
+        const text = (item.textContent || '').toLowerCase();
+        item.style.display = q && !text.includes(q) ? 'none' : '';
+      });
+    }
+    elSettingsSearch.addEventListener('input', () => {
+      if (elModal.classList.contains('open')) filterSettingsByQuery((elSettingsSearch.value || '').trim().toLowerCase());
+    });
 
     // --- Настройки ---
     function renderConfig() {
