@@ -821,6 +821,7 @@
     <div class="zen-bar" id="zenBar" role="toolbar" aria-label="Адресная строка (Zen-режим)">
       <button type="button" class="zen-toggle" id="zenToggle" title="Выйти из Zen-режима (F8)" aria-label="Выйти из Zen-режима">⌘</button>
       <input type="text" id="zenAddress" placeholder="Введите адрес или поиск" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Zen-адресная строка" />
+      <button type="button" class="bookmark-star" id="zenBookmarkStar" title="Добавить/убрать закладку" aria-label="Добавить/убрать закладку">⭐</button>
     </div>
 
     <!-- Табы (сверху) -->
@@ -1815,8 +1816,9 @@
       // Найти на странице (поиск на вкладке)
       elBtnFindInPage.addEventListener('click', openFind);
 
-      // Закладки: звёздочка в адресной строке; статус-бар — копирование URL
+      // Закладки: звёздочки в адресной строке (обычная + Zen); статус-бар — копирование URL
       elBookmarkStar.addEventListener('click', toggleBookmarkStar);
+      document.getElementById('zenBookmarkStar').addEventListener('click', toggleBookmarkStar);
       elTxtUrl.addEventListener('click', copyActiveUrl);
 
       // Панель комбинаций клавиш
@@ -1971,6 +1973,7 @@ elBtnCompressData.addEventListener('click', compressData);
     async function loadHistory() {
       try {
         const history = await window.mixAPI.historyGet({});
+        if (Array.isArray(history)) history.sort((a, b) => (b.lastVisit || 0) - (a.lastVisit || 0));
         if (!history || history.length === 0) {
           elHistoryContent.innerHTML = `
             <div class="feature-content empty-state">
@@ -2894,11 +2897,13 @@ elBtnCompressData.addEventListener('click', compressData);
         // Плавающая адресная строка вместо скрытого toolbar
         elZenAddress.value = document.getElementById('address').value || config.homepage;
         elAddress = elZenAddress;
+        updateBookmarkStar(elZenAddress.value);
       } else {
         // Возврат в обычный режим: toolbar вернётся, переносим значение адреса
         document.getElementById('address').value = elZenAddress.value;
         elAddress = document.getElementById('address');
         updateChip(elAddress.value);
+        updateBookmarkStar(elAddress.value);
       }
       updateTorBtnState(curTab() ? curTab().tor : config.torEnabled);
       saveSessionState();
