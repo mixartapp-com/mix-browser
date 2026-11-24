@@ -76,11 +76,8 @@
       "unicode": true,
       "uninstallDisplayName": "MIX Browser",
       "uninstallerIcon": "assets/icon.ico",
-      "text": {
-        "title": "MIX Browser",
-        "introductionText": "Установка MIX Browser на ваш компьютер.",
-        "runAfterFinishButton": "Запустить MIX Browser"
-      }
+      "installerIcon": "assets/icon.ico",
+      "deleteAppDataOnUninstall": true
     },
     "win": {
       "target": [
