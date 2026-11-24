@@ -658,6 +658,13 @@
         .toast .tt-path { display: block; margin-top: 2px; color: var(--text-muted); font-size: 11px; word-break: break-all; }
     .toast.show { display: block; opacity: 1; transform: translateY(0) scale(1); animation: toastIn 0.25s ease-out; }
     @keyframes toastIn { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    .toast-close {
+      position: absolute; top: 6px; right: 8px;
+      background: none; border: none; color: var(--text-muted); font-size: 14px;
+      cursor: pointer; line-height: 1; padding: 2px; border-radius: 6px; opacity: 0; transition: opacity 0.15s;
+    }
+    .toast.show .toast-close { opacity: 0.7; }
+    .toast-close:hover { color: var(--danger); opacity: 1; }
 
     /* ===== ПОЛИШИНГ — УЛУЧШЕНИЯ ИНТЕРФЕЙСА ===== */
     .tab:focus-visible, .new-tab:focus-visible, .ctx-item:focus-visible, .ac-item:focus-visible,
@@ -1338,6 +1345,12 @@
         pathEl.textContent = path;
         elShotToast.appendChild(pathEl);
       }
+      const closeEl = document.createElement('button');
+      closeEl.type = 'button';
+      closeEl.className = 'toast-close';
+      closeEl.textContent = '×';
+      closeEl.addEventListener('click', () => elShotToast.classList.remove('show'));
+      elShotToast.appendChild(closeEl);
       elShotToast.classList.add('show');
       setTimeout(() => elShotToast.classList.remove('show'), 3200);
     }
@@ -1869,10 +1882,12 @@ elBtnCompressData.addEventListener('click', compressData);
       elHistoryPanel.classList.remove('open');
       elBookmarksPanel.classList.remove('open');
       elDownloadsPanel.classList.remove('open');
+      stopDownloadsRefresh();
     }
     function closePanelById(id) {
       const el = document.getElementById(id);
       if (el) el.classList.remove('open');
+      if (id === 'downloadsPanel') stopDownloadsRefresh();
     }
     document.querySelectorAll('.feature-header button.panel-close').forEach((b) => {
       b.addEventListener('click', () => closePanelById(b.dataset.close));
@@ -2044,8 +2059,15 @@ elBtnCompressData.addEventListener('click', compressData);
     async function toggleDownloads() {
       closeAllPanels();
       elDownloadsPanel.classList.add('open');
+      startDownloadsRefresh();
       await loadDownloads();
     }
+    let downloadsRefreshTimer = null;
+    function startDownloadsRefresh() {
+      stopDownloadsRefresh();
+      downloadsRefreshTimer = setInterval(() => { if (document.getElementById('downloadsPanel').classList.contains('open')) loadDownloads().catch(() => { /* ignore */ }); }, 5000);
+    }
+    function stopDownloadsRefresh() { if (downloadsRefreshTimer) { clearInterval(downloadsRefreshTimer); downloadsRefreshTimer = null; } }
 
     async function loadDownloads() {
       try {
