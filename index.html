@@ -842,6 +842,8 @@
 
       <!-- Функциональные кнопки -->
       <div class="toolbar-actions">
+        <!-- Найти на странице -->
+        <button class="btn btn-icon" id="btnFindInPage" title="Найти на странице (Ctrl+F)" aria-label="Найти на странице">🔎</button>
         <!-- Менеджер паролей -->
         <button class="btn btn-icon" id="btnPasswords" title="Пароли (Ctrl+Shift+L)" aria-label="Пароли">🔒</button>
         <!-- История -->
@@ -1309,6 +1311,7 @@
     const elIeExtensionsList = document.getElementById('ieExtensionsList');
     const elBtnShortcuts = document.getElementById('btnShortcuts');
     const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
+    const elBtnFindInPage = document.getElementById('btnFindInPage');
 
     // Переменные состояния
     let tabs = [];
@@ -1779,6 +1782,9 @@
       document.getElementById('iePasswordsExportJson').addEventListener('click', () => ieExport('passwords', 'json'));
       document.getElementById('iePasswordsExportCsv').addEventListener('click', () => ieExport('passwords', 'csv'));
       document.getElementById('iePasswordsImport').addEventListener('click', () => ieImport('passwords'));
+
+      // Найти на странице (поиск на вкладке)
+      elBtnFindInPage.addEventListener('click', openFind);
 
       // Панель комбинаций клавиш
       elBtnShortcuts.addEventListener('click', toggleShortcuts);
@@ -2557,6 +2563,14 @@ elBtnCompressData.addEventListener('click', compressData);
       pinnedOnly() {
         pinnedOnlyMode = !pinnedOnlyMode;
         renderTabs();
+        // Если активная вкладка стала скрытой — активируем ближайшую закреплённую
+        if (pinnedOnlyMode) {
+          const active = tabs.find((t) => t.id === activeTabId);
+          if (active && !active.pinned) {
+            const next = tabs.find((t) => t.pinned);
+            if (next) setActiveTab(next.id);
+          }
+        }
         elTabContextMenu.classList.remove('open');
       },
       togglePin(id) {
