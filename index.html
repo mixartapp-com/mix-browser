@@ -956,6 +956,7 @@
     <div class="ctx-item" onclick="window.mixTabActions.pinTab()"><span class="icon">📌</span><span class="label">Закрепить вкладку</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.newTabHere()"><span class="icon">+</span><span class="label">Новая вкладка</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.bookmarkTab()"><span class="icon">🔖</span><span class="label">Добавить в закладки</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.copyUrl()"><span class="icon">🔗</span><span class="label">Скопировать URL</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.newWindowTab()"><span class="icon">↗</span><span class="label">Открыть в новом окне</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.openIncognito()"><span class="icon">🕵</span><span class="label">Открыть инкогнито (новое окно)</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.savePdf()"><span class="icon">💾</span><span class="label">Сохранить PDF как файл</span></div>
@@ -2640,6 +2641,18 @@ elBtnCompressData.addEventListener('click', compressData);
         if (!t) return;
         mixApi.bookmarksAdd(t.url, t.title).then(() => updateBookmarkStar(t.url)).catch(() => { /* ignore */ });
         showShotToast('⭐ Добавлено в закладки');
+        elTabContextMenu.classList.remove('open');
+      },
+      copyUrl() {
+        const t = tabs.find(x => x.id === contextMenuTabId);
+        if (!t) return;
+        const saved = t.url;
+        // Временно устанавливаем активную вкладку, чтобы copyActiveUrl взял её URL
+        const prev = activeTabId;
+        activeTabId = t.id;
+        copyActiveUrl();
+        activeTabId = prev;
+        void saved;
         elTabContextMenu.classList.remove('open');
       },
       pinTab() {
