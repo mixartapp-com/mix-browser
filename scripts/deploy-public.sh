@@ -12,6 +12,8 @@ fi
 
 cd "$(dirname "$0")/.."
 
+mkdir -p logs
+
 echo "[MIX] Генерация самоподписанного TLS-сертификата..."
 node -e "const {generateSelfSignedCert}=require('./search-engine/https-cert'); generateSelfSignedCert();"
 
@@ -38,5 +40,5 @@ echo "[MIX] Настройте nginx по файлу nginx-mix.conf для SSL-�
 echo "[MIX] Для Let's Encrypt: certbot --nginx -d mix-search.local"
 echo "[MIX] Откройте в браузере: https://localhost:3457"
 
-# Создаем папку логов если нет
-mkdir -p logs
+# Папка logs создаётся в начале (перед запуском сервера)
+true

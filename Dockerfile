@@ -5,7 +5,7 @@ FROM node:20-alpine
 # Метаданные
 LABEL maintainer="MIX Team"
 LABEL description="MIX Search Engine — приватный поисковый движок"
-LABEL version="1.1.0"
+LABEL version="1.2.0"
 
 # Рабочая директория
 WORKDIR /app

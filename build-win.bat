@@ -1,4 +1,4 @@
 @echo off
-cd /d d:\Projects\Devs\mix
+cd /d "%~dp0.."
 node node_modules\.bin\electron-builder --win
 exit %errorlevel%

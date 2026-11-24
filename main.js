@@ -72,7 +72,7 @@ function startSearchServer() {
   const dataDir = path.join(userData, 'search-data');
   const bundledDataDir = path.join(__dirname, 'search-engine', 'data');
   const versionFile = path.join(dataDir, '.version');
-  const bundledVersion = '1.1.0';
+  const bundledVersion = '1.2.0';
   let needsUpdate = true;
   if (fs.existsSync(dataDir) && fs.existsSync(versionFile)) {
     try {
