@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build output
+release/
+dist/
+out/
+
+# Data files
+search-engine/data/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Electron
+*.asar
+*.asar.unpacked
+
+# Capacitor
+android/
+ios/
+ios/App/
+android/app/
+
+# Misc
+*.tmp
+*.temp
+.env
+.env.local

@@ -1,0 +1,119 @@
+name: Cross-Platform Build
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [created]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm install
+      - run: node search-engine/init-index.js
+      - run: node scripts/test-search.js
+      - run: npm run audit  # <-- добавлено проверку уязвимостей
+      - run: npm run update-deps  # <-- автоматическое обновление зависимостей (опционально)
+      - run: npm run generate-sbom  # <-- генерация SBOM
+      - run: npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mix-browser-win
+          path: release/
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libnotify-dev libgconf-2-4 libnss3 libxss1 libasound2
+      - run: npm install
+      - run: node search-engine/init-index.js
+      - run: node scripts/test-search.js
+      - run: npm run audit  # <-- добавлено проверка уязвимостей
+      - run: npm run update-deps  # <-- автоматическое обновление зависимостей (опционально)
+      - run: npm run generate-sbom  # <-- генерация SBOM
+      - run: npm run dist:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mix-browser-linux
+          path: release/
+
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm install
+      - run: node search-engine/init-index.js
+      - run: node scripts/test-search.js
+      - run: npm run audit  # <-- добавлено проверка уязвимостей
+      - run: npm run update-deps  # <-- автоматическое обновление зависимостей (опционально)
+      - run: npm run generate-sbom  # <-- генерация SBOM
+      - run: npm run dist:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mix-browser-mac
+          path: release/
+
+  mobile-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm install
+      - run: npm run mobile:add:android
+      - run: npm run mobile:copy
+      - run: npm run mobile:sync
+      - name: Build Android (debug APK)
+        run: |
+          cd android
+          ./gradlew assembleDebug
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mix-browser-android
+          path: android/app/build/outputs/apk/debug/
+
+  mobile-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm install
+      - run: npm run mobile:add:ios
+      - run: npm run mobile:copy
+      - run: npm run mobile:sync
+      - name: Build iOS (debug)
+        run: |
+          cd ios
+          xcodebuild -scheme App -configuration Debug -sdk iphonesimulator -destination 'platform=iOS Simulator,OS=latest,name=iPhone 15' build
+        env:
+          XCODE_XCCONFIG_FILE: "debug.xcconfig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mix-browser-ios
+          path: ios/build/

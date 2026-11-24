@@ -1,0 +1,42 @@
+{
+  "name": "MIX Browser — Приватный поиск с Tor",
+  "short_name": "MIX Browser",
+  "description": "Кроссплатформенный приватный браузер с собственным поисковым движком, блокировкой рекламы и Tor-шифрованием",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait",
+  "scope": "/",
+  "lang": "ru",
+  "dir": "ltr",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["browser", "search", "privacy", "security"],
+  "shortcuts": [
+    {
+      "name": "Поиск",
+      "short_name": "Поиск",
+      "url": "/?action=search",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Настройки Tor",
+      "short_name": "Tor",
+      "url": "/?action=tor-settings",
+      "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

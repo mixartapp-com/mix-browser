@@ -1,0 +1,108 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+// API, доступное в окне браузера (window.mixAPI)
+contextBridge.exposeInMainWorld('mixAPI', {
+  // === Настройки ===
+  getConfig: () => ipcRenderer.invoke('browser:get-config'),
+  setConfig: (config) => ipcRenderer.invoke('browser:set-config', config),
+
+  // === Окна ===
+  newWindow: (opts) => ipcRenderer.invoke('browser:new-window', {
+    url: opts.url,
+    tor: opts.tor,
+    incognito: opts.incognito,
+  }),
+  openExternal: (url) => ipcRenderer.invoke('browser:open-external', url),
+
+  // === Скриншоты ===
+  screenshot: (id, rect) => ipcRenderer.invoke('browser:screenshot', { id, rect }),
+
+  // === Tor ===
+  torStatus: () => ipcRenderer.invoke('browser:tor-status'),
+  platform: () => ipcRenderer.invoke('browser:platform'),
+
+  // === Состояние ===
+  saveWindowState: (state) => ipcRenderer.invoke('browser:save-window-state', state),
+  onUrlChanged: (cb) => {
+    const handler = (_e, url) => cb(url);
+    ipcRenderer.on('url-changed', handler);
+    return () => ipcRenderer.removeListener('url-changed', handler);
+  },
+
+  // === Событие: открыть новую вкладку (из обработчика window.open) ===
+  onOpenNewTab: (cb) => {
+    const handler = (_e, url) => cb(url);
+    ipcRenderer.on('open-new-tab', handler);
+    return () => ipcRenderer.removeListener('open-new-tab', handler);
+  },
+
+  // === Пароли (Password Manager) ===
+  passwordsList: () => ipcRenderer.invoke('browser:passwords-list'),
+  passwordGet: (origin, username) => ipcRenderer.invoke('browser:password-get', { origin, username }),
+  passwordSet: (origin, username, password) => ipcRenderer.invoke('browser:password-set', { origin, username, password }),
+  passwordDelete: (origin, username) => ipcRenderer.invoke('browser:password-delete', { origin, username }),
+  passwordGenerate: (length) => ipcRenderer.invoke('browser:password-generate', { length }),
+  passwordsClear: () => ipcRenderer.invoke('browser:passwords-clear'),
+
+  // === Очистка данных (Clear browsing data) ===
+  clearData: (opts) => ipcRenderer.invoke('browser:clear-data', opts),
+
+  // === История (History) ===
+  historyGet: (filters) => ipcRenderer.invoke('browser:history-get', filters),
+  historyStats: () => ipcRenderer.invoke('browser:history-stats'),
+  historyClear: () => ipcRenderer.invoke('browser:history-clear'),
+  loadHistoryUrl: (url) => ipcRenderer.invoke('browser:load-history-url', { url }),
+
+  // === Закладки (Bookmarks) ===
+  bookmarksList: () => ipcRenderer.invoke('browser:bookmarks-list'),
+  bookmarksSearch: (query) => ipcRenderer.invoke('browser:bookmarks-search', { query }),
+  bookmarksAdd: (url, title) => ipcRenderer.invoke('browser:bookmarks-add', { url, title }),
+  bookmarksCreateFolder: (name) => ipcRenderer.invoke('browser:bookmarks-create-folder', { name }),
+  bookmarksRemove: (id) => ipcRenderer.invoke('browser:bookmarks-remove', { id }),
+  bookmarksMove: (id, folderId) => ipcRenderer.invoke('browser:bookmarks-move', { id, folderId }),
+  bookmarksToggle: (id) => ipcRenderer.invoke('browser:bookmarks-toggle', { id }),
+
+  // === Загрузки (Downloads) ===
+  downloadsList: () => ipcRenderer.invoke('browser:downloads-list'),
+  downloadsAdd: (url, filename, size) => ipcRenderer.invoke('browser:downloads-add', { url, filename, size }),
+  downloadsUpdate: (id, percent, status) => ipcRenderer.invoke('browser:downloads-update', { id, percent, status }),
+  downloadsRemove: (id) => ipcRenderer.invoke('browser:downloads-remove', { id }),
+  downloadsClear: () => ipcRenderer.invoke('browser:downloads-clear'),
+
+  // === История поиска (Search History) ===
+  searchHistoryGet: (query) => ipcRenderer.invoke('browser:search-history-get', { query }),
+  searchHistoryAdd: (query, resultCount, source) => ipcRenderer.invoke('browser:search-history-add', { query, resultCount, source }),
+  searchHistoryClear: () => ipcRenderer.invoke('browser:search-history-clear'),
+
+  // === Сессия (Session Restore) ===
+  sessionSave: (tabs) => ipcRenderer.invoke('browser:session-save', { tabs }),
+  sessionGet: () => ipcRenderer.invoke('browser:session-get'),
+  sessionClear: () => ipcRenderer.invoke('browser:session-clear'),
+
+  // === Криптография ===
+  cryptoEncrypt: (value) => ipcRenderer.invoke('browser:crypto-encrypt', { value }),
+  cryptoDecrypt: (encrypted) => ipcRenderer.invoke('browser:crypto-decrypt', { encrypted }),
+
+  // === Импорт/экспорт данных (закладки, история, пароли) ===
+  exportData: (kind, format, opts) => ipcRenderer.invoke('browser:export-data', { kind, format, savePath: opts && opts.savePath }),
+  importData: (kind, opts) => ipcRenderer.invoke('browser:import-data', { kind, ...(opts || {}) }),
+  historyRemove: (url) => ipcRenderer.invoke('browser:history-remove-entry', { url }),
+
+  // === Расширения (Chrome Web Store + распакованные папки) ===
+  extensionsList: () => ipcRenderer.invoke('browser:extensions-list'),
+  extensionsAdd: (opts) => ipcRenderer.invoke('browser:extensions-add', opts || {}),
+  extensionsRemove: (id, path) => ipcRenderer.invoke('browser:extensions-remove', { id, path }),
+  extensionsDownloadCws: (extensionId) => ipcRenderer.invoke('browser:extensions-download-cws', { extensionId }),
+
+  // === Печать (PDF-сохранение) ===
+  savePdf: (base64, filename) => ipcRenderer.invoke('browser:save-pdf', { data: base64, filename }),
+
+  // === Безопасность соединения (сертификат хоста) ===
+  certificateInfo: (url) => ipcRenderer.invoke('browser:certificate-info', { url }),
+
+  // === Сжатие данных пользователя ===
+  compressData: () => ipcRenderer.invoke('browser:compress-data'),
+
+  // === Новости (RSS-фид) ===
+  newsFeed: () => ipcRenderer.invoke('browser:news-feed'),
+});

@@ -1,0 +1,4 @@
+https://example.com
+http://127.0.0.1:3456/about
+http://127.0.0.1:3456/search
+http://127.0.0.1:3456/tor

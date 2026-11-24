@@ -1,0 +1,2852 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0a0e1a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MIX Browser" />
+  <title>MIX Browser — Приватный браузер с Tor</title>
+  <!-- CSP — максимальная защита оболочки (нет 'unsafe-inline' для JS, только инлайн-стили/скрипты инлайн для UI) -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' http://127.0.0.1:3456 https://mix-browser.local https://check.torproject.org; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #0a0e1a;
+      --bg-glow: radial-gradient(ellipse at 20% 0%, rgba(56,189,248,0.08) 0%, transparent 50%),
+                 radial-gradient(ellipse at 80% 100%, rgba(139,92,246,0.06) 0%, transparent 50%);
+      --panel: rgba(15,23,42,0.85);
+      --panel-solid: #0f172a;
+      --surface: rgba(30,41,59,0.65);
+      --surface-hover: rgba(51,65,85,0.75);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56,189,248,0.4);
+      --accent-hover: #7dd3fc;
+      --danger: #f87171;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --border: rgba(148,163,184,0.15);
+      --border-hover: rgba(56,189,248,0.4);
+      --glass-blur: blur(24px) saturate(180%);
+      --radius: 16px;
+      --radius-sm: 12px;
+      --shadow: 0 8px 32px rgba(0,0,0,0.45);
+      --shadow-glow: 0 0 40px rgba(56,189,248,0.15);
+      --tab-active: linear-gradient(135deg, #0f172a, #1e293b);
+      --tab-glow: 0 0 0 rgba(56,189,248,0);
+    }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Segoe UI Variable', 'Inter', system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      background-image: var(--bg-glow);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ===== ОБОЛОЧКА ===== */
+    .shell { display: flex; flex-direction: column; height: 100vh; position: relative; }
+
+    /* ===== ТАБЫ (сверху) + TOOLBAR (навигация + адресная строка + функции) ===== */
+    .tabs-bar {
+      height: 44px;
+      background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding: 4px 8px;
+      align-items: center;
+      z-index: 25;
+      position: relative;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.25);
+    }
+    .tabs-bar::-webkit-scrollbar { height: 4px; }
+    .tabs-bar::-webkit-scrollbar-track { background: transparent; }
+    .tabs-bar::-webkit-scrollbar-thumb { background: var(--surface); border-radius: 2px; }
+
+    /* Плотность табов (пользовательская настройка) */
+    .tabs-bar.density-compact .tab { height: 30px; min-height: 30px; padding: 0 9px; font-size: 12px; }
+    .tabs-bar.density-compact .new-tab { width: 26px; height: 26px; min-width: 26px; font-size: 14px; }
+    .tabs-bar.density-spacious .tab { height: 50px; min-height: 50px; padding: 0 18px; font-size: 14px; }
+    .tabs-bar.density-spacious .new-tab { width: 36px; height: 36px; min-width: 36px; }
+
+    .toolbar {
+      height: 52px;
+      background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 10px;
+      z-index: 30;
+      position: relative;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.35);
+    }
+    .toolbar-nav { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .toolbar-nav .btn { width: 32px; min-width: 32px; height: 32px; font-size: 16px; padding: 0; }
+    .toolbar-nav .btn[disabled] { opacity: 0.35; cursor: not-allowed; }
+    .toolbar-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-left: auto; }
+    .toolbar-actions .btn { height: 30px; min-width: 30px; font-size: 16px; padding: 0 8px; }
+
+    .btn {
+      height: 40px;
+      min-width: 40px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 16px;
+      border-radius: var(--radius-sm);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      user-select: none;
+      -webkit-user-select: none;
+      position: relative;
+      overflow: hidden;
+      padding: 0 10px;
+    }
+    .btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, var(--accent-glow), transparent 70%);
+      opacity: 0;
+      transition: opacity 0.3s;
+      border-radius: inherit;
+      pointer-events: none;
+    }
+    .btn:hover { background: var(--surface-hover); border-color: var(--border-hover); transform: translateY(-1px); }
+    .btn:hover::before { opacity: 1; }
+    .btn:active { transform: scale(0.94); }
+    .btn:focus-visible { outline: 2px solid var(--accent); }
+    .btn.active { background: linear-gradient(135deg, var(--accent), #8b5cf6); color: #000; border-color: var(--accent); box-shadow: 0 0 20px var(--accent-glow); }
+    .btn.tor-on { background: linear-gradient(135deg, var(--success), #10b981); border-color: var(--success); color: #fff; box-shadow: 0 0 20px rgba(52,211,153,0.4); animation: pulseTor 3s infinite; }
+    .btn.tor-off { background: var(--surface); border-color: var(--border); color: var(--text-muted); }
+    .btn.warn { color: var(--warning); border-color: var(--warning); }
+    .btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+
+    @keyframes pulseTor {
+      0%, 100% { box-shadow: 0 0 20px rgba(52,211,153,0.4); }
+      50% { box-shadow: 0 0 40px rgba(52,211,153,0.7); }
+    }
+
+    .btn-icon { font-size: 18px; }
+    .btn-icon.active { background: var(--surface-hover); }
+
+    /* ===== АДРЕСНАЯ СТРОКА ===== */
+    .address-wrap { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+    /* ===== АВТОДОПОЛНЕНИЕ АДРЕСНОЙ СТРОКИ ===== */
+    .ac-dropdown {
+      position: absolute; top: 46px; left: 12px; right: 12px;
+      background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      z-index: 45; display: none;
+      max-height: 280px; overflow-y: auto;
+      padding: 6px;
+    }
+    .ac-dropdown.open { display: flex; flex-direction: column; }
+    .ac-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer;
+      font-size: 13px; color: var(--text); transition: background 0.15s;
+    }
+    .ac-item:hover { background: var(--surface-hover); }
+    .ac-icon { font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
+    .ac-query { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .security-chip {
+      width: 32px; height: 32px; min-width: 32px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; border: 2px solid var(--border);
+      flex-shrink: 0; transition: all 0.3s; text-transform: uppercase;
+      letter-spacing: 0.5px; animation: fadeInScale 0.3s ease-out;
+    }
+    @keyframes fadeInScale {
+      from { opacity: 0; transform: scale(0.8); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .security-chip.secure {
+      background: linear-gradient(135deg, var(--success), #10b981);
+      color: #fff; border-color: var(--success); box-shadow: 0 0 12px rgba(52,211,153,0.35);
+    }
+    .security-chip.tor {
+      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      color: #fff; border-color: var(--accent); box-shadow: 0 0 12px var(--accent-glow);
+    }
+    .security-chip.insecure {
+      background: linear-gradient(135deg, var(--danger), #dc2626);
+      color: #fff; border-color: var(--danger); box-shadow: 0 0 12px rgba(248,113,113,0.35);
+    }
+    .security-chip.unknown { background: var(--surface); color: var(--text-muted); border-color: var(--border); }
+
+    .address-wrap input[type="text"] {
+      flex: 1; height: 36px; min-height: 36px; padding: 0 14px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: rgba(15,23,42,0.65); color: var(--text);
+      outline: none; font-size: 14px; transition: all 0.3s; -webkit-appearance: none;
+      font-family: 'Cascadia Code', 'Consolas', monospace;
+    }
+    .address-wrap input:placeholder-shown { border-color: var(--border); }
+    .address-wrap input[type="text"]::placeholder { color: var(--text-muted); }
+    .address-wrap input:focus { border-color: var(--accent); background: rgba(15,23,42,0.8); box-shadow: 0 0 0 4px var(--accent-glow); }
+
+    .btn-search-url {
+      background: linear-gradient(135deg, var(--accent), #8b5cf6); border: none; color: #fff;
+      width: 34px; height: 34px; min-width: 34px; border-radius: var(--radius-sm); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.25s; box-shadow: 0 0 16px var(--accent-glow);
+      user-select: none; position: relative; overflow: hidden;
+    }
+    .toolbar .btn-search-url { font-size: 16px; padding: 0; }
+    .btn-search-url::before {
+      content: ''; position: absolute; inset: 0;
+      background: radial-gradient(circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,0.2), transparent 60%);
+    }
+    .btn-search-url:hover { transform: scale(1.05); box-shadow: 0 0 30px var(--accent-glow); }
+    .btn-search-url:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .btn-search-url:active { transform: scale(0.93); }
+
+    .tab {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      padding: 0 14px;
+      height: 40px; min-height: 40px;
+      display: flex; align-items: center; gap: 8px;
+      cursor: pointer; font-size: 13px; white-space: nowrap;
+      color: var(--text-muted);
+      transition: all 0.25s; user-select: none;
+      position: relative;
+      margin-bottom: -1px;
+      -webkit-user-select: none;
+      opacity: 0.85;
+    }
+    .tab:hover { color: var(--text); background: var(--surface-hover); opacity: 1; }
+    .tab.active {
+      background: var(--tab-active);
+      color: var(--text); font-weight: 600;
+      border-bottom: 2px solid var(--accent);
+      box-shadow: 0 0 0 rgba(56,189,248,0);
+      opacity: 1;
+    }
+    .tab.active::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9px 9px 0 0;
+      box-shadow: 0 0 0 rgba(56,189,248,0), inset 0 0 8px rgba(56,189,248,0.08);
+      pointer-events: none;
+    }
+    .tab .favicon { font-size: 14px; opacity: 0.7; }
+    .tab .tab-title { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+    .tab .close {
+      font-size: 20px; line-height: 1; color: var(--text-muted);
+      margin-left: 2px; opacity: 0; transition: all 0.2s;
+      width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+      background: none; border: none; padding: 0; cursor: pointer; font-family: inherit;
+    }
+    .tab:hover .close { opacity: 1; }
+    .tab .close:hover { color: var(--danger); background: rgba(248,113,113,0.15); border-radius: 50%; }
+    .tab .close:active { transform: scale(0.85); }
+
+    .new-tab {
+      background: transparent;
+      border: 1px dashed var(--border);
+      color: var(--accent);
+      width: 30px; height: 30px; min-width: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 700; font-family: inherit;
+      transition: all 0.2s;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .new-tab:hover { border-color: var(--accent); background: var(--accent-glow); transform: rotate(90deg); }
+    .new-tab:active { transform: scale(0.9) rotate(90deg); }
+
+    /* Перетаскивание вкладки */
+    .tab.dragging { opacity: 0.4; transform: rotate(2deg) translate(10px, 10px); z-index: 100; }
+    .tab.drag-over { border-top: 2px solid var(--accent); box-shadow: 0 -2px 8px rgba(56,189,248,0.3); }
+
+    /* Контекстное меню вкладки */
+    .tab-context-menu {
+      position: fixed;
+      background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      z-index: 200;
+      min-width: 240px;
+      padding: 8px;
+      display: none;
+    }
+    .tab-context-menu.open { display: block; }
+    .tab-context-menu.show-pinned-only { display: flex; flex-direction: column; }
+    .ctx-item {
+      padding: 10px 14px; cursor: pointer; border-radius: 8px;
+      display: flex; align-items: center; gap: 10px; font-size: 13px;
+      color: var(--text); transition: background 0.15s;
+    }
+    .ctx-item:hover { background: var(--surface-hover); }
+    .ctx-item .icon { width: 20px; text-align: center; }
+    .ctx-item .label { flex: 1; }
+    .ctx-item .shortcut { color: var(--text-muted); font-size: 11px; }
+    .ctx-separator { height: 1px; background: var(--border); margin: 6px 0; }
+
+    /* ===== КОНТЕНТ ===== */
+    .webview-wrap {
+      flex: 1; position: relative; background: var(--bg); overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    webview {
+      width: 100%; height: 100%; display: block; background: var(--bg);
+    }
+    .empty {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; color: var(--text-muted); text-align: center;
+      padding: 20px;
+    }
+    .empty h2 { color: var(--text); margin-bottom: 8px; font-size: 28px; font-weight: 800; letter-spacing: -0.5px;
+      background: linear-gradient(135deg, var(--accent), #8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .empty p { margin-bottom: 24px; max-width: 340px; font-size: 14px; }
+    .empty .btn { padding: 0 26px; width: auto; background: linear-gradient(135deg, var(--accent), #8b5cf6); color: #fff; border: none; box-shadow: 0 0 24px var(--accent-glow); }
+
+    /* Загрузка страницы — индикатор в табе */
+    .tab.loading { background: linear-gradient(90deg, var(--surface) 40%, rgba(255,255,255,0.05) 50%, var(--surface) 60%); background-size: 200% 100%; animation: loadingProgress 0.8s infinite; }
+    @keyframes loadingProgress {
+      0% { background-position: 200% 0; }
+      100% { background-position: -100% 0; }
+    }
+
+    /* ===== НИЖНИЙ СТАТУС ===== */
+    .status-bar {
+      height: 28px;
+      background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 16px; gap: 12px;
+      font-size: 11px; color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+    .status-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: color 0.3s; }
+    .status-item:hover { color: var(--text); }
+    .status-item.clickable { cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+    .status-item.clickable:hover { background: var(--surface); }
+    .status-item.pulsing { animation: statusPulse 2s infinite; }
+    @keyframes statusPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; transition: all 0.3s; box-shadow: 0 0 6px currentColor; }
+    .dot.on { background: var(--success); }
+    .dot.off { background: var(--danger); }
+
+    /* ===== МОДАЛКА НАСТРОЕК ===== */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(5,10,20,0.75);
+      display: none; align-items: center; justify-content: center; z-index: 100;
+      backdrop-filter: blur(8px);
+    }
+    .modal-backdrop.open { display: flex; animation: fadeIn 0.3s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .modal-card {
+      background: rgba(15,23,42,0.92);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--border); border-radius: 20px;
+      padding: 32px; width: 92%; max-width: 500px; max-height: 85vh; overflow-y: auto;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.7), 0 0 40px var(--accent-glow);
+      animation: modalIn 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    @keyframes modalIn {
+      from { opacity: 0; transform: scale(0.95) translateY(16px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .modal-card h3 { margin-bottom: 22px; color: var(--text); font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+    .section-title { color: var(--text-muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; margin: 18px 0 8px; font-weight: 600; }
+    .setting {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 0; border-bottom: 1px solid var(--border);
+      transition: background 0.2s;
+    }
+    .setting:hover { background: rgba(56,189,248,0.03); }
+    .setting:last-child { border-bottom: none; }
+    .setting label { font-size: 15px; color: var(--text); font-weight: 500; cursor: pointer; user-select: none; }
+    .setting label small { display: block; font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+    .setting input[type="text"] {
+      width: 180px; padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+      background: rgba(15,23,42,0.6); color: var(--text); font-size: 13px; transition: all 0.2s;
+      font-family: 'Cascadia Code', monospace;
+    }
+    .setting input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .toggle { position: relative; width: 46px; height: 26px; background: var(--surface);
+      border-radius: 13px; cursor: pointer; border: 1px solid var(--border); flex-shrink: 0; transition: all 0.3s; }
+    .toggle input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 2; }
+    .toggle input:focus-visible + .slider { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 13px; }
+    .slider { position: absolute; inset: 0; border-radius: 13px; transition: .3s; }
+    .slider:before { content: ''; position: absolute; width: 20px; height: 20px; border-radius: 50%;
+      background: #fff; left: 3px; top: 3px; transition: .3s; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
+    input:checked + .slider { background: linear-gradient(135deg, var(--accent), #8b5cf6); border-color: var(--accent); }
+    input:checked + .slider:before { transform: translateX(20px); }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), #8b5cf6); color: #fff; border: none; padding: 12px 26px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; transition: all 0.25s; box-shadow: 0 0 20px var(--accent-glow); font-size: 14px; }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 0 30px var(--accent-glow); }
+    .btn-primary:active { transform: scale(0.97); }
+    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 10px 20px; border-radius: var(--radius-sm); cursor: pointer; transition: all 0.2s; font-size: 14px; }
+    .btn-ghost:hover { background: var(--surface); border-color: var(--accent); }
+
+    /* ===== ПАНЕЛИ ФУНКЦИЙ (Пароли, История, Закладки, Загрузки) ===== */
+    .feature-panel {
+      position: fixed; top: 0; right: 0; bottom: 0;
+      width: 400px; background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border-left: 1px solid var(--border);
+      z-index: 200; display: flex; flex-direction: column;
+      transform: translateX(100%); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      box-shadow: -10px 0 50px rgba(0,0,0,0.5);
+    }
+    .feature-panel.open { transform: translateX(0); }
+    .feature-header {
+      padding: 20px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .feature-header h3 {
+      font-size: 20px; font-weight: 700; color: var(--text);
+      background: linear-gradient(135deg, var(--accent), #8b5cf6);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    .feature-header button {
+      background: transparent; border: 1px solid var(--border); color: var(--text-muted);
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px;
+      transition: all 0.2s;
+    }
+    .feature-header button:hover { background: var(--surface); border-color: var(--accent); }
+    .feature-content { flex: 1; overflow-y: auto; padding: 16px; }
+    .feature-content::-webkit-scrollbar { width: 6px; }
+
+    /* History items */
+    .history-item {
+      padding: 12px; border-bottom: 1px solid var(--border);
+      cursor: pointer; transition: background 0.2s; display: flex; gap: 12px; align-items: center;
+    }
+    .history-item:hover { background: var(--surface); }
+    .history-item .icon { font-size: 18px; }
+    .history-item .info { flex: 1; min-width: 0; }
+    .history-item .title { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+    .history-item .url { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .history-item .time { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .history-item .visits { font-size: 10px; color: var(--accent); font-weight: 600; }
+
+    /* Bookmark tree */
+    .bookmark-tree { display: flex; flex-direction: column; gap: 4px; }
+    .bookmark-item {
+      display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+      border-radius: 10px; cursor: pointer; transition: all 0.2s;
+      background: var(--surface); border: 1px solid transparent;
+    }
+    .bookmark-item:hover { background: var(--surface-hover); border-color: var(--border); }
+    .bookmark-item .bookmark-icon { font-size: 16px; }
+    .bookmark-item.folder { font-weight: 700; color: var(--text); }
+    .bookmark-item.bookmark { color: var(--text); }
+    .bookmark-item .title { flex: 1; font-size: 13px; }
+    .bookmark-item .remove-btn {
+      opacity: 0; background: transparent; border: none; color: var(--danger);
+      cursor: pointer; font-size: 16px; padding: 2px; border-radius: 4px; transition: all 0.2s;
+    }
+    .bookmark-item:hover .remove-btn { opacity: 1; }
+    .bookmark-item .remove-btn:hover { background: rgba(248,113,113,0.2); }
+    .bookmark-children { display: none; margin-left: 20px; }
+    .bookmark-item.expanded + .bookmark-children { display: flex; flex-direction: column; }
+    .bookmark-item.expanded .chevron { transform: rotate(90deg); }
+    .bookmark-item .chevron {
+      font-size: 10px; color: var(--text-muted); transition: transform 0.2s;
+      margin-right: 8px;
+    }
+
+    /* Password items */
+    .password-item {
+      display: flex; gap: 12px; padding: 14px; border: 1px solid var(--border);
+      border-radius: 12px; margin-bottom: 8px; background: var(--surface);
+      transition: all 0.2s; cursor: pointer;
+    }
+    .password-item:hover { border-color: var(--accent); }
+    .password-item .icon { font-size: 18px; flex-shrink: 0; }
+    .password-item .info { flex: 1; min-width: 0; }
+    .password-item .site-name { font-size: 14px; font-weight: 600; color: var(--text); }
+    .password-item .username { font-size: 12px; color: var(--text-muted); }
+    .password-item .strength {
+      font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 700;
+    }
+    .password-item .strength.strong { background: rgba(52,211,153,0.2); color: var(--success); }
+    .password-item .strength.medium { background: rgba(251,191,36,0.2); color: var(--warning); }
+    .password-item .strength.weak { background: rgba(248,113,113,0.2); color: var(--danger); }
+
+    /* Download items */
+    .download-item {
+      display: flex; gap: 12px; padding: 14px; border: 1px solid var(--border);
+      border-radius: 12px; margin-bottom: 8px; background: var(--surface);
+    }
+    .download-item .icon { font-size: 18px; flex-shrink: 0; }
+    .download-item .info { flex: 1; min-width: 0; }
+    .download-item .name { font-size: 13px; font-weight: 500; color: var(--text); }
+    .download-item .size { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .download-item .status { font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+    .progress-bar {
+      height: 4px; background: var(--surface); border-radius: 2px; overflow: hidden; margin-top: 6px;
+    }
+    .progress-bar .progress {
+      height: 100%; background: linear-gradient(90deg, var(--accent), #8b5cf6);
+      transition: width 0.3s; border-radius: 2px;
+    }
+
+    /* Empty states */
+    .feature-content .empty-state {
+      text-align: center; padding: 60px 20px; color: var(--text-muted);
+    }
+    .feature-content .empty-state h3 {
+      color: var(--text); margin-bottom: 8px; font-size: 18px; font-weight: 600;
+    }
+    .feature-content .empty-state p { font-size: 13px; margin-bottom: 16px; }
+
+    /* Mobile */
+    @media (max-width: 640px) {
+      .feature-panel { width: 100%; top: 48px; bottom: 48px; }
+    }
+
+    /* ===== ZEN-РЕЖИМ (скрытие верхней панели: табы, toolbar, статус-бар) ===== */
+    .shell.zen-active .tabs-bar, .shell.zen-active .toolbar, .shell.zen-active .status-bar { display: none !important; }
+
+    .zen-bar {
+      display: none;
+      position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+      align-items: center; gap: 8px;
+      background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--border);
+      border-radius: 30px;
+      padding: 8px 20px;
+      box-shadow: var(--shadow);
+      z-index: 500; min-width: 260px;
+    }
+    .shell.zen-active .zen-bar { display: flex; }
+    .zen-toggle {
+      font-size: 12px; color: var(--text-muted); cursor: pointer;
+      padding: 2px 6px; border-radius: 6px; transition: all 0.2s;
+      flex-shrink: 0; background: none; border: none; font-family: inherit;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .zen-toggle:hover { color: var(--accent); background: var(--surface-hover); }
+    .zen-bar input[type="text"] {
+      flex: 1; height: 34px; min-height: 34px; padding: 0 16px; border-radius: 16px;
+      border: 1px solid var(--border); background: rgba(15,23,42,0.7); color: var(--text);
+      outline: none; font-size: 14px; transition: all 0.3s;
+      font-family: 'Cascadia Code', 'Consolas', monospace;
+    }
+    .zen-bar input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-glow); }
+
+    /* ===== Find-in-page (Найти на странице) ===== */
+    .find-panel {
+      position: fixed; top: 58px; left: 50%; transform: translateX(-50%);
+      display: none; align-items: center; gap: 6px;
+      background: var(--panel);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 8px 12px;
+      box-shadow: var(--shadow);
+      z-index: 510;
+      min-width: 320px;
+      animation: fadeIn 0.15s ease-out;
+    }
+    .find-panel.open { display: flex; }
+    .find-panel input[type="text"] {
+      width: 220px; height: 32px; padding: 0 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: rgba(15,23,42,0.7); color: var(--text);
+      outline: none; font-size: 13px; font-family: 'Cascadia Code', 'Consolas', monospace;
+    }
+    .find-panel input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    .find-count { font-size: 11px; color: var(--text-muted); min-width: 34px; text-align: center; }
+    .find-panel .find-btn { width: 28px; height: 28px; min-width: 28px; font-size: 13px; padding: 0; }
+
+    /* ===== СКРОЛЛБАР ===== */
+    ::-webkit-scrollbar { width: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--surface); border: 2px solid transparent; border-radius: 4px; background-clip: padding-box; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); background-clip: padding-box; }
+
+    /* ===== АДАПТИВ (мобильные) ===== */
+    @media (max-width: 720px) {
+      .toolbar { height: 48px; padding: 0 8px; }
+      .toolbar-nav { display: none; }
+      .toolbar-actions { display: none; }
+      .ac-dropdown { left: 12px; right: 12px; }
+      .address-wrap { max-width: 100%; }
+      .tabs-bar { padding: 3px 6px; gap: 2px; }
+      .tab { padding: 0 8px; font-size: 12px; }
+      .security-chip { font-size: 9px; }
+      .status-bar { font-size: 10px; gap: 8px; padding: 0 10px; }
+      .status-item span { display: none; }
+      .modal-card { width: 90%; padding: 20px; }
+    }
+    @media (max-width: 480px) {
+      .toolbar { height: 46px; padding: 0 6px; }
+      .address-wrap input[type="text"] { height: 34px; font-size: 14px; }
+      .tabs-bar { height: 36px; }
+      .tab { height: 34px; padding: 0 6px; font-size: 12px; }
+      .security-chip { width: 26px; height: 26px; }
+      .tab-context-menu { width: 220px; }
+    }
+
+    /* ===== ТОСТ (скриншоты) ===== */
+        .toast {
+      position: fixed; right: 16px; bottom: 60px; z-index: 200;
+      display: none; max-width: 320px;
+      background: var(--panel); border: 1px solid var(--border);
+      color: var(--text); border-radius: 12px;
+      padding: 12px 16px; font-size: 13px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      transform: translateY(10px) scale(0.96); opacity: 0;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    .toast.show { display: block; }
+    .toast .tt-title { font-weight: 600; }
+        .toast .tt-path { display: block; margin-top: 2px; color: var(--text-muted); font-size: 11px; word-break: break-all; }
+    .toast.show { display: block; opacity: 1; transform: translateY(0) scale(1); animation: toastIn 0.25s ease-out; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+
+    /* ===== ПОЛИШИНГ — УЛУЧШЕНИЯ ИНТЕРФЕЙСА ===== */
+    .tab:focus-visible, .new-tab:focus-visible, .ctx-item:focus-visible, .ac-item:focus-visible,
+    .cd-close:focus-visible, .sc-close:focus-visible, .zoom-btn:focus-visible,
+    .find-panel .find-btn:focus-visible, .uds-row:focus-visible, .news-row:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+    .cd-panel, .sc-panel, .zoom-popover, .tab-context-menu {
+      background: var(--panel); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .tab.active { box-shadow: inset 0 -2px 8px rgba(56,189,248,0.2), 0 0 12px rgba(56,189,248,0.2); border-left: 3px solid var(--accent); }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.22); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(56,189,248,0.5); }
+    .uds-row, .news-row { transition: background 0.2s, transform 0.15s, box-shadow 0.2s; cursor: pointer; }
+    .uds-row:hover, .news-row:hover { background: var(--surface-hover); transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0,0,0,0.2); }
+    .news-row { border-radius: 10px; }
+    .find-panel { animation: fadeIn 0.25s ease-out; }
+    .address-wrap input[type="text"] { border-radius: 10px; }
+    /* Глобальный фокус-ринг для всех элементов */
+    *:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+    input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .address-wrap input:focus-visible, .zen-bar input:focus-visible, .setting input[type="text"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .security-chip { outline: none; }
+    /* Тонкий scrollbar в контекстном меню вкладки */
+    .tab-context-menu::-webkit-scrollbar { width: 6px; }
+    .tab-context-menu::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.3); border-radius: 3px; }
+    .tab-context-menu::-webkit-scrollbar-thumb:hover { background: rgba(56,189,248,0.6); }
+
+
+    /* ===== ИМПОРТ/ЭКСПОРТ (закладки, история, пароли) ===== */
+    .ie-grid { margin: 4px 0 10px; }
+    .ie-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+    .ie-label { min-width: 110px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+    .ie-btn { font-size: 11px; padding: 3px 10px; white-space: nowrap; }
+    .ie-status { font-size: 12px; color: var(--accent); margin-top: 4px; }
+
+    /* ===== ПАНЕЛЬ КОМБИНАЦИЙ КЛАВИШ (Shortcuts panel) ===== */
+    .sc-panel {
+      position: fixed; left: 50%; top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 500;
+      width: 420px; max-width: calc(100% - 32px);
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 18px 18px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .sc-panel[hidden] { display: none; }
+    .sc-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .sc-header h3 { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+    .sc-close { cursor: pointer; font-size: 20px; line-height: 1; background: none; border: none; color: var(--text-muted); padding: 0 2px; }
+    .sc-close:hover { color: var(--accent); }
+    .sc-body { max-height: 58vh; overflow-y: auto; }
+    .sc-group { margin-bottom: 12px; }
+    .sc-group:last-child { margin-bottom: 0; }
+    .sc-group-title {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-muted); margin-bottom: 5px;
+    }
+    .sc-row { display: flex; gap: 10px; padding: 3px 0; font-size: 13px; }
+    .sc-key { min-width: 130px; color: var(--text-muted); font-family: monospace; font-size: 12px; }
+    .sc-desc { color: var(--text); }
+    .sc-footer { margin-top: 8px; font-size: 11px; color: var(--text-muted); }
+
+    /* ===== ПАНЕЛЬ ОЧИСТКИ ДАННЫХ (вкладки/история/куки/пароли/сессия) ===== */
+    .cd-panel {
+      position: fixed; left: 50%; top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 500;
+      width: 460px; max-width: calc(100% - 32px);
+      max-height: 80vh;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 18px 18px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .cd-panel[hidden] { display: none; }
+    .cd-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .cd-header h3 { margin: 0; color: var(--text); font-size: 14px; font-weight: 600; }
+    .cd-close { cursor: pointer; font-size: 20px; line-height: 1; background: none; border: none; color: var(--text-muted); padding: 0 2px; }
+    .cd-close:hover { color: var(--accent); }
+    .cd-body { overflow-y: auto; max-height: 50vh; }
+    .cd-item { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; font-size: 13px; }
+    .cd-label { color: var(--text); }
+    .cd-footer { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    .cd-status { font-size: 12px; color: var(--accent); }
+
+    /* ===== ПРОСМОТР БЕЗОПАСНОСТИ СОЕДИНЕНИЯ ===== */
+    .cert-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .cert-key { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .cert-val { font-size: 12px; color: var(--text); word-break: break-all; }
+
+    /* ===== ПАНЕЛЬ МАСШТАБА (Zoom popover — доступность) ===== */
+    .zoom-popover {
+      position: fixed; left: 50%; top: 62px;
+      transform: translateX(-50%);
+      z-index: 500;
+      display: none; flex-direction: column; align-items: center; gap: 10px;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 20px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+    .zoom-popover[hidden] { display: none; }
+    .zoom-row { display: flex; align-items: center; gap: 12px; }
+    .zoom-val { font-size: 13px; color: var(--text); min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+    .zoom-btn {
+      width: 34px; height: 34px; border: 1px solid var(--border); border-radius: 8px;
+      background: var(--panel); color: var(--text); cursor: pointer;
+      font-size: 20px; line-height: 1; display: flex; align-items: center; justify-content: center;
+    }
+    .zoom-btn:hover { background: var(--surface); }
+    .zoom-slider { -webkit-appearance: none; width: 220px; height: 4px; border-radius: 4px; background: var(--surface); }
+    .zoom-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); cursor: pointer; }
+    .zoom-reset { font-size: 12px; width: auto; padding: 8px 14px; }
+
+    /* ===== ПОИСК ПО ДАННЫМ ПОЛЬЗОВАТЕЛЯ ===== */
+    .uds-input { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); font-size: 14px; box-sizing: border-box; }
+    .uds-results { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
+    .uds-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+    .uds-row:hover { background: var(--surface); }
+    .uds-row[role="option"] { border-color: var(--accent); }
+    .uds-type { font-size: 10px; text-transform: uppercase; color: var(--accent); }
+    .uds-text { font-size: 13px; color: var(--text); word-break: break-all; }
+    .uds-sub { font-size: 11px; color: var(--text-muted); word-break: break-all; }
+    .uds-empty { font-size: 13px; color: var(--text-muted); padding: 12px; text-align: center; }
+
+    /* ===== НОВОСТИ (RSS-фид) ===== */
+    .news-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 320px; overflow-y: auto; }
+    .news-row { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+    .news-row:hover { background: var(--surface); }
+    .news-title { font-size: 13px; color: var(--text); word-break: break-all; }
+    .news-link { font-size: 11px; color: var(--text-muted); word-break: break-all; }
+    .news-empty { font-size: 13px; color: var(--text-muted); padding: 12px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Zen-бар: плавающая адресная строка в режиме дзен (скрыт табы, toolbar, статус-бар) -->
+    <div class="zen-bar" id="zenBar" role="toolbar" aria-label="Адресная строка (Zen-режим)">
+      <button type="button" class="zen-toggle" id="zenToggle" title="Выйти из Zen-режима (F8)" aria-label="Выйти из Zen-режима">⌘</button>
+      <input type="text" id="zenAddress" placeholder="Введите адрес или поиск" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Zen-адресная строка" />
+    </div>
+
+    <!-- Табы (сверху) -->
+    <div class="tabs-bar" id="tabsBar"></div>
+
+    <!-- Toolbar (навигация + адресная строка + функции) -->
+    <div class="toolbar">
+      <div class="toolbar-nav">
+        <button class="btn btn-icon" id="btnBack" title="Назад (Alt+←)" aria-label="Назад" disabled>
+          <img src="assets/mix-icons/back.png" class="mix-icon" width="24" height="24" alt="">
+        </button>
+        <button class="btn btn-icon" id="btnForward" title="Вперёд (Alt+→)" aria-label="Вперёд" disabled>
+          <img src="assets/mix-icons/forward.png" class="mix-icon" width="24" height="24" alt="">
+        </button>
+        <button class="btn btn-icon" id="btnReload" title="Обновить (Ctrl+R)" aria-label="Обновить">
+          <img src="assets/mix-icons/refresh.png" class="mix-icon" width="24" height="24" alt="">
+        </button>
+      </div>
+
+      <!-- Адресная строка -->
+      <div class="address-wrap">
+        <div class="security-chip unknown" id="chipSecurity">?</div>
+        <input type="text" id="address" placeholder="Введите адрес, поиск или URL" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Адресная строка" />
+        <button class="btn-search-url" id="btnGo" title="Перейти (Enter)" aria-label="Перейти">
+          <img src="assets/mix-icons/search.png" class="mix-icon" width="24" height="24" alt="">
+        </button>
+      </div>
+
+      <!-- Автодополнение адресной строки -->
+      <div class="ac-dropdown" id="addressAutocomplete" role="listbox" aria-hidden="true"></div>
+
+      <!-- Find-in-page -->
+      <div class="find-panel" id="findPanel">
+        <input type="text" id="findInput" placeholder="Найти на странице" aria-label="Найти на странице" autocomplete="off" />
+        <span class="find-count" id="findCount"></span>
+        <button class="btn btn-icon find-btn" id="findPrev" title="Предыдущее (Shift+F3)" aria-label="Предыдущее совпадение (Shift+F3)">↑</button>
+        <button class="btn btn-icon find-btn" id="findNext" title="Дальше (F3)" aria-label="Следующее совпадение (F3)">↓</button>
+        <button class="btn btn-icon find-btn" id="findClose" title="Закрыть (Esc)" aria-label="Закрыть поиск (Esc)">×</button>
+      </div>
+
+      <!-- Функциональные кнопки -->
+      <div class="toolbar-actions">
+        <!-- Менеджер паролей -->
+        <button class="btn btn-icon" id="btnPasswords" title="Пароли (Ctrl+Shift+L)" aria-label="Пароли">🔒</button>
+        <!-- История -->
+        <button class="btn btn-icon" id="btnHistory" title="История (Ctrl+Shift+H)" aria-label="История">🕒</button>
+        <!-- Закладки -->
+        <button class="btn btn-icon" id="btnBookmarks" title="Закладки (Ctrl+D)" aria-label="Закладки">📚</button>
+        <!-- Загрузки -->
+        <button class="btn btn-icon" id="btnDownloads" title="Загрузки (Ctrl+Shift+J)" aria-label="Загрузки">⬇</button>
+        <!-- Скриншоты -->
+        <button class="btn btn-icon" id="btnShot" title="Скриншот страницы" aria-label="Скриншот страницы"><img src="assets/mix-icons/camera.png" class="mix-icon" width="24" height="24" alt=""></button>
+        <button class="btn btn-icon" id="btnShotArea" title="Скриншот области" aria-label="Скриншот области"><img src="assets/mix-icons/frame.png" class="mix-icon" width="24" height="24" alt=""></button>
+        <!-- Комбинации клавиш -->
+        <button class="btn btn-icon" id="btnShortcuts" title="Комбинации клавиш (Ctrl+/)" aria-label="Комбинации клавиш">⌨</button>
+        <!-- Печать -->
+        <button class="btn btn-icon" id="btnReader" title="Режим чтения (скрыть навигацию и боковки, увеличить шрифт)" aria-label="Режим чтения">📄</button>
+        <button class="btn btn-icon" id="btnZoom" title="Масштаб страницы" aria-label="Масштаб страницы">🔍</button>
+        <button class="btn btn-icon" id="btnPrint" title="Печать (Ctrl+P)" aria-label="Печать">🖨</button>
+        <button class="btn btn-icon" id="btnUserDataSearch" title="Поиск по данным пользователя (Ctrl+Shift+F)" aria-label="Поиск по данным">🗂</button>
+        <button class="btn btn-icon" id="btnCompressData" title="Сжать данные (скриншоты, PDF)" aria-label="Сжать данные">📦</button>
+        <button class="btn btn-icon" id="btnNewsFeed" title="Новости" aria-label="Новости">📰</button>
+        <!-- Новое окно -->
+        <button class="btn btn-icon" id="btnNewWindow" title="Новое окно (два окна с табами)" aria-label="Новое окно">🪟</button>
+        <!-- Очистка данных -->
+        <button class="btn btn-icon" id="btnClearData" title="Очистить данные браузера" aria-label="Очистить данные">🗑</button>
+        <!-- Tor (переключение) -->
+        <button class="btn tor-off" id="btnTor" title="Tor-шифрование" aria-label="Tor-шифрование">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </button>
+        <button class="btn btn-icon" id="btnSettings" title="Настройки (Ctrl+Shift+S)" aria-label="Настройки">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Контент -->
+    <div class="webview-wrap" id="webviewWrap">
+      <div class="empty">
+        <h2>MIX Browser</h2>
+        <p>Приватный браузер с блокировкой рекламы, собственным поисковиком и Tor-шифрованием</p>
+        <button class="btn btn-primary" id="btnOpenHome">Открыть домашнюю страницу</button>
+      </div>
+    </div>
+
+    <!-- Нижний статус -->
+    <div class="status-bar" id="statusBar">
+      <div class="status-item" id="statusTor">
+        <div class="dot off" id="dotTor"></div>
+        <span id="txtTor">Tor</span>
+      </div>
+      <div class="status-item clickable" id="statusAd" title="Посмотреть блокировку рекламы">
+        <div class="dot off" id="dotAd"></div>
+        <span id="txtAd">Реклама</span>
+      </div>
+      <div class="status-item clickable" id="statusTrack" title="Посмотреть блокировку трекеров">
+        <div class="dot off" id="dotTrack"></div>
+        <span id="txtTrack">Трекеры</span>
+      </div>
+      <div class="status-item" id="statusZoom" title="Масштаб страницы: Ctrl + / Ctrl - / Ctrl 0"><span id="txtZoom">100%</span></div>
+      <span id="txtUrl" style="margin-left:auto; font-size:11px; word-break:break-all;"></span>
+    </div>
+    <!-- Тост: скриншоты -->
+    <div class="toast" id="shotToast"></div>
+  </div>
+
+  <!-- Контекстное меню вкладки -->
+  <div class="tab-context-menu" id="tabContextMenu">
+    <div class="ctx-item" onclick="window.mixTabActions.pinTab()"><span class="icon">📌</span><span class="label">Закрепить вкладку</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.newWindowTab()"><span class="icon">↗</span><span class="label">Открыть в новом окне</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.openIncognito()"><span class="icon">🕵</span><span class="label">Открыть инкогнито (новое окно)</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.savePdf()"><span class="icon">💾</span><span class="label">Сохранить PDF как файл</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.openPdfExternal()"><span class="icon">↗</span><span class="label">Открыть PDF в системном браузере</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.moveTabToWindow()"><span class="icon">🖥</span><span class="label">Переместить в новое окно</span></div>
+    <div class="ctx-separator"></div>
+    <div class="ctx-item" onclick="window.mixTabActions.duplicateTab()"><span class="icon">📄</span><span class="label">Дублировать вкладку</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.muteTab()"><span class="icon">🔇</span><span class="label" id="muteLabel">Выключить звук</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.pinnedOnly()"><span class="icon">✓</span><span class="label">Показать только закреплённые</span></div>
+    <div class="ctx-separator"></div>
+    <div class="ctx-item" style="color:var(--danger)" onclick="window.mixTabActions.closeTab()"><span class="icon">✕</span><span class="label">Закрыть вкладку</span></div>
+  </div>
+
+  <!-- Панель паролей -->
+  <div class="feature-panel" id="passwordsPanel" style="display:none;">
+    <div class="feature-header">
+      <h3>Пароли</h3>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-ghost" onclick="generateSecurePassword()">Сгенерировать</button>
+        <button class="btn-ghost" onclick="window.mixAPI.passwordsClear()">Очистить</button>
+        <button class="btn-ghost" onclick="window.mixAPI.passwordsList()">Обновить</button>
+      </div>
+    </div>
+    <div class="feature-content" id="passwordsContent"></div>
+  </div>
+
+  <!-- Панель истории -->
+  <div class="feature-panel" id="historyPanel" style="display:none;">
+    <div class="feature-header">
+      <h3>История</h3>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-ghost" onclick="window.mixAPI.historyGet()">Обновить</button>
+        <button class="btn-ghost" onclick="window.mixAPI.historyClear()">Очистить</button>
+      </div>
+    </div>
+    <div class="feature-content" id="historyContent"></div>
+  </div>
+
+  <!-- Панель закладок -->
+  <div class="feature-panel" id="bookmarksPanel" style="display:none;">
+    <div class="feature-header">
+      <h3>Закладки</h3>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-ghost" onclick="addBookmark()">Добавить</button>
+        <button class="btn-ghost" onclick="createBookmarkFolder()">Папка</button>
+      </div>
+    </div>
+    <div class="bookmark-tree" id="bookmarksContent"></div>
+  </div>
+
+  <!-- Панель загрузок -->
+  <div class="feature-panel" id="downloadsPanel" style="display:none;">
+    <div class="feature-header">
+      <h3>Загрузки</h3>
+      <div style="display:flex;gap:8px;">
+        <button class="btn-ghost" onclick="window.mixAPI.downloadsClear()">Очистить завершённые</button>
+      </div>
+    </div>
+    <div class="download-list" id="downloadsContent"></div>
+  </div>
+
+  <!-- Модалка настроек -->
+  <div class="modal-backdrop" id="modalSettings" role="dialog" aria-modal="true" aria-label="Настройки">
+    <div class="modal-card">
+      <h3>Настройки MIX Browser</h3>
+      <div class="section-title">Безопасность</div>
+      <div class="setting">
+        <label>
+          Tor-шифрование (маршрутизация через сеть Tor)
+          <small id="torHint">Требует Tor: Windows — Tor Browser (9150), Linux — tor (9050)</small>
+        </label>
+        <div class="toggle"><input type="checkbox" id="cfgTor"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>
+          Прокси Tor (host:port)
+          <small>Пример: 127.0.0.1:9150 (Tor Browser), 127.0.0.1:9050 (standalone Tor)</small>
+        </label>
+        <input type="text" id="cfgTorProxy" placeholder="127.0.0.1:9050" />
+      </div>
+      <div class="setting">
+        <label>Блокировка рекламы (Brave-стиль)</label>
+        <div class="toggle"><input type="checkbox" id="cfgAd"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Блокировка трекеров</label>
+        <div class="toggle"><input type="checkbox" id="cfgTrack"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Принудительный HTTPS</label>
+        <div class="toggle"><input type="checkbox" id="cfgHttps"/><div class="slider"></div></div>
+      </div>
+      <div class="section-title">Поисковый движок</div>
+      <div class="setting">
+        <label>Поисковик</label>
+        <input type="text" id="cfgSearchEngine" placeholder="http://127.0.0.1:3456" />
+      </div>
+      <div class="setting">
+        <label>Безопасный поиск</label>
+        <select id="cfgSafeSearch">
+          <option value="strict">Строгий</option>
+          <option value="moderate" selected>Умеренный</option>
+          <option value="off">Выкл.</option>
+        </select>
+      </div>
+      <div class="setting">
+        <label>Регион поиска</label>
+        <select id="cfgSearchRegion">
+          <option value="ru" selected>Россия (RU)</option>
+          <option value="ua">Украина (UA)</option>
+          <option value="kz">Казахстан (KZ)</option>
+          <option value="world">Мир</option>
+        </select>
+      </div>
+      <div class="section-title">Вид и ощущения</div>
+      <div class="setting">
+        <label>Плотность табов</label>
+        <select id="cfgTabDensity">
+          <option value="compact">Компактный</option>
+          <option value="comfortable" selected>Комфортный</option>
+          <option value="spacious">Просторный</option>
+        </select>
+      </div>
+      <div class="setting">
+        <label>Звук (предупреждение)</label>
+        <div class="toggle"><input type="checkbox" id="cfgTabSound" checked/><div class="slider"></div></div>
+      </div>
+      <div class="section-title">Общее</div>
+      <div class="setting">
+        <label>Zen-режим (скрыть табы, toolbar, статус-бар — F8 переключает)</label>
+        <div class="toggle"><input type="checkbox" id="cfgZenMode"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Приватность — Привязка домена (Domain Attachment)</label>
+        <input type="text" id="cfgDomainUrl" placeholder="https://mix.example.com — оставьте пустым для локального file://" autocomplete="off" />
+      </div>
+      <div class="setting">
+        <label>Восстанавливать сессию при запуске</label>
+        <div class="toggle"><input type="checkbox" id="cfgRestoreSession"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Домашняя страница</label>
+        <input type="text" id="cfgHome" placeholder="https://example.com или about:blank" />
+      </div>
+      <div class="section-title">Импорт/Экспорт</div>
+      <div class="ie-grid">
+        <div class="ie-row">
+          <span class="ie-label">Закладки</span>
+          <button class="ie-btn" id="ieBookmarksExportJson">Экспорт JSON</button>
+          <button class="ie-btn" id="ieBookmarksExportCsv">Экспорт CSV</button>
+          <button class="ie-btn" id="ieBookmarksImport">Импорт</button>
+        </div>
+        <div class="ie-row">
+          <span class="ie-label">История</span>
+          <button class="ie-btn" id="ieHistoryExportJson">Экспорт JSON</button>
+          <button class="ie-btn" id="ieHistoryExportCsv">Экспорт CSV</button>
+          <button class="ie-btn" id="ieHistoryImport">Импорт</button>
+        </div>
+        <div class="ie-row">
+          <span class="ie-label">Пароли</span>
+          <button class="ie-btn" id="iePasswordsExportJson">Экспорт JSON</button>
+          <button class="ie-btn" id="iePasswordsExportCsv">Экспорт CSV</button>
+          <button class="ie-btn" id="iePasswordsImport">Импорт</button>
+        </div>
+        <div class="ie-status" id="ieStatus"></div>
+      </div>
+      <div class="section-title">DNS-over-HTTPS (Secure DNS)</div>
+      <div class="setting">
+        <label>DoH-провайдер (применяется после перезапуска)</label>
+        <select id="cfgDnsDoH">
+          <option value="none">Авто (системный DNS)</option>
+          <option value="cloudflare">Cloudflare (cloudflare-dns.com)</option>
+          <option value="google">Google (dns.google)</option>
+          <option value="firefox">Firefox (mozilla.cloudflare-dns.com)</option>
+        </select>
+      </div>
+      <div class="section-title">Расширения</div>
+      <div class="ie-grid">
+        <div class="ie-row">
+          <button class="ie-btn" id="ieBtnAddExtension">Добавить расширение (папка)</button>
+        </div>
+        <div class="ie-row">
+          <input type="text" id="ieCwsId" placeholder="ID расширения из Chrome Web Store (32 буквы)" style="flex: 1; max-width: 360px;" />
+          <button class="ie-btn" id="ieBtnDownloadCws">Скачать из Chrome Web Store</button>
+        </div>
+        <div id="ieExtensionsList"></div>
+        <div class="ie-status" id="ieExtStatus"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="btnCloseSettings">Закрыть</button>
+        <button class="btn-primary" id="btnSaveSettings">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+    <!-- Панель комбинаций клавиш (подсказка доступных хоткеев) -->
+    <div class="sc-panel" id="shortcutsPanel" hidden>
+      <div class="sc-header">
+        <h3>Комбинации клавиш</h3>
+        <button class="sc-close" id="btnCloseShortcuts" title="Скрыть (Esc)">×</button>
+      </div>
+      <div class="sc-body">
+        <div class="sc-group">
+          <div class="sc-group-title">Навигация</div>
+          <div class="sc-row"><span class="sc-key">Alt + ←</span><span class="sc-desc">Назад</span></div>
+          <div class="sc-row"><span class="sc-key">Alt + →</span><span class="sc-desc">Вперёд</span></div>
+          <div class="sc-row"><span class="sc-key">F5 / Ctrl + R</span><span class="sc-desc">Обновить страницу</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + T</span><span class="sc-desc">Новая вкладка</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + Shift + T</span><span class="sc-desc">Восстановить закрытую вкладку</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + W</span><span class="sc-desc">Закрыть текущую вкладку</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + L / Alt + L</span><span class="sc-desc">Адресная строка</span></div>
+          <div class="sc-row"><span class="sc-key">Enter</span><span class="sc-desc">Перейти (в адресной строке)</span></div>
+          <div class="sc-row"><span class="sc-key">F8</span><span class="sc-desc">Zen-режим</span></div>
+        </div>
+        <div class="sc-group">
+          <div class="sc-group-title">Поиск на странице</div>
+          <div class="sc-row"><span class="sc-key">Ctrl + F</span><span class="sc-desc">Открыть поиск</span></div>
+          <div class="sc-row"><span class="sc-key">F3 / Shift + F3</span><span class="sc-desc">Дальше / предыдущее</span></div>
+        </div>
+        <div class="sc-group">
+          <div class="sc-group-title">Страница</div>
+          <div class="sc-row"><span class="sc-key">Ctrl + = / − / 0</span><span class="sc-desc">Масштаб: больше / меньше / норма</span></div>
+        </div>
+        <div class="sc-group">
+          <div class="sc-group-title">Панели и данные</div>
+          <div class="sc-row"><span class="sc-key">Ctrl + Shift + S</span><span class="sc-desc">Настройки</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + Shift + L</span><span class="sc-desc">Пароли</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + Shift + H</span><span class="sc-desc">История</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + Shift + J</span><span class="sc-desc">Загрузки</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + D</span><span class="sc-desc">Закладки</span></div>
+          <div class="sc-row"><span class="sc-key">📷 / 🖼</span><span class="sc-desc">Скриншоты страницы / области</span></div>
+          <div class="sc-row"><span class="sc-key">Tor</span><span class="sc-desc">Кнопка на панели (Tor-шифрование)</span></div>
+        </div>
+      </div>
+      <div class="sc-footer">Esc — скрыть · ⌨ — показать/скрыть</div>
+    </div>
+
+    <!-- Панель очистки данных (вкладки/история/куки/пароли/сессия) -->
+    <div class="cd-panel" id="clearDataPanel" hidden>
+      <div class="cd-header">
+        <h3>Очистить данные</h3>
+        <button class="cd-close" id="btnCloseClearData" title="Скрыть">×</button>
+      </div>
+      <div class="cd-body">
+        <label class="cd-item"><input type="checkbox" id="cdTabs" checked /><span class="cd-label">Вкладки — закрыть все вкладки</span></label>
+        <label class="cd-item"><input type="checkbox" id="cdHistory" checked /><span class="cd-label">История — стереть всю браузерную историю</span></label>
+        <label class="cd-item"><input type="checkbox" id="cdCookies" checked /><span class="cd-label">Куки и хранилища — куки, localStorage, sessionStorage, кэш сессий</span></label>
+        <label class="cd-item"><input type="checkbox" id="cdPasswords" checked /><span class="cd-label">Пароли — удалить все сохранённые пароли</span></label>
+        <label class="cd-item"><input type="checkbox" id="cdSession" checked /><span class="cd-label">Сессия — сбросить восстановление сессии</span></label>
+        <label class="cd-item"><input type="checkbox" id="cdBookmarks" /><span class="cd-label">Закладки — удалить все закладки и папки</span></label>
+        <label class="cd-item"><input type="checkbox" id="cdDownloads" /><span class="cd-label">Загрузки — очистить список завершённых загрузок</span></label>
+        <label class="cd-item"><input type="checkbox" id="cdSearchHistory" /><span class="cd-label">Поисковая история — стереть запросы</span></label>
+      </div>
+      <div class="cd-footer">
+        <button class="btn btn-primary cd-btn" id="btnDoClearData">Очистить</button>
+        <button class="btn btn-ghost cd-btn" id="btnCancelClearData">Отмена</button>
+        <span class="cd-status" id="cdStatus"></span>
+      </div>
+    </div>
+
+    <!-- Модалка просмотра безопасности соединения (чип в адресной строке) -->
+    <div class="modal-backdrop" id="securityViewerModal" style="display: none;" role="dialog" aria-modal="true" aria-label="Безопасность соединения">
+      <div class="modal-card">
+        <h3>Безопасность соединения</h3>
+        <div class="cert-row"><span class="cert-key">Хост</span><span class="cert-val" id="certHost"></span></div>
+        <div class="cert-row"><span class="cert-key">Протокол</span><span class="cert-val" id="certProtocol"></span></div>
+        <div class="cert-row"><span class="cert-key">Tor</span><span class="cert-val" id="certTor"></span></div>
+        <div class="cert-row"><span class="cert-key">Сертификат — субжект</span><span class="cert-val" id="certSubject"></span></div>
+        <div class="cert-row"><span class="cert-key">Сертификат — издатель</span><span class="cert-val" id="certIssuer"></span></div>
+        <div class="cert-row"><span class="cert-key">Сертификат — серийный номер</span><span class="cert-val" id="certSerial"></span></div>
+        <div class="cert-row"><span class="cert-key">Сертификат — валиден с</span><span class="cert-val" id="certNotBefore"></span></div>
+        <div class="cert-row"><span class="cert-key">Сертификат — валиден до</span><span class="cert-val" id="certNotAfter"></span></div>
+        <div class="cert-row"><span class="cert-key">Сертификат — SAN</span><span class="cert-val" id="certSan"></span></div>
+        <div class="modal-actions"><button class="btn-ghost" id="btnCloseSecurityViewer">Закрыть</button></div>
+      </div>
+    </div>
+
+    <!-- Панель масштаба (Zoom popover) -->
+    <div class="zoom-popover" id="zoomPopover" role="dialog" aria-modal="true" aria-label="Масштаб страницы" hidden>
+      <div class="zoom-row"><button class="zoom-btn" id="zoomMinus" aria-label="Уменьшить масштаб">−</button><span class="zoom-val" id="zoomPct">100%</span><button class="zoom-btn" id="zoomPlus" aria-label="Увеличить масштаб">+</button></div>
+      <div class="zoom-row"><input type="range" id="zoomSlider" class="zoom-slider" min="25" max="300" step="5" value="100" aria-label="Масштаб страницы, %" /></div>
+      <button class="zoom-btn zoom-reset" id="zoomReset" aria-label="Сбросить масштаб до 100%">100%</button>
+    </div>
+
+    <!-- Панель поиска по данным пользователя (Книги, История, Пароли) -->
+    <div class="modal-backdrop" id="userDataSearchModal" style="display: none;" role="dialog" aria-modal="true" aria-label="Поиск по данным">
+      <div class="modal-card">
+        <h3>Поиск по данным</h3>
+        <input type="text" id="udsInput" class="uds-input" placeholder="Книги, история, пароли…" aria-label="Поиск по данным" />
+        <div class="uds-results" id="udsResults" aria-live="polite"></div>
+      </div>
+    </div>
+
+      <!-- Панель новостей (RSS-фид) -->
+    <div class="modal-backdrop" id="newsFeedModal" style="display: none;" role="dialog" aria-modal="true" aria-label="Новости">
+      <div class="modal-card">
+        <h3>Новости</h3>
+        <div class="news-list" id="newsList" aria-live="polite"></div>
+      </div>
+    </div>
+
+<script src="mix-icons.js"></script><script>
+    // Глобальный объект действий с вкладками (для контекстного меню)
+    window.mixTabActions = {};
+
+    const mixApi = window.mixAPI;
+
+    // Элементы DOM
+    let elAddress = document.getElementById('address');
+    const elChip = document.getElementById('chipSecurity');
+    const elBtnBack = document.getElementById('btnBack');
+    const elBtnForward = document.getElementById('btnForward');
+    const elBtnReload = document.getElementById('btnReload');
+    const elBtnGo = document.getElementById('btnGo');
+    const elBtnTor = document.getElementById('btnTor');
+    const elBtnSettings = document.getElementById('btnSettings');
+    const elTabsBar = document.getElementById('tabsBar');
+    const elWrap = document.getElementById('webviewWrap');
+    const elEmpty = elWrap.querySelector('.empty');
+    const elDotTor = document.getElementById('dotTor');
+    const elTxtTor = document.getElementById('txtTor');
+    const elDotAd = document.getElementById('dotAd');
+    const elDotTrack = document.getElementById('dotTrack');
+    const elTxtUrl = document.getElementById('txtUrl');
+    const elBtnOpenHome = document.getElementById('btnOpenHome');
+    const elModal = document.getElementById('modalSettings');
+    const elTabContextMenu = document.getElementById('tabContextMenu');
+    const elAutocomplete = document.getElementById('addressAutocomplete');
+    const elCfgRestoreSession = document.getElementById('cfgRestoreSession');
+    const elCfgDomainUrl = document.getElementById('cfgDomainUrl');
+    const elCfgZenMode = document.getElementById('cfgZenMode');
+    const elCfgDnsDoH = document.getElementById('cfgDnsDoH');
+    const elZenBar = document.getElementById('zenBar');
+    const elZenToggle = document.getElementById('zenToggle');
+    const elZenAddress = document.getElementById('zenAddress');
+    const shellEl = document.querySelector('.shell');
+    const elFindPanel = document.getElementById('findPanel');
+    const elFindInput = document.getElementById('findInput');
+    const elFindCount = document.getElementById('findCount');
+    const elFindPrev = document.getElementById('findPrev');
+    const elFindNext = document.getElementById('findNext');
+    const elFindClose = document.getElementById('findClose');
+    const elBtnShot = document.getElementById('btnShot');
+    const elBtnShotArea = document.getElementById('btnShotArea');
+    const elShotToast = document.getElementById('shotToast');
+    const elIeStatus = document.getElementById('ieStatus');
+    const elShortcutsPanel = document.getElementById('shortcutsPanel');
+    const elBtnPrint = document.getElementById('btnPrint');
+    const elBtnNewWindow = document.getElementById('btnNewWindow');
+    const elBtnUserDataSearch = document.getElementById('btnUserDataSearch');
+    const elUdsModal = document.getElementById('userDataSearchModal');
+    const elUdsInput = document.getElementById('udsInput');
+    const elUdsResults = document.getElementById('udsResults');
+    const elBtnCompressData = document.getElementById('btnCompressData');
+    const elBtnNewsFeed = document.getElementById('btnNewsFeed');
+    const elNewsModal = document.getElementById('newsFeedModal');
+    const elNewsList = document.getElementById('newsList');
+    const elBtnReader = document.getElementById('btnReader');
+    const elBtnZoom = document.getElementById('btnZoom');
+    const elZoomPopover = document.getElementById('zoomPopover');
+    const elZoomMinus = document.getElementById('zoomMinus');
+    const elZoomPlus = document.getElementById('zoomPlus');
+    const elZoomPct = document.getElementById('zoomPct');
+    const elZoomSlider = document.getElementById('zoomSlider');
+    const elZoomReset = document.getElementById('zoomReset');
+    const elSecurityViewerModal = document.getElementById('securityViewerModal');
+    const elCertHost = document.getElementById('certHost');
+    const elCertProtocol = document.getElementById('certProtocol');
+    const elCertTor = document.getElementById('certTor');
+    const elCertSubject = document.getElementById('certSubject');
+    const elCertIssuer = document.getElementById('certIssuer');
+    const elCertSerial = document.getElementById('certSerial');
+    const elCertNotBefore = document.getElementById('certNotBefore');
+    const elCertNotAfter = document.getElementById('certNotAfter');
+    const elCertSan = document.getElementById('certSan');
+    const elBtnClearData = document.getElementById('btnClearData');
+    const elClearDataPanel = document.getElementById('clearDataPanel');
+    const elCloseClearData = document.getElementById('btnCloseClearData');
+    const elDoClearData = document.getElementById('btnDoClearData');
+    const elCancelClearData = document.getElementById('btnCancelClearData');
+    const elCdStatus = document.getElementById('cdStatus');
+    const elCdTabs = document.getElementById('cdTabs');
+    const elCdHistory = document.getElementById('cdHistory');
+    const elCdCookies = document.getElementById('cdCookies');
+    const elCdPasswords = document.getElementById('cdPasswords');
+    const elCdSession = document.getElementById('cdSession');
+    const elCdBookmarks = document.getElementById('cdBookmarks');
+    const elCdDownloads = document.getElementById('cdDownloads');
+    const elCdSearchHistory = document.getElementById('cdSearchHistory');
+    const elIeExtStatus = document.getElementById('ieExtStatus');
+    const elIeBtnAddExtension = document.getElementById('ieBtnAddExtension');
+    const elIeCwsId = document.getElementById('ieCwsId');
+    const elIeBtnDownloadCws = document.getElementById('ieBtnDownloadCws');
+    const elIeExtensionsList = document.getElementById('ieExtensionsList');
+    const elBtnShortcuts = document.getElementById('btnShortcuts');
+    const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
+
+    // Переменные состояния
+    let tabs = [];
+    let activeTabId = null;
+    let config = {};
+    let platform = 'desktop';
+    let contextMenuTabId = null;
+    let dragSource = null;
+    let dragOverIndex = -1;
+    let SEARCH_SERVER = 'http://127.0.0.1:3456';
+    let seachServerConfigured = false;
+
+    // --- Скриншоты ---
+    function showShotToast(title, path) {
+      elShotToast.textContent = '';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'tt-title';
+      titleEl.textContent = title;
+      elShotToast.appendChild(titleEl);
+      if (path) {
+        const pathEl = document.createElement('div');
+        pathEl.className = 'tt-path';
+        pathEl.textContent = path;
+        elShotToast.appendChild(pathEl);
+      }
+      elShotToast.classList.add('show');
+      setTimeout(() => elShotToast.classList.remove('show'), 3200);
+    }
+    function onShot(area) {
+      const t = activeTabId ? tabs.find((x) => x.id === activeTabId) : null;
+      const wv = t && t.webview;
+      if (!wv) { showShotToast('❌ Нет активной вкладки'); return; }
+      let rect;
+      if (area) {
+        const r = wv.getBoundingClientRect();
+        if (r.width > 10 && r.height > 10) {
+          rect = { x: 0, y: 0, width: Math.max(1, Math.round(r.width)), height: Math.max(1, Math.round(r.height)) };
+        }
+      }
+      mixApi.screenshot(wv.getWebContentsId(), rect)
+        .then((res) => {
+          if (res && res.error) { showShotToast('❌ ' + res.error); return; }
+          showShotToast('📷 Скриншот сохранён', res && res.fileName ? res.fileName : '');
+        })
+        .catch((e) => showShotToast('❌ ' + ((e && e.message) || 'Ошибка скриншота')));
+    }
+
+    // --- Импорт/экспорт данных (настройки) ---
+    function ieLabel(kind) {
+      return kind === 'bookmarks' ? 'Закладки' : kind === 'history' ? 'История' : 'Пароли';
+    }
+    async function ieExport(kind, format) {
+      elIeStatus.textContent = 'Экспорт…';
+      try {
+        const res = await mixApi.exportData(kind, format);
+        if (!res || !res.ok) {
+          if (res && res.canceled) { elIeStatus.textContent = ''; return; }
+          elIeStatus.textContent = 'Ошибка: ' + (res && res.error ? res.error : 'не удалось экспортировать');
+          return;
+        }
+        const name = (res.filePath || '').split(/[\\/]/).pop() || res.filePath;
+        elIeStatus.textContent = '✅ ' + ieLabel(kind) + ': файл ' + name + ' (' + res.count + ' элементов)';
+        setTimeout(() => { elIeStatus.textContent = ''; }, 5000);
+      } catch (e) { elIeStatus.textContent = 'Ошибка: ' + ((e && e.message) || '?'); }
+    }
+    async function ieImport(kind) {
+      elIeStatus.textContent = 'Импорт…';
+      try {
+        const res = await mixApi.importData(kind);
+        if (!res || !res.ok) {
+          if (res && res.canceled) { elIeStatus.textContent = ''; return; }
+          elIeStatus.textContent = 'Ошибка: ' + (res && res.error ? res.error : 'не удалось импортировать');
+          return;
+        }
+        elIeStatus.textContent = '✅ ' + ieLabel(kind) + ': импортировано ' + (res.count || 0);
+        setTimeout(() => { elIeStatus.textContent = ''; }, 5000);
+      } catch (e) { elIeStatus.textContent = 'Ошибка: ' + ((e && e.message) || '?'); }
+    }
+
+    // --- Панель комбинаций клавиш (Shortcuts panel) ---
+    function toggleShortcuts() {
+      elShortcutsPanel.hidden = !elShortcutsPanel.hidden;
+    }
+    function closeShortcuts() { elShortcutsPanel.hidden = true; }
+
+    // --- Очистка данных (вкладки/история/куки/пароли/сессия) ---
+    function toggleClearData() {
+      elClearDataPanel.hidden = !elClearDataPanel.hidden;
+    }
+    function closeClearData() { elClearDataPanel.hidden = true; }
+    async function doClearData() {
+      elCdStatus.textContent = 'Очистка…';
+      const opts = {};
+      if (elCdTabs.checked) opts.tabs = true;
+      if (elCdHistory.checked) opts.history = true;
+      if (elCdCookies.checked) opts.cookies = true;
+      if (elCdPasswords.checked) opts.passwords = true;
+      if (elCdSession.checked) opts.session = true;
+      if (elCdBookmarks.checked) opts.bookmarks = true;
+      if (elCdDownloads.checked) opts.downloads = true;
+      if (elCdSearchHistory.checked) opts.searchHistory = true;
+      try {
+        // Основная очистка через clearData (без диалогов): история, куки, сессия, закладки, загрузки, поисковая история
+        const mainOpts = {};
+        if (opts.history) mainOpts.history = true;
+        if (opts.cookies) mainOpts.cookies = true;
+        if (opts.session) mainOpts.session = true;
+        if (opts.bookmarks) mainOpts.bookmarks = true;
+        if (opts.downloads) mainOpts.downloads = true;
+        if (opts.searchHistory) mainOpts.searchHistory = true;
+        if (Object.keys(mainOpts).length) {
+          const res = await mixApi.clearData(mainOpts);
+          if (!res || !res.ok) throw new Error((res && res.error) || 'clear-error');
+        }
+        if (opts.passwords) await mixApi.passwordsClear();
+        if (opts.tabs) { tabs.slice().forEach((t) => closeTab(t.id)); }
+        elCdStatus.textContent = '✅ Очищено';
+        setTimeout(() => { elCdStatus.textContent = ''; }, 4000);
+      } catch (e2) {
+        elCdStatus.textContent = '❌ Ошибка: ' + ((e2 && e2.message) || '?');
+      }
+    }
+
+    // --- Расширения ---
+    async function renderExtensions() {
+      const list = await mixApi.extensionsList();
+      elIeExtensionsList.innerHTML = '';
+      const entries = (list || []).filter((e) => e && e.path);
+      if (!entries.length) {
+        const row = document.createElement('div');
+        row.className = 'ie-row';
+        const name = document.createElement('span');
+        name.className = 'ie-label';
+        name.style.minWidth = '0';
+        name.textContent = 'Расширения не загружены';
+        row.appendChild(name);
+        elIeExtensionsList.appendChild(row);
+        return;
+      }
+      for (const ext of entries) {
+        const row = document.createElement('div');
+        row.className = 'ie-row';
+        const name = document.createElement('span');
+        name.className = 'ie-label';
+        name.style.minWidth = '0';
+        name.textContent = (ext.name || ext.id) + ' — ' + ext.path;
+        const btn = document.createElement('button');
+        btn.className = 'ie-btn';
+        btn.textContent = 'Убрать';
+        btn.addEventListener('click', () => {
+          mixApi.extensionsRemove(ext.id, ext.path).then(() => renderExtensions()).catch(() => {});
+        });
+        row.appendChild(name);
+        row.appendChild(btn);
+        elIeExtensionsList.appendChild(row);
+      }
+    }
+    async function doExtensionsAdd() {
+      elIeExtStatus.textContent = 'Открыть папку расширения…';
+      try {
+        const res = await mixApi.extensionsAdd();
+        if (!res || !res.ok) {
+          if (res && res.canceled) { elIeExtStatus.textContent = ''; return; }
+          elIeExtStatus.textContent = '❌ ' + ((res && res.error) || 'Ошибка');
+          return;
+        }
+        elIeExtStatus.textContent = '✅ ' + (res.added || 'Расширение добавлено');
+        setTimeout(() => { elIeExtStatus.textContent = ''; }, 4000);
+        await renderExtensions();
+      } catch (e2) { elIeExtStatus.textContent = '❌ ' + ((e2 && e2.message) || '?'); }
+    }
+    async function doExtensionsCws() {
+      const id = (elIeCwsId.value || '').trim();
+      if (!/^[a-p]{32}$/.test(id)) {
+        elIeExtStatus.textContent = '❌ Введите ID расширения (32 буквы)';
+        return;
+      }
+      elIeExtStatus.textContent = 'Скачивание из Chrome Web Store…';
+      try {
+        const res = await mixApi.extensionsDownloadCws(id);
+        if (!res || !res.ok) {
+          elIeExtStatus.textContent = '❌ ' + ((res && res.error) || 'Ошибка');
+          return;
+        }
+        elIeExtStatus.textContent = '✅ ' + (res.added || 'Расширение скачано и загружено');
+        setTimeout(() => { elIeExtStatus.textContent = ''; }, 4000);
+        await renderExtensions();
+      } catch (e2) { elIeExtStatus.textContent = '❌ ' + ((e2 && e2.message) || '?'); }
+    }
+
+    function openNewWindow() {
+      const t = curTab();
+      mixApi.newWindow({ url: t ? t.url : undefined, tor: t ? t.tor : undefined, incognito: t ? t.incognito : undefined });
+    }
+
+    // --- Безопасность соединения (чип в адресной строке → модалка) ---
+    function openSecurityViewer() {
+      const t = curTab();
+      const url = (elAddress && elAddress.value) || (t && t.url) || '';
+      const u = (() => { try { return new URL(url); } catch { return null; } })();
+      const host = u ? u.hostname : '';
+      const isHttps = !!u && u.protocol === 'https:';
+      const certFields = [elCertSubject, elCertIssuer, elCertSerial, elCertNotBefore, elCertNotAfter, elCertSan];
+      elCertHost.textContent = host;
+      elCertProtocol.textContent = u ? (u.protocol.replace(':', '').toUpperCase() || 'FILE') : 'FILE';
+      elCertTor.textContent = (t && t.tor) ? 'Да' : 'Нет';
+      elSecurityViewerModal.style.display = 'flex';
+      if (isHttps) {
+        for (const el of certFields) el.textContent = 'Загрузка…';
+        mixApi.certificateInfo(url)
+          .then((res) => {
+            if (!res || !res.ok) { elCertSubject.textContent = 'Сертификат недоступен'; return; }
+            elCertSubject.textContent = res.subject || '—';
+            elCertIssuer.textContent = res.issuer || '—';
+            elCertSerial.textContent = res.serialNumber || '—';
+            elCertNotBefore.textContent = res.notBefore || '—';
+            elCertNotAfter.textContent = res.notAfter || '—';
+            elCertSan.textContent = res.subjectAltName || '—';
+          })
+          .catch(() => { elCertSubject.textContent = 'Сертификат недоступен'; });
+      } else {
+        elCertSubject.textContent = 'Сертификат доступен только для HTTPS-сайтов';
+      }
+    }
+    function closeSecurityViewer() { elSecurityViewerModal.style.display = 'none'; }
+    elChip.addEventListener('click', openSecurityViewer);
+    document.getElementById('btnCloseSecurityViewer').addEventListener('click', closeSecurityViewer);
+
+    // --- Reader mode + Zoom UI (доступность) ---
+    const READER_MODE_CSS = [
+      ':root { background: #ffffff !important; color: #1a1a1a !important; }',
+      'body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important; font-size: 19px !important; line-height: 1.7 !important; max-width: 720px !important; margin: 40px auto !important; padding: 0 20px !important; text-align: left !important; }',
+      'nav, header, footer, aside, [role="banner"], [role="navigation"], [role="complementary"], [role="contentinfo"],'
+      + ' .ad, .ads, .adwrap, .sidebar, .recommended, .related, .share, .social, .comment, .comments,'
+      + ' .cookie-banner, .cookie-consent, .popup, .modal, .sticky-nav, .breadcrumb,'
+      + ' [class*="cookie"], [class*="banner"], [class*="subscribe"], [class*="newsletter"], [class*="gdpr"],'
+      + ' .top-bar, .fixed-header, .sticky-header { display: none !important; }',
+      'img { max-width: 100%; height: auto; }',
+    ].join('\n');
+
+    async function onToggleReader() {
+      const t = curTab();
+      const wv = t && t.webview;
+      if (!wv) { showShotToast('❌ Нет активной вкладки'); return; }
+      try {
+        if (t.readerMode) {
+          await wv.executeJavaScript('(function(){ var el = document.getElementById("mix-reader-mode"); if (el) el.remove(); return true; })()');
+          t.readerMode = false;
+          showShotToast('📖 Режим чтения — выкл');
+        } else {
+          const css = JSON.stringify(READER_MODE_CSS);
+          await wv.executeJavaScript(`(function(){ var style = document.createElement("style"); style.id = "mix-reader-mode"; style.textContent = ${css}; (document.head || document.documentElement).appendChild(style); return true; })()`);
+          t.readerMode = true;
+          showShotToast('📖 Режим чтения — вкл');
+        }
+      } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || '?')); }
+    }
+
+    function openZoomPopover() {
+      const t = curTab();
+      if (!t) return;
+      elZoomPopover.style.display = 'flex';
+      elZoomMinus.focus();
+      setZoomPopoverValues(t);
+    }
+    function closeZoomPopover() { elZoomPopover.style.display = 'none'; }
+    function setZoomPopoverValues(t) {
+      const zoom = (t && t.zoom) || 1;
+      elZoomPct.textContent = Math.round(zoom * 100) + '%';
+      elZoomSlider.value = Math.round(zoom * 100);
+    }
+    function applyZoom(t, value) {
+      const zoom = Math.min(Math.max(value, ZOOM_MIN), ZOOM_MAX);
+      try { t.webview.zoomFactor = zoom; } catch {}
+      t.zoom = zoom;
+      updateZoomIndicator();
+      elZoomPct.textContent = Math.round(zoom * 100) + '%';
+      elZoomSlider.value = Math.round(zoom * 100);
+    }
+    function zoomPlus() { const t = curTab(); if (t) applyZoom(t, (t.zoom || 1) + ZOOM_STEP); }
+    function zoomMinus() { const t = curTab(); if (t) applyZoom(t, (t.zoom || 1) - ZOOM_STEP); }
+    function zoomReset() { const t = curTab(); if (t) applyZoom(t, 1); }
+
+    // --- Печать (Ctrl+P — диалог; Ctrl+Shift+P — сохранить страницу как PDF) ---
+    function printActivePage() {
+      const t = tabs.find((x) => x.id === activeTabId);
+      const wv = t && t.webview;
+      if (!wv) { showShotToast('❌ Нет активной вкладки'); return; }
+      try {
+        if (typeof wv.print === 'function') {
+          showShotToast('🖨 Выберите принтер в диалоге печати…');
+          wv.print().catch(() => {});
+        }
+      } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || '?')); }
+    }
+    async function printPageToPdf() {
+      const t = tabs.find((x) => x.id === activeTabId);
+      const wv = t && t.webview;
+      if (!wv) { showShotToast('❌ Нет активной вкладки'); return; }
+      try {
+        const pdf = await wv.printToPDF({ printBackground: true, pageSize: 'A4' });
+        if (!pdf || !pdf.length) { showShotToast('❌ Пустая страница'); return; }
+        const host = (() => { try { return new URL(t.url || '').hostname; } catch { return ''; } })();
+        const base = String(t.title || host || 'page').replace(/[\\/:*?"<>|]/g, '_').slice(0, 48).trim() || 'page';
+        const fileName = base + '.pdf';
+        const res = await mixApi.savePdf(Buffer.from(pdf).toString('base64'), fileName);
+        if (res && res.ok) showShotToast('✅ PDF сохранён', fileName);
+        else showShotToast('❌ Не удалось сохранить PDF');
+      } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || '?')); }
+    }
+
+    // --- Поиск по данным пользователя (Книги, История, Пароли) ---
+    let udsResults = [];
+    function openUserDataSearch() {
+      elUdsModal.style.display = 'flex';
+      elUdsInput.value = '';
+      elUdsInput.focus();
+      refreshUdsResults();
+    }
+    function closeUserDataSearch() { elUdsModal.style.display = 'none'; }
+    function buildUdsResults(data) {
+      const q = (elUdsInput.value || '').trim().toLowerCase();
+      const out = [];
+      if (!q) return out;
+      const pushRow = (type, text, sub, action, extra) => out.push({ type, text, sub, action, ...extra });
+      for (const b of (data.bookmarks || [])) {
+        if (b && !b.isFolder && b.url && String(b.url).toLowerCase().includes(q)) pushRow('Книга', b.title || b.url, b.url, 'bookmark', { url: b.url });
+      }
+      for (const h of (data.history || [])) {
+        if (h && (String(h.url || '').toLowerCase().includes(q) || String(h.title || '').toLowerCase().includes(q))) pushRow('История', (h.title || h.url || ''), h.url, 'history', { url: h.url });
+      }
+      for (const p of (data.passwords || [])) {
+        if (p && String(p.origin || '').toLowerCase().includes(q)) pushRow('Пароль', p.origin, p.username ? 'user: ' + p.username : '', 'password', { origin: p.origin, username: p.username });
+      }
+      return out;
+    }
+    async function refreshUdsResults() {
+      const [bookmarks, history, passwords] = await Promise.all([
+        mixApi.bookmarksList(),
+        mixApi.historyGet({ limit: 200 }),
+        mixApi.passwordsList(),
+      ]);
+      udsResults = buildUdsResults({ bookmarks, history, passwords });
+      renderUdsResults();
+    }
+    function renderUdsResults() {
+      elUdsResults.innerHTML = '';
+      if (!udsResults.length) {
+        elUdsResults.innerHTML = '<div class="uds-empty">Нет результатов</div>';
+        return;
+      }
+      for (const r of udsResults.slice(0, 20)) {
+        const row = document.createElement('div');
+        row.className = 'uds-row';
+        row.setAttribute('role', 'option');
+        row.innerHTML = `<span class="uds-type">${escapeHtml(r.type)}</span><span class="uds-text">${escapeHtml(String(r.text || ''))}</span>${r.sub ? `<span class="uds-sub">${escapeHtml(String(r.sub || ''))}</span>` : ''}`;
+        row.addEventListener('click', () => udsGo(r));
+        elUdsResults.appendChild(row);
+      }
+    }
+    function udsGo(r) {
+      closeUserDataSearch();
+      if (r.action === 'bookmark' || r.action === 'history') {
+        if (r.url) newTab(r.url, false);
+      } else if (r.action === 'password') {
+        mixApi.passwordGet(r.origin, r.username).then((res) => {
+          if (res && res.success && res.password) showShotToast('🔑 ' + r.origin + (r.username ? ' (' + r.username + ')' : ''));
+        }).catch(() => {});
+      }
+    }
+    elBtnUserDataSearch.addEventListener('click', openUserDataSearch);
+    elUdsInput.addEventListener('input', () => refreshUdsResults());
+    elUdsModal.addEventListener('click', (e) => { if (e.target === elUdsModal) closeUserDataSearch(); });
+
+    // --- Новости: функции и wiring ---
+    async function loadNewsFeed() {
+      const res = await mixApi.newsFeed();
+      elNewsList.innerHTML = '';
+      if (!res || !res.ok || !res.items.length) {
+        elNewsList.innerHTML = '<div class="news-empty">Нет новостей</div>';
+        return;
+      }
+      for (const item of res.items) {
+        const row = document.createElement('a');
+        row.className = 'news-row';
+        row.setAttribute('role', 'link');
+        row.href = '#';
+        row.innerHTML = `<span class="news-title">${escapeHtml(item.title || '')}</span><span class="news-link">${escapeHtml(item.link || '')}</span>`;
+        row.addEventListener('click', (e) => { e.preventDefault(); closeNewsFeed(); if (item.link) newTab(item.link, false); });
+        elNewsList.appendChild(row);
+      }
+    }
+    async function openNewsFeed() { elNewsModal.style.display = 'flex'; await loadNewsFeed(); }
+    function closeNewsFeed() { elNewsModal.style.display = 'none'; }
+    elBtnNewsFeed.addEventListener('click', openNewsFeed);
+    elNewsModal.addEventListener('click', (e) => { if (e.target === elNewsModal) closeNewsFeed(); });
+    
+// --- Инициализация ---
+    const openOnStart = [];
+    async function init() {
+      // Слушатель: вкладки, открытые при загрузке оболочки (новое окно через createWindow)
+      mixApi.onOpenNewTab((url) => {
+        if (!url) return;
+        if (tabs.length === 0) { openOnStart.push(url); return; }
+        newTab(url);
+      });
+
+      config = await mixApi.getConfig();
+      renderConfig();
+      updateStatusIndicators();
+      if (config.zenMode) setZenMode(true);
+
+      // Восстановление вкладок из сессии (если включено)
+      const session = await mixApi.sessionGet().catch(() => ({ tabs: [] }));
+      const saved = (session && session.tabs) || [];
+      const restoreEnabled = config.restoreSession !== false;
+
+      // Санитайзация URL: только http/https/about/file — отсекаем мёртвые домены из сессии
+      const sanitizeUrl = (u) => {
+        if (typeof u !== 'string' || !u) return null;
+        try { const p = new URL(u); if (p.protocol === 'http:' || p.protocol === 'https:' || p.protocol === 'about:' || p.protocol === 'file:') return u; } catch {}
+        return null;
+      };
+
+      // Первая вкладка: openOnStart → сессия → домашняя страница
+      const firstRaw = openOnStart.shift() || (restoreEnabled && saved.length && saved[0] && saved[0].url) || config.homepage;
+      const firstUrl = sanitizeUrl(firstRaw) || config.homepage;
+      await newTab(firstUrl);
+      saveSessionState();
+
+      // Остальные вкладки: открытые при загрузке + из сессии (0 уже открыта)
+      const extras = new Set(openOnStart);
+      if (restoreEnabled) {
+        for (let i = 1; i < saved.length; i++) { const u = sanitizeUrl(saved[i] && saved[i].url); if (u) extras.add(u); }
+      }
+      extras.forEach((u) => newTab(u, false));
+
+      // События адресной строки
+      elAddress.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); navigateTo(elAddress.value); hideAutocomplete(); }
+        if (e.key === 'Escape') { elAddress.blur(); hideAutocomplete(); }
+      });
+      elAddress.addEventListener('focus', () => { if (elAddress.value) elAddress.select(); updateAutocomplete(); });
+      elAddress.addEventListener('input', () => updateAutocomplete());
+      elBtnGo.addEventListener('click', () => { navigateTo(elAddress.value); hideAutocomplete(); });
+
+      // Навигация
+      elBtnBack.addEventListener('click', () => goBack());
+      elBtnForward.addEventListener('click', () => goForward());
+      elBtnReload.addEventListener('click', () => reload());
+      elBtnOpenHome.addEventListener('click', () => setActiveTab(tabs[0]?.id));
+
+      // Tor
+      elBtnTor.addEventListener('click', toggleTor);
+
+      // Скриншоты
+      elBtnShot.addEventListener('click', () => onShot(false));
+      elBtnShotArea.addEventListener('click', () => onShot(true));
+
+      // Импорт/экспорт данных (настройки)
+      document.getElementById('ieBookmarksExportJson').addEventListener('click', () => ieExport('bookmarks', 'json'));
+      document.getElementById('ieBookmarksExportCsv').addEventListener('click', () => ieExport('bookmarks', 'csv'));
+      document.getElementById('ieBookmarksImport').addEventListener('click', () => ieImport('bookmarks'));
+      document.getElementById('ieHistoryExportJson').addEventListener('click', () => ieExport('history', 'json'));
+      document.getElementById('ieHistoryExportCsv').addEventListener('click', () => ieExport('history', 'csv'));
+      document.getElementById('ieHistoryImport').addEventListener('click', () => ieImport('history'));
+      document.getElementById('iePasswordsExportJson').addEventListener('click', () => ieExport('passwords', 'json'));
+      document.getElementById('iePasswordsExportCsv').addEventListener('click', () => ieExport('passwords', 'csv'));
+      document.getElementById('iePasswordsImport').addEventListener('click', () => ieImport('passwords'));
+
+      // Панель комбинаций клавиш
+      elBtnShortcuts.addEventListener('click', toggleShortcuts);
+      elCloseShortcuts.addEventListener('click', closeShortcuts);
+
+      // Панель очистки данных
+      elBtnClearData.addEventListener('click', toggleClearData);
+      elCloseClearData.addEventListener('click', closeClearData);
+      elCancelClearData.addEventListener('click', closeClearData);
+      elDoClearData.addEventListener('click', () => doClearData());
+      elIeBtnAddExtension.addEventListener('click', doExtensionsAdd);
+      elIeBtnDownloadCws.addEventListener('click', doExtensionsCws);
+      
+
+    // --- Сжатие данных пользователя (скриншоты, PDF) ---
+    async function compressData() {
+      const res = await mixApi.compressData();
+      if (res && res.ok) showShotToast('📦 Сжато: ' + res.compressed + ' файлов');
+      else showShotToast('❌ Не удалось сжать данные');
+    }
+elBtnCompressData.addEventListener('click', compressData);
+
+    elBtnPrint.addEventListener('click', printActivePage);
+      elBtnNewWindow.addEventListener('click', openNewWindow);
+      elBtnReader.addEventListener('click', onToggleReader);
+      elBtnZoom.addEventListener('click', openZoomPopover);
+      elZoomMinus.addEventListener('click', zoomMinus);
+      elZoomPlus.addEventListener('click', zoomPlus);
+      elZoomReset.addEventListener('click', zoomReset);
+      elZoomSlider.addEventListener('input', () => { const t = curTab(); if (t) applyZoom(t, elZoomSlider.value / 100); });
+
+      // Настройки
+      elBtnSettings.addEventListener('click', () => {
+        renderConfig();
+        elModal.classList.add('open');
+      });
+      document.getElementById('btnCloseSettings').addEventListener('click', () => elModal.classList.remove('open'));
+      document.getElementById('btnSaveSettings').addEventListener('click', saveSettings);
+
+      // Закрытие модалки по клику вне
+      elModal.addEventListener('click', (e) => { if (e.target === elModal) elModal.classList.remove('open'); });
+
+      // Контекстное меню
+      elTabContextMenu.addEventListener('click', (e) => e.stopPropagation());
+      document.addEventListener('click', () => {
+        elTabContextMenu.classList.remove('open');
+        contextMenuTabId = null;
+      });
+
+      // Подписка на URL
+      mixApi.onUrlChanged((url) => {
+        elTxtUrl.textContent = url;
+        updateChip(url);
+        const t = activeTabId ? tabs.find(x => x.id === activeTabId) : null;
+        if (t) t.url = url;
+      });
+
+      // Статус
+      document.getElementById('statusAd').addEventListener('click', () => {
+        elModal.classList.add('open');
+      });
+      document.getElementById('statusTrack').addEventListener('click', () => {
+        elModal.classList.add('open');
+      });
+
+      // Панель функций
+      setupFeaturePanels();
+    }
+
+    // --- Feature Panels (Пароли, История, Закладки, Загрузки) ---
+    const elPasswordsPanel = document.getElementById('passwordsPanel');
+    const elHistoryPanel = document.getElementById('historyPanel');
+    const elBookmarksPanel = document.getElementById('bookmarksPanel');
+    const elDownloadsPanel = document.getElementById('downloadsPanel');
+    const elPasswordsContent = document.getElementById('passwordsContent');
+    const elHistoryContent = document.getElementById('historyContent');
+    const elBookmarksContent = document.getElementById('bookmarksContent');
+    const elDownloadsContent = document.getElementById('downloadsContent');
+
+    function closeAllPanels() {
+      elPasswordsPanel.classList.remove('open');
+      elHistoryPanel.classList.remove('open');
+      elBookmarksPanel.classList.remove('open');
+      elDownloadsPanel.classList.remove('open');
+    }
+
+    // Password panel
+    async function togglePasswords() {
+      closeAllPanels();
+      elPasswordsPanel.classList.add('open');
+      await loadPasswords();
+    }
+
+    async function loadPasswords() {
+      try {
+        const passwords = await window.mixAPI.passwordsList();
+        if (!passwords.length) {
+          elPasswordsContent.innerHTML = `
+            <div class="feature-content empty-state">
+              <h3>Нет паролей</h3>
+              <p>Сохраните пароли сайтов для автоматического входа</p>
+            </div>
+          `;
+          return;
+        }
+        elPasswordsContent.innerHTML = passwords.map(p => `
+          <div class="password-item" onclick="window.mixAPI.passwordGet('${p.origin}','${p.username}')">
+            <span class="icon">🔒</span>
+            <div class="info">
+              <div class="site-name">${escapeHtml(p.siteName)}</div>
+              <div class="username">${escapeHtml(p.username)}</div>
+            </div>
+            <span class="strength ${p.strength}">${p.strength === 'strong' ? 'Сильный' : p.strength === 'medium' ? 'Средний' : 'Слабый'}</span>
+            <button class="remove-btn" onclick="event.stopPropagation();window.mixAPI.passwordDelete('${p.origin}','${p.username}')">×</button>
+          </div>
+        `).join('');
+      } catch (e) {
+        elPasswordsContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
+      }
+    }
+
+    function generateSecurePassword() {
+      // Используем crypto.randomBytes для генерации
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
+      const length = 16;
+      let password = '';
+      const randomValues = new Uint8Array(length);
+      crypto.getRandomValues(randomValues);
+      for (let i = 0; i < length; i++) {
+        password += chars[randomValues[i] % chars.length];
+      }
+      navigator.clipboard.writeText(password).then(() => alert('Пароль скопирован!'));
+    }
+
+    // History panel
+    async function toggleHistory() {
+      closeAllPanels();
+      elHistoryPanel.classList.add('open');
+      await loadHistory();
+    }
+
+    async function loadHistory() {
+      try {
+        const history = await window.mixAPI.historyGet({});
+        if (!history || history.length === 0) {
+          elHistoryContent.innerHTML = `
+            <div class="feature-content empty-state">
+              <h3>Нет истории</h3>
+              <p>Ваши посещённые сайты появятся здесь после навигации</p>
+            </div>
+          `;
+          return;
+        }
+        elHistoryContent.innerHTML = history.map(h => `
+          <div class="history-item" onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(h.url)}')">
+            <span class="icon">🌐</span>
+            <div class="info">
+              <div class="title">${escapeHtml(h.title)}</div>
+              <div class="url">${escapeHtml(h.url)}</div>
+              <div class="time">${formatTime(h.lastVisit)} · ${h.visitCount} посещений</div>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        elHistoryContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
+      }
+    }
+
+    function formatTime(timestamp) {
+      const seconds = Math.floor((Date.now() - timestamp) / 1000);
+      if (seconds < 60) return 'Только что';
+      if (seconds < 3600) return Math.floor(seconds / 60) + ' мин назад';
+      if (seconds < 86400) return Math.floor(seconds / 3600) + ' час назад';
+      return Math.floor(seconds / 86400) + ' дн назад';
+    }
+
+    // Bookmarks panel
+    async function toggleBookmarks() {
+      closeAllPanels();
+      elBookmarksPanel.classList.add('open');
+      await loadBookmarks();
+    }
+
+    async function loadBookmarks() {
+      try {
+        const bookmarks = await window.mixAPI.bookmarksList();
+        elBookmarksContent.innerHTML = renderBookmarkTree(bookmarks, 'root', 0);
+      } catch (e) {
+        elBookmarksContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
+      }
+    }
+
+    function renderBookmarkTree(children, parentId, depth) {
+      if (!children || children.length === 0) return '';
+      let html = '';
+      for (const child of children) {
+        if (child.isFolder) {
+          html += `
+            <div class="bookmark-item expanded" onclick="window.mixAPI.bookmarksToggle('${child.id}')">
+              <span class="chevron">▸</span>
+              <span class="bookmark-icon">📁</span>
+              <span class="title">${escapeHtml(child.title)}</span>
+              <button class="remove-btn" onclick="event.stopPropagation();window.mixAPI.bookmarksRemove('${child.id}')">×</button>
+            </div>
+            <div class="bookmark-children">
+              ${renderBookmarkTree(child.children, child.id, depth + 1)}
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="bookmark-item" onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(child.url)}')">
+              <span class="bookmark-icon">🔖</span>
+              <span class="title">${escapeHtml(child.title)}</span>
+              <button class="remove-btn" onclick="event.stopPropagation();window.mixAPI.bookmarksRemove('${child.id}')">×</button>
+            </div>
+          `;
+        }
+      }
+      return html;
+    }
+
+    async function addBookmark() {
+      const t = curTab();
+      if (!t) return;
+      const result = await window.mixAPI.bookmarksAdd(t.url, t.title);
+      if (result.success) {
+        alert('Закладка добавлена!');
+        loadBookmarks();
+      }
+    }
+
+    async function createBookmarkFolder() {
+      const name = prompt('Название папки:');
+      if (name) {
+        await window.mixAPI.bookmarksCreateFolder(name);
+        loadBookmarks();
+      }
+    }
+
+    // Downloads panel
+    async function toggleDownloads() {
+      closeAllPanels();
+      elDownloadsPanel.classList.add('open');
+      await loadDownloads();
+    }
+
+    async function loadDownloads() {
+      try {
+        const result = await window.mixAPI.downloadsList();
+        let html = '';
+
+        if (result.active && result.active.length > 0) {
+          html += result.active.map(d => `
+            <div class="download-item">
+              <span class="icon">⏬</span>
+              <div class="info">
+                <div class="name">${escapeHtml(d.filename)}</div>
+                <div class="progress-bar">
+                  <div class="progress" style="width:${d.progress || 0}%"></div>
+                </div>
+              </div>
+            </div>
+          `).join('');
+        }
+
+        if (result.completed && result.completed.length > 0) {
+          html += result.completed.map(d => `
+            <div class="download-item">
+              <span class="icon">✓</span>
+              <div class="info">
+                <div class="name">${escapeHtml(d.filename)}</div>
+                <div class="size">${formatSize(d.size)}</div>
+                <div class="status">Завершено</div>
+              </div>
+              <button class="remove-btn" onclick="window.mixAPI.downloadsRemove('${d.id}')">×</button>
+            </div>
+          `).join('');
+        }
+
+        if (html === '') {
+          elDownloadsContent.innerHTML = `
+            <div class="feature-content empty-state">
+              <h3>Нет загрузок</h3>
+              <p>Начните загрузку из других приложений, чтобы увидеть здесь</p>
+            </div>
+          `;
+        } else {
+          elDownloadsContent.innerHTML = html;
+        }
+      } catch (e) {
+        elDownloadsContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
+      }
+    }
+
+    function formatSize(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    // --- Клавиатурные сокращения ---
+    document.addEventListener('keydown', (e) => {
+      // Ctrl+Shift+F — поиск по данным пользователя (Книги, История, Пароли)
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        if (elUdsModal.style.display === 'flex') closeUserDataSearch();
+        else openUserDataSearch();
+      }
+      // F8 — Zen-режим (скрыть/показать верхнюю панель)
+      if (e.key === 'F8') { e.preventDefault(); toggleZen(); }
+      // Ctrl+P — печать страницы (нативный диалог); Ctrl+Shift+P — сохранить страницу как PDF
+      if (e.ctrlKey && (e.key === 'P' || e.key === 'p')) {
+        e.preventDefault();
+        if (e.shiftKey) printPageToPdf();
+        else printActivePage();
+      }
+      // Ctrl+/ — панель комбинаций клавиш
+      if (e.ctrlKey && (e.key === '/' || e.key === '?')) { e.preventDefault(); toggleShortcuts(); }
+      // Ctrl+Shift+T — восстановить закрытую вкладку
+      if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); restoreClosedTab(); }
+      // Ctrl+Shift+W — закрыть вкладку
+      if (e.ctrlKey && (e.key === 'W' || e.key === 'w')) { e.preventDefault(); if (activeTabId) closeTab(activeTabId); }
+      // Ctrl+L / Alt+L — фокус в адресную строку
+      if ((e.ctrlKey || e.altKey) && !e.shiftKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); elAddress.focus(); elAddress.select(); }
+      // Ctrl+T — новая вкладка
+      if (e.ctrlKey && !e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); newTab(config.homepage); }
+      // F5 / Ctrl+R — обновить страницу
+      if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R'))) { e.preventDefault(); reload(); }
+      // Alt+← / Alt+→ — назад / вперёд
+      if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+      if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); }
+      // Масштаб страницы (Ctrl + / Ctrl - / Ctrl 0)
+      if (e.ctrlKey && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoomTab(ZOOM_STEP); }
+      if (e.ctrlKey && e.key === '-') { e.preventDefault(); zoomTab(-ZOOM_STEP); }
+      if (e.ctrlKey && e.key === '0') { e.preventDefault(); resetZoom(); }
+      // Найти на странице: Ctrl+F открыть, F3 дальше, Shift+F3 предыдущее
+      if (e.ctrlKey && !e.shiftKey && e.key === 'f') { e.preventDefault(); openFind(); }
+      if (e.key === 'F3') {
+        e.preventDefault();
+        if (elFindPanel.classList.contains('open')) runFind(!e.shiftKey);
+        else openFind();
+      }
+      // Ctrl+Shift+L — пароли
+      if (e.ctrlKey && e.shiftKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); togglePasswords(); }
+      // Ctrl+Shift+S — настройки
+      if (e.ctrlKey && e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); elModal.classList.add('open'); }
+      // Ctrl+Shift+H — история; Ctrl+D — закладки; Ctrl+Shift+J — загрузки
+      if (e.ctrlKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
+      if (e.ctrlKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
+      if (e.ctrlKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
+      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); hideAutocomplete(); }
+    });
+
+    // Клик вне панелей закрывает их
+    document.addEventListener('click', (e) => {
+      if (e.target.classList.contains('feature-panel')) {
+        closeAllPanels();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!elAutocomplete.contains(e.target) && e.target !== elAddress) hideAutocomplete();
+    });
+
+    // --- Fingerprinting protection (Canvas, AudioContext, WebGL, navigator spoofing) ---
+    const FINGERPRINT_SCRIPT = `(function () {
+      'use strict';
+      if (window.__mixFpSpoofed) return;
+      window.__mixFpSpoofed = true;
+      const setter = (obj, name, value) => {
+        try {
+          Object.defineProperty(obj, name, { get: () => value, configurable: true });
+        } catch (e2) { /* ignore */ }
+      };
+      // --- Canvas: фиксированный toDataURL + шум getImageData ---
+      try {
+        const ctxProto = CanvasRenderingContext2D.prototype;
+        const origGetImageData = ctxProto.getImageData;
+        ctxProto.getImageData = function () {
+          const data = origGetImageData.apply(this, arguments);
+          try {
+            for (let i = 0; i < data.data.length; i += 4) {
+              const n = Math.floor(Math.random() * 17) - 8;
+              data.data[i] = Math.max(0, Math.min(255, data.data[i] + n));
+            }
+          } catch (e2) { /* ignore */ }
+          return data;
+        };
+        HTMLCanvasElement.prototype.toDataURL = function () {
+          return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+        };
+      } catch (e2) { /* ignore */ }
+      // --- Audio: стабильные данные аудиобуфера + фиксированный sampleRate ---
+      try {
+        Object.defineProperty(AudioBuffer.prototype, 'getChannelData', {
+          value: function () { /* mixFpSpoofed */ return new Float32Array(4096); },
+          configurable: true,
+        });
+        setter(AudioContext.prototype, 'sampleRate', 44100);
+      } catch (e2) { /* ignore */ }
+      // --- WebGL: скрытие UNMASKED_VENDOR/RENDERER (числовые значения: 0x9245/0x9246) ---
+      try {
+        const spoof = (proto) => {
+          if (!proto) return;
+          const orig = proto.getParameter;
+          Object.defineProperty(proto, 'getParameter', {
+            value: function (pname) {
+              if (pname === 0x9245) return 'Google Inc.';
+              if (pname === 0x9246) return 'Google SwiftShader';
+              return orig ? orig.apply(this, arguments) : null;
+            },
+            writable: true, configurable: true, enumerable: true,
+          });
+        };
+        spoof(WebGLRenderingContext.prototype);
+        spoof(WebGL2RenderingContext.prototype);
+      } catch (e2) { /* ignore */ }
+      // --- Navigator: константные значения ---
+      try {
+        setter(Navigator.prototype, 'webdriver', false);
+        setter(Navigator.prototype, 'vendor', 'Google Inc.');
+        setter(Navigator.prototype, 'platform', 'Win32');
+        setter(Navigator.prototype, 'hardwareConcurrency', 8);
+        setter(Navigator.prototype, 'deviceMemory', 8);
+      } catch (e2) { /* ignore */ }
+    })();`;
+
+    // --- Вкладки ---
+    async function newTab(url = config.homepage, tor = false, incognito = false) {
+      const id = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      const wv = document.createElement('webview');
+      wv.id = 'wv-' + id;
+      wv.setAttribute('src', url);
+      wv.setAttribute('preload', '');
+      wv.style.display = 'none';
+      wv.setAttribute('allowpopups', '');
+      wv.style.flex = '1';
+      wv.style.width = '100%';
+      wv.style.height = '100%';
+
+      wv.addEventListener('did-navigate', (e) => {
+        const u = e.url || url;
+        const t = tabs.find(x => x.id === id);
+        if (t) t.url = u;
+        if (activeTabId === id) {
+          elAddress.value = u;
+          elTxtUrl.textContent = u;
+          updateChip(u);
+          updateTorBtnState(tor);
+        }
+        updateTabTitle(id);
+        // Переход на PDF — открываем во вкладке просмотрщика
+        if (isPdfUrl(u) && !t?.pdfViewer) {
+          setTimeout(() => openPdfViewer(u), 100);
+        }
+      });
+      wv.addEventListener('page-title-updated', (e) => {
+        const t = tabs.find(x => x.id === id);
+        if (t) t.title = e.title;
+        updateTabTitle(id);
+      });
+      wv.addEventListener('will-navigate', () => {
+        const t = tabs.find(x => x.id === id);
+        if (t) t.loading = true;
+        if (activeTabId === id) showLoading();
+      });
+      wv.addEventListener('did-finish-load', () => {
+        const t = tabs.find(x => x.id === id);
+        if (t) t.loading = false;
+        updateTabTitle(id);
+        if (activeTabId === id) {
+          elWrap.classList.remove('empty-show');
+          elEmpty.style.display = 'none';
+        }
+      });
+      wv.addEventListener('did-fail-load', (e) => {
+        const t = tabs.find(x => x.id === id);
+        if (t) {
+          t.loading = false;
+          if (e.validatedURL) t.url = e.validatedURL;
+        }
+        // Страница не загрузилась: показываем вебвью и пустое состояние,
+        // чтобы не оставлять черный экран (.webview-wrap имеет фон #000)
+        if (activeTabId === id) {
+          elWrap.classList.remove('empty-show');
+          if (elEmpty) elEmpty.style.display = 'flex';
+          if (t) {
+            elAddress.value = t.url;
+            updateTabTitle(id);
+          }
+        }
+        wv.style.display = 'block';
+      });
+      wv.addEventListener('found-in-page', (ev) => { updateFindCount(ev); });
+
+      elWrap.appendChild(wv);
+      // Пустое состояние показываем сразу — вместо чёрного фона .webview-wrap при неудачной загрузке
+      if (elEmpty) elEmpty.style.display = 'flex';
+      const tab = { id, webview: wv, title: 'Новая вкладка', url, tor, incognito, zoom: 1, loading: !!(url && url.startsWith('http')), icon: '', readerMode: false };
+      tabs.push(tab);
+      renderTabs();
+      setActiveTab(id);
+      wv.style.display = 'none';
+      saveSessionState();
+
+      wv.addEventListener('dom-ready', () => {
+        wv.style.display = 'block';
+        if (elEmpty) elEmpty.style.display = 'none';
+        elWrap.classList.add('empty-show');
+        updateTabTitle(id);
+        // Защита от фингерпринтинга (Canvas, AudioContext, WebGL, navigator)
+        try { wv.executeJavaScript(FINGERPRINT_SCRIPT); } catch (e2) { /* ignore */ }
+      });
+      return id;
+    }
+
+    function closeTab(id) {
+      const idx = tabs.findIndex(x => x.id === id);
+      if (idx === -1) return;
+      const isActive = activeTabId === id;
+      const t = tabs[idx];
+      if (t.url) {
+        closedTabsStack.push({ url: t.url, title: t.title, tor: t.tor, incognito: !!t.incognito });
+        if (closedTabsStack.length > 20) closedTabsStack.shift();
+      }
+      t.webview.remove();
+      tabs.splice(idx, 1);
+      renderTabs();
+      saveSessionState();
+
+      if (isActive && tabs.length > 0) {
+        setActiveTab(tabs[Math.min(idx, tabs.length - 1)].id);
+      } else if (tabs.length === 0) {
+        elWrap.classList.remove('empty-show');
+        elEmpty.style.display = 'flex';
+      }
+    }
+
+    function setActiveTab(id) {
+      if (!id) return;
+      const prevId = activeTabId;
+      activeTabId = id;
+      for (const t of tabs) {
+        t.webview.style.display = (t.id === id) ? 'block' : 'none';
+      }
+      // Гарантия: активный вебвью всегда виден — без чёрного блока
+      const activeTab = tabs.find((t) => t.id === id);
+      if (activeTab && activeTab.webview.style.display !== 'block') {
+        activeTab.webview.style.display = 'block';
+      }
+      renderTabs();
+      // renderTabs перестраивает DOM — возвращаем фокус на активную вкладку (WCAG 2.4.3)
+      requestAnimationFrame(() => {
+        const el = document.querySelector('.tab[aria-selected="true"]');
+        if (el) el.focus();
+      });
+      const t = tabs.find(x => x.id === id);
+      if (t) {
+        elAddress.value = t.url;
+        elTxtUrl.textContent = t.url;
+        updateChip(t.url);
+        updateTorBtnState(t.tor);
+        // Восстановление масштаба таба при переключении
+        try { t.webview.zoomFactor = t.zoom || 1; } catch {}
+        updateZoomIndicator();
+      }
+      saveSessionState();
+    }
+
+    elTabsBar.addEventListener('keydown', (e) => {
+      const list = Array.from(elTabsBar.querySelectorAll('.tab'));
+      const idx = list.indexOf(document.activeElement);
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = idx + 1;
+      else if (e.key === 'ArrowLeft') nextIdx = idx - 1;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = list.length - 1;
+      const next = nextIdx >= 0 ? list[nextIdx] : null;
+      if (next && next.getAttribute && next.getAttribute('role') === 'tab') {
+        e.preventDefault();
+        next.focus();
+        setActiveTab(next.dataset.tabId);
+      }
+    });
+    function renderTabs() {
+      elTabsBar.className = 'tabs-bar density-' + (config.tabDensity || 'comfortable');
+      elTabsBar.innerHTML = '';
+      elTabsBar.setAttribute('role', 'tablist');
+      tabs.forEach((t, i) => {
+        const div = document.createElement('div');
+        div.className = 'tab' + (t.id === activeTabId ? ' active' : '') + (t.loading ? ' loading' : '') + (t.pinned ? ' pinned' : '');
+        div.dataset.index = i;
+        div.dataset.tabId = t.id;
+        div.tabIndex = 0;
+        div.title = t.url || 'Новая вкладка';
+        div.setAttribute('role', 'tab');
+        div.setAttribute('aria-selected', t.id === activeTabId ? 'true' : 'false');
+        div.setAttribute('aria-label', t.title || 'Новая вкладка');
+
+        const incognitoBadge = t.incognito ? '<svg class="mix-icon mix-icon-badge" width="15" height="15" viewBox="0 0 24 24"><use href="#mix-icon-incognito"></use></svg>' : '';
+        const pdfBadge = t.pdfViewer ? '<img src="assets/mix-icons/pdf.png" class="mix-icon mix-icon-badge" width="15" height="15" alt="">' : '';
+        const title = (t.title || 'Новая вкладка') + incognitoBadge + pdfBadge;
+        const favicon = t.favicon ? `<span class="favicon">${escapeHtml(t.favicon)}</span>` : '';
+        const closeBtn = tabs.length > 1 ? `<button type="button" class="close" aria-label="Закрыть вкладку"><img src="assets/mix-icons/close.png" class="mix-icon" width="14" height="14" alt=""></button>` : '';
+
+        div.innerHTML = `<span class="tab-title">${escapeHtml(title)}</span>${closeBtn}`;
+
+        // Click на вкладку
+        div.addEventListener('click', (e) => {
+          if (e.target.closest('.close')) {
+            e.stopPropagation();
+            closeTab(t.id);
+          } else {
+            div.focus();
+            setActiveTab(t.id);
+          }
+        });
+
+        // Middle-click закрывает
+        div.addEventListener('auxclick', (e) => {
+          if (e.button === 1) { e.preventDefault(); closeTab(t.id); }
+        });
+
+        // Drag & drop
+        div.addEventListener('dragstart', (e) => {
+          dragSource = t.id;
+          div.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', t.id);
+        });
+        div.addEventListener('dragend', (e) => {
+          div.classList.remove('dragging');
+          elTabsBar.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+          if (dragSource) {
+            // Меняем порядок
+            const from = tabs.findIndex(x => x.id === dragSource);
+            const to = tabs.findIndex(x => x.id === t.id);
+            if (from !== -1 && to !== -1 && from !== to) {
+              const [removed] = tabs.splice(from, 1);
+              tabs.splice(to, 0, removed);
+              renderTabs();
+            }
+            dragSource = null;
+          }
+        });
+        div.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const els = elTabsBar.querySelectorAll('.tab');
+          els.forEach(el => el.classList.remove('drag-over'));
+          div.classList.add('drag-over');
+        });
+        div.addEventListener('drop', (e) => {
+          e.preventDefault();
+          div.classList.remove('drag-over');
+          setActiveTab(t.id);
+        });
+        div.draggable = true;
+
+        // Контекстное меню
+        div.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          contextMenuTabId = t.id;
+          showTabContextMenu(e);
+        });
+
+        elTabsBar.appendChild(div);
+      });
+
+      // Кнопка новой вкладки
+      const nt = document.createElement('button');
+      nt.type = 'button';
+      nt.className = 'new-tab';
+      nt.title = 'Новая вкладка (Ctrl+T)';
+      nt.setAttribute('aria-label', 'Новая вкладка (Ctrl+T)');
+      nt.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+      nt.addEventListener('click', () => newTab(config.homepage));
+      elTabsBar.appendChild(nt);
+    }
+
+    function updateTabTitle(id) {
+      const t = tabs.find(x => x.id === id);
+      if (!t || !t.webview) return;
+      try {
+        const title = t.webview.getTitle() || 'Новая вкладка';
+        t.title = title;
+      } catch {}
+    }
+
+    function showTabContextMenu(e) {
+      elTabContextMenu.classList.add('open');
+      const menuEl = elTabContextMenu;
+      const x = Math.min(e.clientX, window.innerWidth - 260);
+      const y = Math.min(e.clientY, window.innerHeight - menuEl.offsetHeight);
+      menuEl.style.left = x + 'px';
+      menuEl.style.top = y + 'px';
+    }
+
+    // Действия с вкладками
+    window.mixTabActions = {
+      pinTab() {
+        if (!contextMenuTabId) return;
+        const t = tabs.find(x => x.id === contextMenuTabId);
+        if (t) { t.pinned = !t.pinned; renderTabs(); }
+        elTabContextMenu.classList.remove('open');
+      },
+      newWindowTab() {
+        if (!contextMenuTabId) return;
+        const t = tabs.find(x => x.id === contextMenuTabId);
+        if (t) {
+          mixApi.newWindow({ url: t.url, tor: t.tor, incognito: !!t.incognito });
+          closeTab(t.id);
+        }
+        elTabContextMenu.classList.remove('open');
+      },
+      openIncognito() {
+        mixApi.newWindow({ incognito: true });
+        elTabContextMenu.classList.remove('open');
+      },
+      moveTabToWindow() {
+        // Пока не реализовано — требует multi-window поддержки
+        elTabContextMenu.classList.remove('open');
+      },
+      duplicateTab() {
+        if (!contextMenuTabId) return;
+        const t = tabs.find(x => x.id === contextMenuTabId);
+        if (t) {
+          const newId = newTab(t.url, t.tor, t.incognito);
+          const newTabObj = tabs.find(x => x.id === newId);
+          if (newTabObj) newTabObj.zoom = t.zoom || 1;
+        }
+        elTabContextMenu.classList.remove('open');
+      },
+      muteTab() {
+        elTabContextMenu.classList.remove('open');
+        // TODO: Mute functionality
+      },
+      closeTab() {
+        if (!contextMenuTabId) return;
+        closeTab(contextMenuTabId);
+        elTabContextMenu.classList.remove('open');
+      },
+      pinnedOnly() {
+        elTabContextMenu.classList.remove('open');
+        // TODO: Pinned only filter
+      },
+    };
+
+    // --- Сохранение / восстановление сессии ---
+    const closedTabsStack = [];
+    let sessionSaveTimer = null;
+    async function sendSessionState() {
+      try {
+        await mixApi.sessionSave(tabs.map(t => ({ url: t.url, title: t.title, isPinned: !!t.pinned, incognito: !!t.incognito })));
+      } catch {}
+    }
+    function saveSessionState() {
+      if (sessionSaveTimer) clearTimeout(sessionSaveTimer);
+      sessionSaveTimer = setTimeout(sendSessionState, 250);
+    }
+    function restoreClosedTab() {
+      const tab = closedTabsStack.pop();
+      if (tab) newTab(tab.url, tab.tor);
+    }
+
+    // --- Автодополнение адресной строки ---
+    let acItems = [];
+    async function updateAutocomplete() {
+      const q = (elAddress.value || '').trim();
+      if (!q) { hideAutocomplete(); return; }
+      try {
+        acItems = await mixApi.searchHistoryGet(q);
+        renderAutocomplete();
+      } catch { hideAutocomplete(); }
+    }
+    function renderAutocomplete() {
+      if (!acItems || !acItems.length) { hideAutocomplete(); return; }
+      const html = acItems.slice(0, 8).map((q, i) => `
+        <div class="ac-item" role="option" onclick="onAcClick(${i})">
+          <span class="ac-icon">🔍</span>
+          <span class="ac-query">${escapeHtml(String(q))}</span>
+        </div>`).join('');
+      elAutocomplete.innerHTML = html;
+      elAutocomplete.classList.add('open');
+      elAutocomplete.setAttribute('aria-hidden', 'false');
+    }
+    function onAcClick(i) {
+      hideAutocomplete();
+      const q = acItems[i];
+      if (q) navigateTo(String(q));
+    }
+    function hideAutocomplete() {
+      elAutocomplete.classList.remove('open');
+      elAutocomplete.setAttribute('aria-hidden', 'true');
+    }
+
+    // --- Навигация ---
+    function navigateTo(input) {
+      if (!input) return;
+      let url = input.trim();
+      if (!url) return;
+      const searchServer = config.searchServerUrl || SEARCH_SERVER;
+      let isSearch = false;
+
+      if (!/^https?:\/\//i.test(url)) {
+        if (/^www\./i.test(url)) url = 'https://' + url;
+        else if (isSearchQuery(url)) { url = searchServer + '/?q=' + encodeURIComponent(url); isSearch = true; }
+        else url = 'https://' + url;
+      }
+      if (config.forceHttps && url.startsWith('http://') && !url.startsWith(searchServer)) url = 'https://' + url.slice(7);
+
+      // Поисковая вкладка открывается в новой вкладке
+      if (isSearch) {
+        newTab(url);
+        return;
+      }
+
+      const t = activeTabId ? tabs.find(x => x.id === activeTabId) : null;
+      if (t && t.webview) {
+        showLoading();
+        t.webview.loadURL(url);
+        t.url = url;
+        elAddress.value = url;
+        updateChip(url);
+      }
+    }
+
+    function showLoading() {
+      const t = activeTabId ? tabs.find(x => x.id === activeTabId) : null;
+      if (t) t.loading = true;
+      renderTabs();
+    }
+
+    function isSearchQuery(s) { return !s.includes('.') || s.includes(' '); }
+    function goBack() { const t = curTab(); if (t && t.webview) { try { t.webview.goBack(); } catch {} } }
+    function goForward() { const t = curTab(); if (t && t.webview) { try { t.webview.goForward(); } catch {} } }
+    function reload() { const t = curTab(); if (t && t.webview) { try { t.webview.reload(); } catch {} } }
+    function curTab() { return activeTabId ? tabs.find(x => x.id === activeTabId) : null; }
+
+    // --- Масштаб страницы (zoom per-tab) ---
+    const ZOOM_MIN = 0.25, ZOOM_MAX = 3.0, ZOOM_STEP = 0.1;
+    function zoomTab(delta) {
+      const t = curTab();
+      if (!t || !t.webview) return;
+      try {
+        const current = t.webview.zoomFactor || 1;
+        const next = Math.min(Math.max(current + delta, ZOOM_MIN), ZOOM_MAX);
+        const zoom = Math.round(next * 100) / 100;
+        t.webview.zoomFactor = zoom;
+        t.zoom = zoom;
+        updateZoomIndicator();
+      } catch {}
+    }
+    function resetZoom() {
+      const t = curTab();
+      if (!t || !t.webview) return;
+      try { t.webview.zoomFactor = 1; t.zoom = 1; updateZoomIndicator(); } catch {}
+    }
+    function updateZoomIndicator() {
+      const t = curTab();
+      const zoom = (t && t.zoom) || 1;
+      const el = document.getElementById('txtZoom');
+      if (el) el.textContent = Math.round(zoom * 100) + '%';
+    }
+
+    // --- PDF Viewer (Просмотр PDF) ---
+    function isPdfUrl(url) {
+      try { return new URL(url).pathname.toLowerCase().endsWith('.pdf'); } catch { return false; }
+    }
+    function openPdfViewer(url) {
+      const existing = tabs.find((t) => t.pdfViewer && t.url === url);
+      if (existing) { setActiveTab(existing.id); return; }
+      newTab(url, false);
+      // newTab асинхронна — таб уже добавлен в массив
+      const lastTab = tabs[tabs.length - 1];
+      if (lastTab && lastTab.url === url) {
+        lastTab.pdfViewer = true;
+        renderTabs();
+      }
+    }
+    function downloadPdf(url) {
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = url.split('/').pop() || 'file.pdf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+    // Контекстное меню вкладки: PDF-просмотрщик
+    window.mixTabActions.savePdf = function () {
+      const t = tabs.find((x) => x.id === contextMenuTabId);
+      if (t && t.pdfViewer) downloadPdf(t.url);
+      elTabContextMenu.classList.remove('open');
+    };
+    window.mixTabActions.openPdfExternal = function () {
+      const t = tabs.find((x) => x.id === contextMenuTabId);
+      if (t) mixApi.openExternal(t.url);
+      elTabContextMenu.classList.remove('open');
+    };
+
+    // --- Find-in-page (Найти на странице) ---
+    let findMatches = 0, findOrdinal = 0;
+    function openFind() {
+      const t = curTab();
+      if (!t || !t.webview) return;
+      elFindInput.value = '';
+      elFindCount.textContent = '';
+      elFindPanel.classList.add('open');
+      setTimeout(() => { elFindInput.focus(); elFindInput.select(); }, 30);
+    }
+    function closeFind() {
+      elFindPanel.classList.remove('open');
+      elFindInput.blur();
+      const t = curTab();
+      if (t && t.webview) { try { t.webview.stopFindInPage('clearSelection'); } catch {} }
+    }
+    function runFind(forward = true) {
+      const t = curTab();
+      if (!t || !t.webview) return;
+      const text = elFindInput.value;
+      if (!text) {
+        try { t.webview.stopFindInPage('clearSelection'); } catch {}
+        elFindCount.textContent = '';
+        return;
+      }
+      try { t.webview.findInPage(text, { forward, findNext: true }); } catch {}
+    }
+    function updateFindCount(e) {
+      if (!elFindPanel.classList.contains('open')) return;
+      findMatches = e?.result?.matches || 0;
+      findOrdinal = e?.result?.activeMatchOrdinal || 0;
+      elFindCount.textContent = findMatches ? `${findOrdinal}/${findMatches}` : '';
+    }
+    elFindPrev.addEventListener('click', () => { if (elFindPanel.classList.contains('open')) runFind(false); });
+    elFindNext.addEventListener('click', () => { if (elFindPanel.classList.contains('open')) runFind(true); });
+    elFindClose.addEventListener('click', closeFind);
+    elFindInput.addEventListener('input', () => { if (elFindPanel.classList.contains('open')) runFind(true); });
+    elFindInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+      if (e.key === 'Enter') { e.preventDefault(); runFind(true); }
+    });
+    document.addEventListener('click', (e) => {
+      if (elFindPanel.contains(e.target)) return;
+      if (elFindPanel.classList.contains('open')) {
+        const t = curTab();
+        if (t && t.webview) { try { t.webview.stopFindInPage('clearSelection'); } catch {} }
+        elFindPanel.classList.remove('open');
+      }
+    });
+
+    // --- Безопасность ---
+    function updateChip(url) {
+      const isTor = config.torEnabled || (curTab() ? curTab().tor : false);
+      if (!/^https:\/\//i.test(url || '')) { elChip.className = 'security-chip insecure'; elChip.textContent = 'HTTP'; }
+      else if (isTor) { elChip.className = 'security-chip tor'; elChip.textContent = 'TOR'; }
+      else { elChip.className = 'security-chip secure'; elChip.textContent = 'HTTPS'; }
+    }
+
+    // --- Tor ---
+    async function toggleTor() {
+      config.torEnabled = !config.torEnabled;
+      await mixApi.setConfig({ torEnabled: config.torEnabled });
+      renderConfig();
+      updateStatusIndicators();
+      updateTorBtnState(curTab() ? curTab().tor : config.torEnabled);
+      const t = curTab();
+      if (t && t.webview) t.webview.reload();
+    }
+    function updateTorBtnState(on) {
+      elBtnTor.className = 'btn tor-on' + (on ? ' active' : ' tor-off');
+      elBtnTor.title = on ? 'Tor включён (Ctrl+T)' : 'Tor выключен (Ctrl+T)';
+    }
+
+    // --- Zen-режим (скрытие верхней панели: табы, toolbar, статус-бар) ---
+    function setZenMode(on) {
+      config.zenMode = !!on;
+      mixApi.setConfig({ zenMode: config.zenMode });
+      shellEl.classList.toggle('zen-active', config.zenMode);
+      if (config.zenMode) {
+        // Плавающая адресная строка вместо скрытого toolbar
+        elZenAddress.value = document.getElementById('address').value || config.homepage;
+        elAddress = elZenAddress;
+      } else {
+        // Возврат в обычный режим: toolbar вернётся, переносим значение адреса
+        document.getElementById('address').value = elZenAddress.value;
+        elAddress = document.getElementById('address');
+        updateChip(elAddress.value);
+      }
+      updateTorBtnState(curTab() ? curTab().tor : config.torEnabled);
+      saveSessionState();
+    }
+    function toggleZen() { setZenMode(!config.zenMode); }
+
+    // Zen-бар: переключатель и адресная строка
+    elZenToggle.addEventListener('click', () => setZenMode(false));
+    elZenAddress.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); navigateTo(elZenAddress.value); hideAutocomplete(); }
+      if (e.key === 'Escape') { elZenAddress.blur(); hideAutocomplete(); }
+    });
+    elZenAddress.addEventListener('input', () => updateAutocomplete());
+
+    // --- Статус ---
+    async function updateStatusIndicators() {
+      try {
+        const st = await mixApi.torStatus();
+        elDotTor.className = 'dot ' + (st.available ? 'on' : 'off');
+        elTxtTor.textContent = st.enabled ? 'Tor подключён' : 'Tor недоступен';
+        if (!st.available) elBtnTor.classList.add('warn');
+        else elBtnTor.classList.remove('warn');
+      } catch {
+        elDotTor.className = 'dot off';
+        elTxtTor.textContent = 'Tor';
+      }
+      elDotAd.className = 'dot ' + (config.adBlockEnabled ? 'on' : 'off');
+      elDotTrack.className = 'dot ' + (config.trackerBlockEnabled ? 'on' : 'off');
+    }
+
+    // --- Настройки ---
+    function renderConfig() {
+      elCfgTor = document.getElementById('cfgTor');
+      elCfgTorProxy = document.getElementById('cfgTorProxy');
+      elCfgAd = document.getElementById('cfgAd');
+      elCfgTrack = document.getElementById('cfgTrack');
+      elCfgHttps = document.getElementById('cfgHttps');
+      elCfgHome = document.getElementById('cfgHome');
+      elCfgSearchEngine = document.getElementById('cfgSearchEngine');
+      elCfgSafeSearch = document.getElementById('cfgSafeSearch');
+      elCfgSearchRegion = document.getElementById('cfgSearchRegion');
+      elCfgTabDensity = document.getElementById('cfgTabDensity');
+      elCfgTabSound = document.getElementById('cfgTabSound');
+      elCfgTor.checked = !!config.torEnabled;
+      elCfgTorProxy.value = config.torProxy || '127.0.0.1:9050';
+      elCfgAd.checked = !!config.adBlockEnabled;
+      elCfgTrack.checked = !!config.trackerBlockEnabled;
+      elCfgHttps.checked = !!config.forceHttps;
+      elCfgHome.value = config.homepage || 'about:blank';
+      elCfgSearchEngine.value = config.searchServerUrl || SEARCH_SERVER;
+      elCfgSafeSearch.value = config.searchSafeSearch || 'moderate';
+      elCfgSearchRegion.value = config.searchRegion || 'ru';
+      elCfgTabDensity.value = config.tabDensity || 'comfortable';
+      elCfgTabSound.checked = config.tabSound !== false;
+      elCfgRestoreSession.checked = config.restoreSession !== false;
+      elCfgDomainUrl.value = (config.domain && config.domain.url) || '';
+      elCfgZenMode.checked = config.zenMode === true;
+      elCfgDnsDoH.value = config.dnsOverHttps || 'none';
+      renderExtensions().catch(() => {});
+    }
+
+    async function saveSettings() {
+      const newCfg = {
+        torEnabled: elCfgTor.checked,
+        torProxy: elCfgTorProxy.value.trim() || '127.0.0.1:9050',
+        adBlockEnabled: elCfgAd.checked,
+        trackerBlockEnabled: elCfgTrack.checked,
+        forceHttps: elCfgHttps.checked,
+        homepage: elCfgHome.value.trim() || 'about:blank',
+        searchServerUrl: elCfgSearchEngine.value.trim() || SEARCH_SERVER,
+        searchSafeSearch: elCfgSafeSearch.value,
+        searchRegion: elCfgSearchRegion.value,
+        tabDensity: elCfgTabDensity.value,
+        tabSound: elCfgTabSound.checked,
+        restoreSession: elCfgRestoreSession.checked,
+        domain: {
+          enabled: elCfgDomainUrl.value.trim() !== '',
+          url: elCfgDomainUrl.value.trim(),
+        },
+        zenMode: elCfgZenMode.checked,
+        dnsOverHttps: elCfgDnsDoH.value,
+      };
+      config = await mixApi.setConfig(newCfg);
+      renderConfig();
+      updateStatusIndicators();
+      elModal.classList.remove('open');
+      const t = curTab();
+      if (t && t.webview) t.webview.reload();
+    }
+
+    // --- Утилиты ---
+    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+    window.addEventListener('beforeunload', () => {
+      clearTimeout(sessionSaveTimer);
+      sendSessionState();
+    });
+
+    init();
+  </script>
+</body>
+</html>

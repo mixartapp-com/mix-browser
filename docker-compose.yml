@@ -1,0 +1,54 @@
+services:
+  mix-search:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mix-search-engine
+    hostname: mix-search
+    ports:
+      - "3456:3456"
+    volumes:
+      - mix-search-data:/app/search-engine/data
+    environment:
+      - NODE_ENV=production
+      - MIX_SEARCH_HOST=0.0.0.0
+      - MIX_SEARCH_PORT=3456
+      - MIX_DATA_DIR=/app/search-engine/data
+      - MIX_ENABLE_HTTPS=false
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3456/api/stats"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - mix-network
+
+  # Nginx-реверс-прокси с максимальной защитой (HSTS, CSP, rate limiting)
+  mix-nginx:
+    image: nginx:alpine
+    container_name: mix-nginx-proxy
+    hostname: mix-search.local
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx-mix.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/ssl:ro   # Let's Encrypt: fullchain.pem + privkey.pem (см. DOMAIN_SETUP.md)
+    depends_on:
+      mix-search:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - mix-network
+
+networks:
+  mix-network:
+    driver: bridge
+    name: mix-network
+
+volumes:
+  mix-search-data:
+    name: mix-search-data
+    driver: local

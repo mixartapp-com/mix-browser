@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0a0e1a" />
+  <title>MIX Search — приватный поиск без отслеживания</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <!-- Шапка поисковика -->
+    <header class="header">
+      <div class="header-inner">
+        <a class="logo" href="/">
+          <span class="logo-mark">MIX</span>
+          <span class="logo-text">Search</span>
+        </a>
+        <div class="search-box" role="search">
+          <form id="searchForm" autocomplete="off">
+            <div class="input-wrap">
+              <span class="prefix">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </span>
+              <input type="text" id="searchInput" placeholder="Поиск в интернете… <code>site:github.com docker</code>" autocapitalize="off" autocorrect="off" spellcheck="false" />
+              <button type="submit" class="btn-search">Искать</button>
+            </div>
+          </form>
+          <div class="suggestions" id="suggestions" style="display:none;"></div>
+        </div>
+        <div class="header-actions">
+          <button class="btn-region" id="btnRegion">
+            <span id="regionLabel">Мир</span>
+          </button>
+          <button class="btn-settings" id="btnSettings" title="Настройки">⚙</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Настройки -->
+    <div class="settings-panel" id="settingsPanel" style="display:none;">
+      <div class="panel-section">
+        <div class="setting-row"><label>Регион</label><select id="selRegion"></select></div>
+        <div class="setting-row"><label>Безопасный поиск</label><select id="selSafe"><option value="strict">Строгий</option><option value="moderate" selected>Умеренный</option><option value="off">Выкл.</option></select></div>
+        <div class="setting-row"><label>Анонимность</label><span class="anon-badge">✓ Включена</span></div>
+      </div>
+      <div class="panel-actions"><button class="btn-close-settings" id="btnCloseSettings">Закрыть</button></div>
+    </div>
+
+    <!-- Основное содержимое -->
+    <main class="main">
+      <section id="startView" class="view start-view">
+        <div class="start-card">
+          <h1>MIX Search</h1>
+          <p class="subtitle">Приватный поиск в интернете без отслеживания</p>
+          <div class="advanced-search-tips" style="margin:24px 0; padding:16px; border-radius:8px; background:var(--surface); font-size:13px;">
+            <p style="font-weight:600;margin-bottom:8px;">Продвинутые операторы:</p>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+              <code style="background:var(--surface-hover);padding:4px 8px;border-radius:4px;">site:github.com</code>
+              <code style="background:var(--surface-hover);padding:4px 8px;border-radius:4px;">filetype:pdf</code>
+              <code style="background:var(--surface-hover);padding:4px 8px;border-radius:4px;">inurl:docker</code>
+              <code style="background:var(--surface-hover);padding:4px 8px;border-radius:4px;">-термин</code>
+              <code style="background:var(--surface-hover);padding:4px 8px;border-radius:4px;">"точная фраза"</code>
+            </div>
+          </div>
+          <div class="quick-links">
+            <a class="quick" href="/api/search?q=MIX%20Browser">Главная MIX</a>
+            <a class="quick" href="https://check.torproject.org/">Проверка Tor</a>
+            <a class="quick" href="/api/search?q=Tor%20браузер">Tor браузер</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="resultsView" class="view results-view" style="display:none;">
+        <div class="results-header">
+          <div class="search-summary" id="searchSummary"></div>
+          <div class="search-meta" id="searchMeta"></div>
+        </div>
+
+        <div class="ai-answer" id="aiAnswer" style="display:none;">
+          <div class="ai-answer-header">
+            <span class="ai-badge">AI Answer — Все источники</span>
+            <a class="ai-source-link" id="aiSourceUrl" target="_blank" rel="noopener">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+          </div>
+          <div class="ai-answer-body"><p class="ai-answer-text" id="aiAnswerText"></p></div>
+          <div class="ai-facts" id="aiFacts" style="display:none;">
+            <h3>Факты</h3>
+            <div class="ai-facts-list" id="aiFactsList"></div>
+          </div>
+          <div class="ai-entities" id="aiEntities" style="display:none;">
+            <div class="entity-chips" id="aiEntityChips"></div>
+          </div>
+        </div>
+
+        <!-- Instant Answer -->
+        <div class="instant-answer" id="instantAnswer" style="display:none;">
+          <div class="ia-badge">Мгновенный ответ</div>
+          <div class="ia-content" id="iaContent"></div>
+          <a class="ia-source" id="iaSource" target="_blank" rel="noopener">Источник</a>
+        </div>
+
+        <!-- Related Questions -->
+        <div class="related-questions" id="relatedQuestions" style="display:none;">
+          <h3>Вас также интересует</h3>
+          <div id="relatedQuestionsList"></div>
+        </div>
+
+        <!-- Results -->
+        <div id="resultsList" class="results-list"></div>
+
+        <!-- Pagination -->
+        <div id="pagination" class="pagination"></div>
+      </section>
+
+      <div class="bang-notice" id="bangNotice" style="display:none;"></div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <span class="anon-text">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          Поиск анонимен — IP не собирается
+        </span>
+        <div class="footer-links">
+          <a href="/api/stats">Статистика</a>
+          <a href="/api/bangs">!bang</a>
+          <a href="/api/search/health">Здоровье</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script src="search.js"></script>
+</body>
+</html>

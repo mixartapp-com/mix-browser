@@ -1,0 +1,132 @@
+{
+  "name": "mix-browser",
+  "productName": "MIX Browser",
+  "version": "1.1.0",
+  "description": "Кроссплатформенный приватный браузер с собственным поисковым движком (Brave Search + DuckDuckGo + Яндекс 스타일) и Tor-шифрованием. Windows, Linux, Android, iOS.",
+  "main": "main.js",
+  "author": "MIX Team",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "test": "node scripts/test-search.js",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:linux": "electron-builder --linux",
+    "dist:mac": "electron-builder --mac",
+    "search:server": "node search-engine/server.js",
+    "search:server:public": "set MIX_SEARCH_HOST=0.0.0.0&& set MIX_ENABLE_HTTPS=true&& node search-engine/server.js",
+    "search:crawl": "node search-engine/crawler.js",
+    "search:init": "node search-engine/init-index.js",
+    "search:cert": "node -e \"const {generateSelfSignedCert}=require('./search-engine/https-cert'); generateSelfSignedCert();\"",
+    "analytics:report": "node scripts/generate-analytics-report.js",
+    "mobile:init": "npx cap init",
+    "mobile:add:android": "npx cap add android",
+    "mobile:add:ios": "npx cap add ios",
+    "mobile:copy": "npx cap copy",
+    "mobile:sync": "npx cap sync",
+    "mobile:open:android": "npx cap open android",
+    "mobile:open:ios": "npx cap open ios",
+    "deploy:public:win": "scripts\\deploy-public.bat",
+    "deploy:public:linux": "bash scripts/deploy-public.sh",
+    "postinstall": "electron-builder install-app-deps"
+  },
+  "dependencies": {
+    "electron-store": "^8.1.0",
+    "express": "^4.19.2",
+    "cheerio": "^1.0.0-rc.12",
+    "cors": "^2.8.5",
+    "helmet": "^7.1.0",
+    "natural": "^6.1.0"
+  },
+  "devDependencies": {
+    "electron": "^28.2.0",
+    "electron-builder": "^24.6.3",
+    "electron-updater": "^6.1.0",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/ios": "^6.0.0"
+  },
+  "build": {
+    "appId": "com.mix.browser",
+    "productName": "MIX Browser",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "mix-icons.js",
+      "package.json",
+      "search-engine/**",
+      "scripts/**",
+      "assets/**"
+    ],
+    "extraMetadata": {
+      "version": "1.1.0"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64", "ia32"]
+        },
+        "portable"
+      ],
+      "publisherName": "MIX Team",
+      "icon": "assets/icon.png"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": ["x64", "arm64"]
+        },
+        "deb",
+        "rpm"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Network",
+      "executableName": "mix-browser",
+      "mimeTypes": ["x-scheme-handler/http", "x-scheme-handler/https"],
+      "desktop": {
+        "Name": "MIX Browser",
+        "Comment": "Приватный браузер с собственным поиском и Tor-шифрованием",
+        "Exec": "mix-browser %U",
+        "MimeType": "text/html;x-scheme-handler/http;x-scheme-handler/https;"
+      }
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "icon": "assets/icon.icns"
+    }
+  },
+  "capacitor": {
+    "appId": "com.mix.browser",
+    "appName": "MIX Browser",
+    "webDir": ".",
+    "bundledWebRuntime": false,
+    "server": {
+      "androidScheme": "https",
+      "cleartext": false,
+      "hostname": "mix-browser.local"
+    },
+    "plugins": {
+      "SplashScreen": {
+        "launchShowDuration": 1500,
+        "backgroundColor": "#0f172a",
+        "androidSpinnerStyle": "large",
+        "iosSpinnerStyle": "large",
+        "spinnerColor": "#38bdf8"
+      }
+    }
+  }
+}
