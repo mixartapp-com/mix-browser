@@ -2709,22 +2709,28 @@ elBtnCompressData.addEventListener('click', compressData);
       if (tab) newTab(tab.url, tab.tor);
     }
 
-    // --- Автодополнение адресной строки ---
+    // --- Автодополнение адресной строки (история поиска + закладки) ---
     let acItems = [];
     async function updateAutocomplete() {
       const q = (elAddress.value || '').trim();
       if (!q) { hideAutocomplete(); return; }
       try {
-        acItems = await mixApi.searchHistoryGet(q);
+        const [history, bookmarks] = await Promise.all([
+          mixApi.searchHistoryGet(q),
+          mixApi.bookmarksSearch(q),
+        ]);
+        acItems = [];
+        for (const h of history || []) { if (h && h !== q) acItems.push({ text: String(h), kind: 'history' }); }
+        for (const b of bookmarks || []) { if (b && b.url) acItems.push({ text: String(b.title || b.url), url: b.url, kind: 'bookmark' }); }
         renderAutocomplete();
       } catch { hideAutocomplete(); }
     }
     function renderAutocomplete() {
       if (!acItems || !acItems.length) { hideAutocomplete(); return; }
-      const html = acItems.slice(0, 8).map((q, i) => `
+      const html = acItems.slice(0, 8).map((item, i) => `
         <div class="ac-item" role="option" onclick="onAcClick(${i})">
-          <span class="ac-icon">🔍</span>
-          <span class="ac-query">${escapeHtml(String(q))}</span>
+          <span class="ac-icon">${item.kind === 'bookmark' ? '⭐' : '🔍'}</span>
+          <span class="ac-query">${escapeHtml(String(item.text || ''))}</span>
         </div>`).join('');
       elAutocomplete.innerHTML = html;
       elAutocomplete.classList.add('open');
@@ -2732,8 +2738,9 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     function onAcClick(i) {
       hideAutocomplete();
-      const q = acItems[i];
-      if (q) navigateTo(String(q));
+      const r = acItems[i];
+      if (r && r.kind === 'bookmark' && r.url) newTab(r.url);
+      else if (r && r.text) navigateTo(r.text);
     }
     function hideAutocomplete() {
       elAutocomplete.classList.remove('open');
