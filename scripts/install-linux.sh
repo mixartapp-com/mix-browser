@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "========================================"
-echo " MIX Browser — установка (Linux)"
+echo " MIX Browser — установка (Linux) v1.2.0"
 echo "========================================"
 
 # Проверка Node.js
@@ -20,7 +20,7 @@ echo "[2/4] Инициализация поискового индекса..."
 node search-engine/init-index.js || echo "ПРЕДУПРЕЖДЕНИЕ: не удалось инициализировать индекс"
 
 echo "[3/4] Запуск браузера в режиме разработки..."
-npx electron .
+npx electron . || exit 1
 
 echo "[4/4] Готово."
 echo "Для сборки пакетов выполните: npm run dist:linux"

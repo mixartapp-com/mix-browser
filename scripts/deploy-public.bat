@@ -12,6 +12,7 @@ if %errorlevel% neq 0 (
 
 echo [MIX] Генерация самоподписанного TLS-сертификата...
 cd /d "%~dp0.."
+if not exist logs md logs 2>nul
 node -e "const {generateSelfSignedCert}=require('./search-engine/https-cert'); generateSelfSignedCert();"
 
 echo [MIX] Запуск поискового сервера в режиме публичного доступа...

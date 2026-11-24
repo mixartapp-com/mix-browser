@@ -3,6 +3,7 @@ chcp 65001 >nul
 cd /d "%~dp0.."
 echo ========================================
 echo  MIX Browser — установка (Windows)
+echo  Версия: 1.2.0
 echo ========================================
 
 echo [1/5] Проверка Node.js...
@@ -29,6 +30,7 @@ if errorlevel 1 (
 
 echo [4/5] Запуск браузера в режиме разработки...
 npx electron .
+if errorlevel 1 exit /b 1
 
 echo [5/5] Готово.
 echo Для сборки установщика выполните: npm run dist:win
