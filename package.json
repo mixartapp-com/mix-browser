@@ -77,7 +77,9 @@
       "uninstallDisplayName": "MIX Browser",
       "uninstallerIcon": "assets/icon.ico",
       "installerIcon": "assets/icon.ico",
-      "deleteAppDataOnUninstall": true
+      "deleteAppDataOnUninstall": true,
+      "createDesktopShortcut": true,
+      "selectPerMachineByDefault": true
     },
     "win": {
       "target": [
