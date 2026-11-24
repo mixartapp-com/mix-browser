@@ -437,6 +437,11 @@
       transition: all 0.2s;
     }
     .feature-header button:hover { background: var(--surface); border-color: var(--accent); }
+    .feature-header .panel-close {
+      padding: 6px 10px; font-size: 14px; font-weight: 600; color: var(--text-muted);
+      border-color: transparent;
+    }
+    .feature-header .panel-close:hover { color: var(--danger); background: rgba(248,113,113,0.12); border-color: rgba(248,113,113,0.3); }
     .feature-content { flex: 1; overflow-y: auto; padding: 14px 18px 18px; }
     .feature-content::-webkit-scrollbar { width: 6px; }
 
@@ -921,6 +926,7 @@
   <div class="feature-panel" id="passwordsPanel" style="display:none;">
     <div class="feature-header">
       <h3>Пароли</h3>
+      <button type="button" class="panel-close" data-close="passwordsPanel" aria-label="Закрыть панель">×</button>
       <div style="display:flex;gap:8px;">
         <button class="btn-ghost" onclick="generateSecurePassword()">Сгенерировать</button>
         <button class="btn-ghost" onclick="window.mixAPI.passwordsClear()">Очистить</button>
@@ -934,6 +940,7 @@
   <div class="feature-panel" id="historyPanel" style="display:none;">
     <div class="feature-header">
       <h3>История</h3>
+      <button type="button" class="panel-close" data-close="historyPanel" aria-label="Закрыть панель">×</button>
       <div style="display:flex;gap:8px;">
         <button class="btn-ghost" onclick="window.mixAPI.historyGet()">Обновить</button>
         <button class="btn-ghost" onclick="window.mixAPI.historyClear()">Очистить</button>
@@ -946,6 +953,7 @@
   <div class="feature-panel" id="bookmarksPanel" style="display:none;">
     <div class="feature-header">
       <h3>Закладки</h3>
+      <button type="button" class="panel-close" data-close="bookmarksPanel" aria-label="Закрыть панель">×</button>
       <div style="display:flex;gap:8px;">
         <button class="btn-ghost" onclick="addBookmark()">Добавить</button>
         <button class="btn-ghost" onclick="createBookmarkFolder()">Папка</button>
@@ -958,6 +966,7 @@
   <div class="feature-panel" id="downloadsPanel" style="display:none;">
     <div class="feature-header">
       <h3>Загрузки</h3>
+      <button type="button" class="panel-close" data-close="downloadsPanel" aria-label="Закрыть панель">×</button>
       <div style="display:flex;gap:8px;">
         <button class="btn-ghost" onclick="window.mixAPI.downloadsClear()">Очистить завершённые</button>
       </div>
@@ -1855,6 +1864,13 @@ elBtnCompressData.addEventListener('click', compressData);
       elBookmarksPanel.classList.remove('open');
       elDownloadsPanel.classList.remove('open');
     }
+    function closePanelById(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('open');
+    }
+    document.querySelectorAll('.feature-header button.panel-close').forEach((b) => {
+      b.addEventListener('click', () => closePanelById(b.dataset.close));
+    });
 
     // Password panel
     async function togglePasswords() {
@@ -2091,6 +2107,17 @@ elBtnCompressData.addEventListener('click', compressData);
       }
       // F8 — Zen-режим (скрыть/показать верхнюю панель)
       if (e.key === 'F8') { e.preventDefault(); toggleZen(); }
+      // F12 — переключение DevTools активной вкладки
+      if (e.key === 'F12') {
+        e.preventDefault();
+        const wv = curTab() && curTab().webview;
+        if (wv) {
+          try {
+            if (typeof wv.isDevToolsOpened === 'function' && wv.isDevToolsOpened()) { wv.closeDevTools(); }
+            else { wv.openDevTools(); }
+          } catch (e2) { /* ignore */ }
+        }
+      }
       // Ctrl+P — печать страницы (нативный диалог); Ctrl+Shift+P — сохранить страницу как PDF
       if (e.ctrlKey && (e.key === 'P' || e.key === 'p')) {
         e.preventDefault();
