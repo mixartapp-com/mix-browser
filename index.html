@@ -978,6 +978,8 @@
     <div class="ctx-item" onclick="window.mixTabActions.muteTab()"><span class="icon">🔇</span><span class="label" id="muteLabel">Выключить звук</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.pinnedOnly()"><span class="icon">✓</span><span class="label">Показать только закреплённые</span></div>
     <div class="ctx-separator"></div>
+    <div class="ctx-item" onclick="window.mixTabActions.closeOthers()"><span class="icon">🗑</span><span class="label">Закрыть остальные вкладки</span></div>
+    <div class="ctx-separator"></div>
     <div class="ctx-item" style="color:var(--danger)" onclick="window.mixTabActions.closeTab()"><span class="icon">✕</span><span class="label">Закрыть вкладку</span></div>
   </div>
 
@@ -2713,6 +2715,12 @@ elBtnCompressData.addEventListener('click', compressData);
       closeTab() {
         if (!contextMenuTabId) return;
         closeTab(contextMenuTabId);
+        elTabContextMenu.classList.remove('open');
+      },
+      closeOthers() {
+        const keep = contextMenuTabId;
+        if (!keep) return;
+        tabs.slice().forEach((t) => { if (t.id !== keep) closeTab(t.id); });
         elTabContextMenu.classList.remove('open');
       },
       pinnedOnly() {
