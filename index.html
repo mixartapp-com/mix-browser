@@ -485,6 +485,14 @@
 
     /* Bookmark tree */
     .bookmark-tree { display: flex; flex-direction: column; gap: 4px; }
+    .bookmarks-search-wrap { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    .bookmarks-search-wrap input[type="text"] {
+      width: 100%; padding: 8px 11px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--panel); color: var(--text);
+      font-size: 13px; outline: none; transition: all 0.2s;
+    }
+    .bookmarks-search-wrap input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+    .bookmark-tree.empty-hint { padding: 18px 14px; text-align: center; font-size: 13px; color: var(--text-muted); }
     .bookmark-item {
       display: flex; align-items: center; gap: 12px; padding: 10px 12px;
       border-radius: 10px; cursor: pointer; transition: all 0.2s;
@@ -991,6 +999,7 @@
         <button class="btn-ghost" onclick="createBookmarkFolder()">Папка</button>
       </div>
     </div>
+    <div class="bookmarks-search-wrap"><input type="text" id="bookmarksSearch" placeholder="Поиск в закладках…" aria-label="Поиск в закладках" autocomplete="off" /></div>
     <div class="bookmark-tree" id="bookmarksContent"></div>
   </div>
 
@@ -1907,6 +1916,7 @@ elBtnCompressData.addEventListener('click', compressData);
     const elPasswordsContent = document.getElementById('passwordsContent');
     const elHistoryContent = document.getElementById('historyContent');
     const elBookmarksContent = document.getElementById('bookmarksContent');
+    const elBookmarksSearch = document.getElementById('bookmarksSearch');
     const elDownloadsContent = document.getElementById('downloadsContent');
 
     function closeAllPanels() {
@@ -2032,14 +2042,47 @@ elBtnCompressData.addEventListener('click', compressData);
       await loadBookmarks();
     }
 
+    function sortTree(items) {
+      if (!Array.isArray(items)) return items;
+      return items.slice().sort((a, b) => {
+        const fa = !!a.isFolder, fb = !!b.isFolder;
+        if (fa !== fb) return fa ? -1 : 1;
+        return String(a.title || '').localeCompare(String(b.title || ''));
+      }).map((i) => (i.isFolder ? { ...i, children: sortTree(i.children) } : i));
+    }
+    function filterTree(items, q) {
+      if (!Array.isArray(items)) return [];
+      const out = [];
+      for (const item of items) {
+        if (!item) continue;
+        const title = String(item.title || '').toLowerCase();
+        const url = String(item.url || '').toLowerCase();
+        if (item.isFolder) {
+          const children = filterTree(item.children, q);
+          if (children.length || (q && title.includes(q))) out.push({ ...item, children });
+        } else if (!q || title.includes(q) || url.includes(q)) {
+          out.push(item);
+        }
+      }
+      return out;
+    }
     async function loadBookmarks() {
       try {
-        const bookmarks = await window.mixAPI.bookmarksList();
-        elBookmarksContent.innerHTML = renderBookmarkTree(bookmarks, 'root', 0);
+        let bookmarks = await window.mixAPI.bookmarksList();
+        bookmarks = sortTree(bookmarks);
+        const q = (elBookmarksSearch.value || '').trim().toLowerCase();
+        const tree = q ? filterTree(bookmarks, q) : bookmarks;
+        elBookmarksContent.innerHTML = renderBookmarkTree(tree, 'root', 0);
+        if (q && !elBookmarksContent.children.length) {
+          elBookmarksContent.innerHTML = `<div class="bookmark-tree empty-hint">Нет закладок, подходящих под «${escapeHtml(q)}»</div>`;
+        }
       } catch (e) {
         elBookmarksContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
       }
     }
+    elBookmarksSearch.addEventListener('input', () => {
+      if (elBookmarksPanel.classList.contains('open')) loadBookmarks();
+    });
 
     function renderBookmarkTree(children, parentId, depth) {
       if (!children || children.length === 0) return '';
