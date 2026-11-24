@@ -74,7 +74,8 @@
       "allowToChangeInstallationDirectory": true,
       "runAfterFinish": true,
       "unicode": true,
-      "uninstallDisplayName": "MIX Browser"
+      "uninstallDisplayName": "MIX Browser",
+      "uninstallerIcon": "assets/icon.ico"
     },
     "win": {
       "target": [

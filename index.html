@@ -199,6 +199,16 @@
     }
     .security-chip.unknown { background: var(--surface); color: var(--text-muted); border-color: var(--border); }
 
+    .address-clear {
+      width: 26px; height: 26px; min-width: 26px; flex-shrink: 0;
+      background: transparent; border: 1px solid transparent; border-radius: 8px;
+      color: var(--text-muted); font-size: 13px; cursor: pointer;
+      display: none; align-items: center; justify-content: center;
+      transition: all 0.2s;
+    }
+    .address-clear.open { display: flex; }
+    .address-clear:hover { color: var(--danger); background: rgba(248,113,113,0.12); border-color: var(--danger); }
+    .address-clear:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
     .bookmark-star {
       width: 26px; height: 26px; min-width: 26px; flex-shrink: 0;
       background: transparent; border: 1px solid var(--border); color: var(--text-muted);
@@ -864,6 +874,7 @@
       <div class="address-wrap">
         <div class="security-chip unknown" id="chipSecurity">?</div>
         <input type="text" id="address" placeholder="Введите адрес, поиск или URL" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Адресная строка" />
+        <button type="button" class="address-clear" id="addressClear" title="Очистить адресную строку" aria-label="Очистить адресную строку"><span>×</span></button>
         <button type="button" class="bookmark-star" id="bookmarkStar" title="Добавить/убрать закладку" aria-label="Добавить/убрать закладку">⭐</button>
         <button class="btn-search-url" id="btnGo" title="Перейти (Enter)" aria-label="Перейти">
           <img src="assets/mix-icons/search.png" class="mix-icon" width="24" height="24" alt="">
@@ -1273,6 +1284,7 @@
 
     // Элементы DOM
     let elAddress = document.getElementById('address');
+    const elAddressClear = document.getElementById('addressClear');
     const elChip = document.getElementById('chipSecurity');
     const elBtnBack = document.getElementById('btnBack');
     const elBtnForward = document.getElementById('btnForward');
@@ -1814,9 +1826,15 @@
         if (e.key === 'Enter') { e.preventDefault(); navigateTo(elAddress.value); hideAutocomplete(); }
         if (e.key === 'Escape') { elAddress.blur(); hideAutocomplete(); }
       });
-      elAddress.addEventListener('focus', () => { if (elAddress.value) elAddress.select(); updateAutocomplete(); });
-      elAddress.addEventListener('input', () => updateAutocomplete());
-      elBtnGo.addEventListener('click', () => { navigateTo(elAddress.value); hideAutocomplete(); });
+      elAddress.addEventListener('focus', () => { if (elAddress.value) elAddress.select(); updateAutocomplete(); updateAddressClear(); });
+      elAddress.addEventListener('input', () => { updateAutocomplete(); updateAddressClear(); });
+      elAddressClear.addEventListener('click', () => {
+        elAddress.value = '';
+        updateAddressClear();
+        hideAutocomplete();
+        elAddress.focus();
+      });
+      elBtnGo.addEventListener('click', () => { navigateTo(elAddress.value); hideAutocomplete(); updateAddressClear(); });
 
       // Навигация
       elBtnBack.addEventListener('click', () => goBack());
@@ -2931,6 +2949,10 @@ elBtnCompressData.addEventListener('click', compressData);
         elFindPanel.classList.remove('open');
       }
     });
+
+    function updateAddressClear() {
+      elAddressClear.classList.toggle('open', !!(elAddress.value && elAddress.value.trim()));
+    }
 
     // --- Закладки (звёздочка в адресной строке) ---
     async function updateBookmarkStar(url) {
