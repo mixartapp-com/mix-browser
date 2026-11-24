@@ -858,9 +858,10 @@
       <div class="find-panel" id="findPanel">
         <input type="text" id="findInput" placeholder="Найти на странице" aria-label="Найти на странице" autocomplete="off" />
         <span class="find-count" id="findCount"></span>
-        <button class="btn btn-icon find-btn" id="findPrev" title="Предыдущее (Shift+F3)" aria-label="Предыдущее совпадение (Shift+F3)">↑</button>
-        <button class="btn btn-icon find-btn" id="findNext" title="Дальше (F3)" aria-label="Следующее совпадение (F3)">↓</button>
-        <button class="btn btn-icon find-btn" id="findClose" title="Закрыть (Esc)" aria-label="Закрыть поиск (Esc)">×</button>
+        <button class="btn btn-icon find-btn find-prev-btn" id="findPrev" title="Предыдущее (Shift+F3)" aria-label="Предыдущее совпадение (Shift+F3)">↑</button>
+        <button class="btn btn-icon find-btn find-next-btn" id="findNext" title="Дальше (F3)" aria-label="Следующее совпадение (F3)">↓</button>
+        <button class="btn btn-icon find-btn" id="findCaseBtn" title="Регистр (Aa)" aria-label="Переключить учёт регистра">Aa</button>
+        <button class="btn btn-icon find-btn find-close-btn" id="findClose" title="Закрыть (Esc)" aria-label="Закрыть поиск (Esc)">×</button>
       </div>
 
       <!-- Функциональные кнопки -->
@@ -934,6 +935,7 @@
   <!-- Контекстное меню вкладки -->
   <div class="tab-context-menu" id="tabContextMenu">
     <div class="ctx-item" onclick="window.mixTabActions.pinTab()"><span class="icon">📌</span><span class="label">Закрепить вкладку</span></div>
+    <div class="ctx-item" onclick="window.mixTabActions.newTabHere()"><span class="icon">+</span><span class="label">Новая вкладка</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.newWindowTab()"><span class="icon">↗</span><span class="label">Открыть в новом окне</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.openIncognito()"><span class="icon">🕵</span><span class="label">Открыть инкогнито (новое окно)</span></div>
     <div class="ctx-item" onclick="window.mixTabActions.savePdf()"><span class="icon">💾</span><span class="label">Сохранить PDF как файл</span></div>
@@ -1281,6 +1283,7 @@
     const elFindPrev = document.getElementById('findPrev');
     const elFindNext = document.getElementById('findNext');
     const elFindClose = document.getElementById('findClose');
+    const elFindCaseBtn = document.getElementById('findCaseBtn');
     const elBtnShot = document.getElementById('btnShot');
     const elBtnShotArea = document.getElementById('btnShotArea');
     const elShotToast = document.getElementById('shotToast');
@@ -2564,6 +2567,11 @@ elBtnCompressData.addEventListener('click', compressData);
 
     // Действия с вкладками
     window.mixTabActions = {
+      newTabHere() {
+        const t = tabs.find(x => x.id === contextMenuTabId);
+        newTab(t ? t.url : config.homepage);
+        elTabContextMenu.classList.remove('open');
+      },
       pinTab() {
         if (!contextMenuTabId) return;
         const t = tabs.find(x => x.id === contextMenuTabId);
@@ -2778,7 +2786,7 @@ elBtnCompressData.addEventListener('click', compressData);
     };
 
     // --- Find-in-page (Найти на странице) ---
-    let findMatches = 0, findOrdinal = 0;
+    let findMatches = 0, findOrdinal = 0, findCaseSensitive = false;
     function openFind() {
       const t = curTab();
       if (!t || !t.webview) return;
@@ -2802,7 +2810,13 @@ elBtnCompressData.addEventListener('click', compressData);
         elFindCount.textContent = '';
         return;
       }
-      try { t.webview.findInPage(text, { forward, findNext: true }); } catch {}
+      try { t.webview.findInPage(text, { forward, findNext: true, matchCase: findCaseSensitive }); } catch {}
+    }
+    function toggleFindCase() {
+      findCaseSensitive = !findCaseSensitive;
+      elFindCaseBtn.classList.toggle('active', findCaseSensitive);
+      const t = curTab();
+      if (t && t.webview && elFindInput.value) { try { t.webview.stopFindInPage('clearSelection'); t.webview.findInPage(elFindInput.value, { matchCase: findCaseSensitive, findNext: false }); } catch {} }
     }
     function updateFindCount(e) {
       if (!elFindPanel.classList.contains('open')) return;
@@ -2813,6 +2827,7 @@ elBtnCompressData.addEventListener('click', compressData);
     elFindPrev.addEventListener('click', () => { if (elFindPanel.classList.contains('open')) runFind(false); });
     elFindNext.addEventListener('click', () => { if (elFindPanel.classList.contains('open')) runFind(true); });
     elFindClose.addEventListener('click', closeFind);
+    elFindCaseBtn.addEventListener('click', toggleFindCase);
     elFindInput.addEventListener('input', () => { if (elFindPanel.classList.contains('open')) runFind(true); });
     elFindInput.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
