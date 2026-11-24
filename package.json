@@ -71,7 +71,10 @@
     "nsis": {
       "oneClick": false,
       "perMachine": true,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "runAfterFinish": true,
+      "unicode": true,
+      "uninstallDisplayName": "MIX Browser"
     },
     "win": {
       "target": [
