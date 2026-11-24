@@ -199,6 +199,17 @@
     }
     .security-chip.unknown { background: var(--surface); color: var(--text-muted); border-color: var(--border); }
 
+    .bookmark-star {
+      width: 26px; height: 26px; min-width: 26px; flex-shrink: 0;
+      background: transparent; border: 1px solid var(--border); color: var(--text-muted);
+      border-radius: 8px; cursor: pointer; font-size: 13px;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s;
+    }
+    .bookmark-star:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-glow); }
+    .bookmark-star.active { color: var(--accent); border-color: var(--accent); }
+    .bookmark-star:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+
     .address-wrap input[type="text"] {
       flex: 1; height: 32px; min-height: 32px; padding: 0 12px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: rgba(10,15,22,0.9); color: var(--text);
@@ -346,6 +357,9 @@
     .status-item:hover { color: var(--text); }
     .status-item.clickable { cursor: pointer; padding: 2px 6px; border-radius: 6px; }
     .status-item.clickable:hover { background: var(--surface-hover); color: var(--text); }
+    .status-url { margin-left: auto; font-size: 11px; word-break: break-all; cursor: pointer; padding: 2px 8px; border-radius: 6px; transition: background 0.2s; }
+    .status-url:hover { background: var(--surface); color: var(--text); }
+    .status-url:focus-visible { outline: none; background: var(--surface); }
     .status-item.pulsing { animation: statusPulse 2s infinite; }
     @keyframes statusPulse {
       0%, 100% { opacity: 1; }
@@ -830,6 +844,7 @@
       <div class="address-wrap">
         <div class="security-chip unknown" id="chipSecurity">?</div>
         <input type="text" id="address" placeholder="Введите адрес, поиск или URL" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Адресная строка" />
+        <button type="button" class="bookmark-star" id="bookmarkStar" title="Добавить/убрать закладку" aria-label="Добавить/убрать закладку">⭐</button>
         <button class="btn-search-url" id="btnGo" title="Перейти (Enter)" aria-label="Перейти">
           <img src="assets/mix-icons/search.png" class="mix-icon" width="24" height="24" alt="">
         </button>
@@ -909,7 +924,7 @@
         <span id="txtTrack">Трекеры</span>
       </div>
       <div class="status-item" id="statusZoom" title="Масштаб страницы: Ctrl + / Ctrl - / Ctrl 0"><span id="txtZoom">100%</span></div>
-      <span id="txtUrl" style="margin-left:auto; font-size:11px; word-break:break-all;"></span>
+      <span id="txtUrl" class="status-url" style="margin-left:auto;" title="Скопировать URL"></span>
     </div>
     <!-- Тост: скриншоты -->
     <div class="toast" id="shotToast"></div>
@@ -1246,6 +1261,7 @@
     const elDotAd = document.getElementById('dotAd');
     const elDotTrack = document.getElementById('dotTrack');
     const elTxtUrl = document.getElementById('txtUrl');
+    const elBookmarkStar = document.getElementById('bookmarkStar');
     const elBtnOpenHome = document.getElementById('btnOpenHome');
     const elModal = document.getElementById('modalSettings');
     const elTabContextMenu = document.getElementById('tabContextMenu');
@@ -1799,6 +1815,10 @@
       // Найти на странице (поиск на вкладке)
       elBtnFindInPage.addEventListener('click', openFind);
 
+      // Закладки: звёздочка в адресной строке; статус-бар — копирование URL
+      elBookmarkStar.addEventListener('click', toggleBookmarkStar);
+      elTxtUrl.addEventListener('click', copyActiveUrl);
+
       // Панель комбинаций клавиш
       elBtnShortcuts.addEventListener('click', toggleShortcuts);
       elCloseShortcuts.addEventListener('click', closeShortcuts);
@@ -2284,6 +2304,7 @@ elBtnCompressData.addEventListener('click', compressData);
           elTxtUrl.textContent = u;
           updateChip(u);
           updateTorBtnState(tor);
+          updateBookmarkStar(u);
         }
         updateTabTitle(id);
         // Переход на PDF — открываем во вкладке просмотрщика
@@ -2802,6 +2823,44 @@ elBtnCompressData.addEventListener('click', compressData);
         elFindPanel.classList.remove('open');
       }
     });
+
+    // --- Закладки (звёздочка в адресной строке) ---
+    async function updateBookmarkStar(url) {
+      if (!elBookmarkStar || !url) return;
+      try {
+        const list = await mixApi.bookmarksList();
+        const found = (list || []).find((b) => !b.isFolder && b.url === url);
+        elBookmarkStar.classList.toggle('active', !!found);
+      } catch { /* ignore */ }
+    }
+    async function toggleBookmarkStar() {
+      const t = curTab();
+      if (!t || !t.url) return;
+      try {
+        const list = await mixApi.bookmarksList();
+        const found = (list || []).find((b) => !b.isFolder && b.url === t.url);
+        if (found) await mixApi.bookmarksRemove(found.id);
+        else await mixApi.bookmarksAdd(t.url, t.title);
+      } catch (e2) { /* ignore */ }
+      await updateBookmarkStar(t.url);
+      showShotToast(elBookmarkStar.classList.contains('active') ? '⭐ Закладка добавлена' : '⭐ Закладка убрана');
+    }
+    async function copyActiveUrl() {
+      const t = curTab();
+      if (!t || !t.url) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(t.url);
+        else {
+          const input = document.createElement('input');
+          input.value = t.url;
+          document.body.appendChild(input);
+          input.select();
+          document.execCommand('copy');
+          input.remove();
+        }
+      } catch (e2) { /* ignore */ }
+      showShotToast('🔗 URL скопирован');
+    }
 
     // --- Безопасность ---
     function updateChip(url) {
