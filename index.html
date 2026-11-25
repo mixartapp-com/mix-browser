@@ -2330,6 +2330,7 @@ elBtnCompressData.addEventListener('click', compressData);
 
     // --- Drag & Drop в панели закладок (перемещение по папкам) ---
     let bookmarksDragId = null;
+    let bookmarksDragUrl = null;
     function _bkDragOver(e) {
       if (!bookmarksDragId) return;
       const item = e.target.closest('.bookmark-item');
@@ -2355,12 +2356,15 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     function _bkDragEnd() {
       bookmarksDragId = null;
+      bookmarksDragUrl = null;
       document.querySelectorAll('.bookmark-item.bk-drag-over, .bookmark-item.bk-dragging').forEach((el) => el.classList.remove('bk-drag-over', 'bk-dragging'));
     }
     document.addEventListener('dragstart', (e) => {
       const item = e.target.closest('.bookmark-item');
       if (!item || !item.hasAttribute('data-bm')) return;
-      bookmarksDragId = JSON.parse(item.getAttribute('data-bm')).id;
+      const bm = JSON.parse(item.getAttribute('data-bm'));
+      bookmarksDragId = bm.id;
+      bookmarksDragUrl = bm.url || null;
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', bookmarksDragId);
       setTimeout(() => item.classList.add('bk-dragging'), 0);
@@ -2368,6 +2372,14 @@ elBtnCompressData.addEventListener('click', compressData);
     document.addEventListener('dragover', _bkDragOver, true);
     document.addEventListener('drop', _bkDrop, true);
     document.addEventListener('dragend', _bkDragEnd, true);
+    document.addEventListener('drop', (e) => {
+      if (bookmarksDragId && bookmarksDragUrl && e.target.closest('.tabs-bar')) {
+        e.preventDefault();
+        newTab(bookmarksDragUrl);
+      }
+      bookmarksDragId = null;
+      bookmarksDragUrl = null;
+    }, true);
 
     async function addBookmark() {
       const t = curTab();
