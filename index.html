@@ -2380,6 +2380,15 @@ elBtnCompressData.addEventListener('click', compressData);
       bookmarksDragId = null;
       bookmarksDragUrl = null;
     }, true);
+    // Дроп закладки на адресную строку — заполняем её
+    document.addEventListener('drop', (e) => {
+      if (bookmarksDragId && bookmarksDragUrl && elAddress && (e.target === elAddress || e.target.closest('.address-wrap'))) {
+        e.preventDefault();
+        elAddress.value = bookmarksDragUrl;
+        updateAddressClear();
+        elAddress.focus();
+      }
+    }, true);
 
     async function addBookmark() {
       const t = curTab();
