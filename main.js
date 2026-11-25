@@ -905,6 +905,7 @@ if (!gotTheLock) {
 // IPC: настройки браузера
 // ---------------------------------------------------------------------------
 ipcMain.handle('browser:get-config', () => ({
+  firstRun: get('firstRun'),
   torEnabled: get('torEnabled'),
   torProxy: get('torProxy'),
   adBlockEnabled: get('adBlockEnabled'),
@@ -937,6 +938,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.tabSound !== undefined) set('tabSound', config.tabSound);
   if (config.zenMode !== undefined) set('zenMode', !!config.zenMode);
   if (config.dnsOverHttps !== undefined) { set('dnsOverHttps', config.dnsOverHttps); applyDnsOverHttps(); }
+  if (config.firstRun !== undefined) set('firstRun', !!config.firstRun);
   return { ok: true };
 });
 

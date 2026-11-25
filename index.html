@@ -362,6 +362,37 @@
     .empty .btn { padding: 0 26px; width: auto; background: linear-gradient(135deg, var(--accent), #0d9488); color: #fff; border: none; box-shadow: 0 0 20px rgba(20,184,166,0.3); }
     .empty .btn:hover { box-shadow: 0 0 26px rgba(20,184,166,0.5); transform: translateY(-1px); }
 
+    /* ===== ВСТРЕЧАЮЩЕЕ ОКНО (первый запуск) ===== */
+    .onboard-backdrop {
+      position: fixed; inset: 0; z-index: 80;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(7,11,16,0.75);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    .onboard-card {
+      background: var(--panel-solid);
+      border: 1px solid var(--border);
+      border-radius: 16px; padding: 30px 34px; max-width: 480px; width: 92%;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.6), 0 0 30px var(--accent-glow);
+      animation: onboardIn 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    @keyframes onboardIn {
+      from { opacity: 0; transform: scale(0.97) translateY(12px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .onboard-card h3 { color: var(--text); font-size: 20px; font-weight: 700; margin-bottom: 12px; letter-spacing: -0.2px; }
+    .onboard-card p { color: var(--text-muted); font-size: 14px; line-height: 1.6; margin-bottom: 20px; max-width: 420px; }
+    .onboard-steps { display: flex; flex-direction: column; gap: 0; }
+    .onboard-step { display: flex; gap: 13px; padding: 10px 0; border-bottom: 1px solid var(--border); align-items: center; }
+    .onboard-step:last-child { border-bottom: none; }
+    .os-num {
+      width: 26px; height: 26px; flex-shrink: 0; border-radius: 50%;
+      background: var(--surface-hover); color: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700;
+    }
+    .os-text { font-size: 13.5px; color: var(--text); }
+
     /* Загрузка страницы — индикатор в табе */
     .tab.loading { background: linear-gradient(90deg, var(--surface) 40%, rgba(255,255,255,0.05) 50%, var(--surface) 60%); background-size: 200% 100%; animation: loadingProgress 0.8s infinite; }
     @keyframes loadingProgress {
@@ -962,6 +993,24 @@
     <!-- Контекстное меню webview (правый клик на странице) -->
     <div class="wv-menu" id="wvMenu" role="menu"></div>
 
+    <!-- Встречающее окно (первый запуск) -->
+    <div class="onboard-backdrop" id="onboardBackdrop" style="display: none;">
+      <div class="onboard-card">
+        <h3>Добро пожаловать в MIX Browser</h3>
+        <p>Приватный браузер с собственным поисковым движком, блокировкой рекламы и Tor-шифрованием.</p>
+        <div class="onboard-steps">
+          <div class="onboard-step"><span class="os-num">1</span><span class="os-text">Адресная строка — введите URL или поисковый запрос</span></div>
+          <div class="onboard-step"><span class="os-num">2</span><span class="os-text">Табы — переключение, закрепление, перетаскивание</span></div>
+          <div class="onboard-step"><span class="os-num">3</span><span class="os-text">F12 — переключение DevTools</span></div>
+          <div class="onboard-step"><span class="os-num">4</span><span class="os-text">⭐ в адресной строке — добавление в закладки</span></div>
+        </div>
+        <div class="modal-actions" style="margin-top: 22px;">
+          <button class="btn-ghost" id="btnOnboardSkip">Закрыть</button>
+          <button class="btn-primary" id="btnOnboardStart">Открыть домашнюю страницу</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Нижний статус -->
     <div class="status-bar" id="statusBar">
       <div class="status-item" id="statusTor">
@@ -1318,6 +1367,9 @@
     const elTabsBar = document.getElementById('tabsBar');
     const elWrap = document.getElementById('webviewWrap');
     const elWvMenu = document.getElementById('wvMenu');
+    const elOnboardBackdrop = document.getElementById('onboardBackdrop');
+    const elOnboardStart = document.getElementById('btnOnboardStart');
+    const elOnboardSkip = document.getElementById('btnOnboardSkip');
     const elEmpty = elWrap.querySelector('.empty');
     const elDotTor = document.getElementById('dotTor');
     const elTxtTor = document.getElementById('txtTor');
@@ -1820,6 +1872,13 @@
       updateStatusIndicators();
       if (config.zenMode) setZenMode(true);
 
+      // Встречающее окно — только при первом запуске
+      if (config.firstRun !== false) {
+        config.firstRun = false;
+        await mixApi.setConfig({ firstRun: false });
+        showOnboard();
+      }
+
       // Восстановление вкладок из сессии (если включено)
       const session = await mixApi.sessionGet().catch(() => ({ tabs: [] }));
       const saved = (session && session.tabs) || [];
@@ -1865,6 +1924,10 @@
       elBtnForward.addEventListener('click', () => goForward());
       elBtnReload.addEventListener('click', () => reload());
       elBtnOpenHome.addEventListener('click', () => setActiveTab(tabs[0]?.id));
+
+      // Встречающее окно
+      elOnboardStart.addEventListener('click', () => { closeOnboard(); setActiveTab(tabs[0]?.id); });
+      elOnboardSkip.addEventListener('click', closeOnboard);
 
       // Tor
       elBtnTor.addEventListener('click', toggleTor);
@@ -2318,7 +2381,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
       if (e.ctrlKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
       if (e.ctrlKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
-      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); hideAutocomplete(); closeWvMenu(); }
+      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
     });
 
     // Клик вне панелей закрывает их
@@ -2330,6 +2393,7 @@ elBtnCompressData.addEventListener('click', compressData);
     document.addEventListener('click', (e) => {
       if (!elAutocomplete.contains(e.target) && e.target !== elAddress) hideAutocomplete();
       if (!elWvMenu.contains(e.target)) closeWvMenu();
+      if (elOnboardBackdrop && elOnboardBackdrop.style.display === 'flex' && !elOnboardBackdrop.contains(e.target)) closeOnboard();
     });
 
     // --- Fingerprinting protection (Canvas, AudioContext, WebGL, navigator spoofing) ---
@@ -3007,6 +3071,14 @@ elBtnCompressData.addEventListener('click', compressData);
 
     function updateAddressClear() {
       elAddressClear.classList.toggle('open', !!(elAddress.value && elAddress.value.trim()));
+    }
+
+    // --- Встречающее окно (первый запуск) ---
+    function showOnboard() {
+      if (elOnboardBackdrop) elOnboardBackdrop.style.display = 'flex';
+    }
+    function closeOnboard() {
+      if (elOnboardBackdrop) elOnboardBackdrop.style.display = 'none';
     }
 
     // --- Контекстное меню webview (правый клик на странице) ---
