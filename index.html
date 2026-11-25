@@ -591,6 +591,8 @@
     }
     .bookmark-item:hover .bk-menu-trigger { opacity: 0.8; }
     .bk-menu-trigger:hover { opacity: 1; color: var(--text); }
+    .bookmark-item.bk-dragging { opacity: 0.45; box-shadow: none; }
+    .bookmark-item.bk-drag-over { background: var(--surface-hover); border-color: var(--accent); }
     .bookmark-item .remove-btn {
       opacity: 0; background: transparent; border: none; color: var(--text-muted);
       cursor: pointer; font-size: 15px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
@@ -2251,7 +2253,7 @@ elBtnCompressData.addEventListener('click', compressData);
       for (const child of children) {
         if (child.isFolder) {
           html += `
-            <div class="bookmark-item expanded" onclick="window.mixAPI.bookmarksToggle('${child.id}')">
+            <div class="bookmark-item expanded" data-bm='${escapeHtml(JSON.stringify({ id: child.id }))}' onclick="window.mixAPI.bookmarksToggle('${child.id}')">
               <span class="chevron">▸</span>
               <span class="bookmark-icon">📁</span>
               <span class="title">${escapeHtml(child.title)}</span>
@@ -2309,6 +2311,47 @@ elBtnCompressData.addEventListener('click', compressData);
       elBkMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 12)) + 'px';
       elBkMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - elBkMenu.offsetHeight - 12)) + 'px';
     }
+
+    // --- Drag & Drop в панели закладок (перемещение по папкам) ---
+    let bookmarksDragId = null;
+    function _bkDragOver(e) {
+      if (!bookmarksDragId) return;
+      const item = e.target.closest('.bookmark-item');
+      if (item && item.hasAttribute('data-bm') && item.dataset.bm !== bookmarksDragId) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        item.classList.add('bk-drag-over');
+      }
+    }
+    function _bkDrop(e) {
+      const item = e.target.closest('.bookmark-item');
+      if (item && item.hasAttribute('data-bm') && bookmarksDragId) {
+        e.preventDefault();
+        try {
+          const target = JSON.parse(item.getAttribute('data-bm'));
+          if (target.id && target.id !== bookmarksDragId) {
+            window.mixAPI.bookmarksMove(bookmarksDragId, target.id).then(() => loadBookmarks()).catch(() => { /* ignore */ });
+          }
+        } catch { /* ignore */ }
+      }
+      bookmarksDragId = null;
+      document.querySelectorAll('.bookmark-item.bk-drag-over').forEach((el) => el.classList.remove('bk-drag-over'));
+    }
+    function _bkDragEnd() {
+      bookmarksDragId = null;
+      document.querySelectorAll('.bookmark-item.bk-drag-over, .bookmark-item.bk-dragging').forEach((el) => el.classList.remove('bk-drag-over', 'bk-dragging'));
+    }
+    document.addEventListener('dragstart', (e) => {
+      const item = e.target.closest('.bookmark-item');
+      if (!item || !item.hasAttribute('data-bm')) return;
+      bookmarksDragId = JSON.parse(item.getAttribute('data-bm')).id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', bookmarksDragId);
+      setTimeout(() => item.classList.add('bk-dragging'), 0);
+    }, true);
+    document.addEventListener('dragover', _bkDragOver, true);
+    document.addEventListener('drop', _bkDrop, true);
+    document.addEventListener('dragend', _bkDragEnd, true);
 
     async function addBookmark() {
       const t = curTab();
