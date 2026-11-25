@@ -559,6 +559,20 @@
     }
     .bookmarks-search-wrap input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
     .bookmark-tree.empty-hint { padding: 18px 14px; text-align: center; font-size: 13px; color: var(--text-muted); }
+    .bk-menu {
+      position: fixed; z-index: 210; display: none;
+      min-width: 210px; max-width: calc(100% - 20px);
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 10px; padding: 6px; box-shadow: var(--shadow);
+    }
+    .bk-menu.open { display: flex; flex-direction: column; }
+    .bk-menu-item {
+      padding: 9px 12px; font-size: 13px; color: var(--text); cursor: pointer;
+      border-radius: 7px; display: flex; align-items: center; gap: 10px;
+      transition: background 0.15s; user-select: none;
+    }
+    .bk-menu-item:hover { background: var(--surface-hover); }
+    .bk-menu-icon { width: 16px; text-align: center; }
     .bookmark-item {
       display: flex; align-items: center; gap: 12px; padding: 10px 12px;
       border-radius: 10px; cursor: pointer; transition: all 0.2s;
@@ -570,6 +584,13 @@
     .bookmark-item.bookmark { color: var(--text); }
     .bookmark-item .title { flex: 1; font-size: 13px; }
     .bookmark-item .pin-icon { color: var(--accent); font-size: 10px; margin-right: 2px; }
+    .bk-menu-trigger {
+      opacity: 0; font-size: 12px; color: var(--text-muted);
+      background: none; border: none; padding: 2px 5px; border-radius: 6px;
+      cursor: pointer; transition: all 0.15s; line-height: 1;
+    }
+    .bookmark-item:hover .bk-menu-trigger { opacity: 0.8; }
+    .bk-menu-trigger:hover { opacity: 1; color: var(--text); }
     .bookmark-item .remove-btn {
       opacity: 0; background: transparent; border: none; color: var(--text-muted);
       cursor: pointer; font-size: 15px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
@@ -1095,6 +1116,9 @@
     <div class="bookmarks-search-wrap"><input type="text" id="bookmarksSearch" placeholder="Поиск в закладках…" aria-label="Поиск в закладках" autocomplete="off" /></div>
     <div class="bookmark-tree" id="bookmarksContent"></div>
   </div>
+
+  <!-- Контекстное меню закладки (панель закладок) -->
+  <div class="bk-menu" id="bkMenu" role="menu"></div>
 
   <!-- Панель загрузок -->
   <div class="feature-panel" id="downloadsPanel" style="display:none;">
@@ -2043,6 +2067,7 @@ elBtnCompressData.addEventListener('click', compressData);
     const elHistoryContent = document.getElementById('historyContent');
     const elBookmarksContent = document.getElementById('bookmarksContent');
     const elBookmarksSearch = document.getElementById('bookmarksSearch');
+    const elBkMenu = document.getElementById('bkMenu');
     const elDownloadsContent = document.getElementById('downloadsContent');
 
     function closeAllPanels() {
@@ -2228,10 +2253,11 @@ elBtnCompressData.addEventListener('click', compressData);
           `;
         } else {
           html += `
-            <div class="bookmark-item" onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(child.url)}')" ondblclick="event.stopPropagation();openBookmarkInNewTab('${escapeHtml(child.url)}')">
+            <div class="bookmark-item" data-bm='${escapeHtml(JSON.stringify({ id: child.id, url: child.url }))}' onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(child.url)}')" ondblclick="event.stopPropagation();openBookmarkInNewTab('${escapeHtml(child.url)}')">
               <span class="bookmark-icon">🔖</span>
               <span class="title">${escapeHtml(child.title)}</span>
               <button class="remove-btn" onclick="event.stopPropagation();window.mixAPI.bookmarksRemove('${child.id}')">×</button>
+              <button type="button" class="bk-menu-trigger" onclick="event.stopPropagation();openBookmarkMenu(event, this)" title="Контекстное меню" aria-label="Контекстное меню закладки">⋮</button>
             </div>
           `;
         }
@@ -2242,6 +2268,36 @@ elBtnCompressData.addEventListener('click', compressData);
     function openBookmarkInNewTab(url) {
       if (!url) return;
       newTab(url);
+    }
+
+    function closeBkMenu() { elBkMenu.classList.remove('open'); }
+    function openBookmarkMenu(e, btn) {
+      const item = btn && btn.closest('.bookmark-item');
+      if (!item || !item.hasAttribute('data-bm')) return;
+      try {
+        const bm = JSON.parse(item.getAttribute('data-bm'));
+        renderBookmarkMenu(e.clientX, e.clientY, bm);
+      } catch { /* ignore */ }
+    }
+    function renderBookmarkMenu(x, y, child) {
+      elBkMenu.innerHTML = '';
+      const addItem = (icon, label, action) => {
+        const d = document.createElement('div');
+        d.className = 'bk-menu-item';
+        d.innerHTML = `<span class="bk-menu-icon" aria-hidden="true">${icon}</span><span>${escapeHtml(label)}</span>`;
+        d.addEventListener('click', () => { closeBkMenu(); if (action) action(); });
+        elBkMenu.appendChild(d);
+      };
+      if (child.url) addItem('🔗', 'Открыть в новой вкладке', () => { openBookmarkInNewTab(child.url); });
+      addItem('➡️', 'Открыть в текущей вкладке', () => { window.mixAPI.loadHistoryUrl(child.url); });
+      const sep = document.createElement('div');
+      sep.className = 'ctx-separator';
+      elBkMenu.appendChild(sep);
+      addItem('🗑', 'Удалить закладку', () => { window.mixAPI.bookmarksRemove(child.id); loadBookmarks(); });
+      elBkMenu.classList.add('open');
+      const w = elBkMenu.offsetWidth || 200;
+      elBkMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 12)) + 'px';
+      elBkMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - elBkMenu.offsetHeight - 12)) + 'px';
     }
 
     async function addBookmark() {
@@ -2408,6 +2464,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!elAutocomplete.contains(e.target) && e.target !== elAddress) hideAutocomplete();
       if (!elWvMenu.contains(e.target)) closeWvMenu();
       if (elOnboardBackdrop && elOnboardBackdrop.style.display === 'flex' && !elOnboardBackdrop.contains(e.target)) closeOnboard();
+      if (!elBkMenu.contains(e.target)) closeBkMenu();
     });
 
     // --- Fingerprinting protection (Canvas, AudioContext, WebGL, navigator spoofing) ---
