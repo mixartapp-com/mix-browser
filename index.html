@@ -947,6 +947,8 @@
       <div class="toolbar-actions">
         <!-- Найти на странице -->
         <button class="btn btn-icon" id="btnFindInPage" title="Найти на странице (Ctrl+F)" aria-label="Найти на странице">🔎</button>
+        <!-- Открыть файл -->
+        <button class="btn btn-icon" id="btnOpenFile" title="Открыть файл (Ctrl+O)" aria-label="Открыть файл">📂</button>
         <!-- Менеджер паролей -->
         <button class="btn btn-icon" id="btnPasswords" title="Пароли (Ctrl+Shift+L)" aria-label="Пароли">🔒</button>
         <!-- История -->
@@ -1451,6 +1453,7 @@
     const elBtnShortcuts = document.getElementById('btnShortcuts');
     const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
     const elBtnFindInPage = document.getElementById('btnFindInPage');
+    const elBtnOpenFile = document.getElementById('btnOpenFile');
     const elSettingsFooter = document.getElementById('settingsFooter');
     const elSettingsSearch = document.getElementById('settingsSearch');
 
@@ -1949,6 +1952,12 @@
 
       // Найти на странице (поиск на вкладке)
       elBtnFindInPage.addEventListener('click', openFind);
+
+      // Открыть файл
+      elBtnOpenFile.addEventListener('click', openLocalFile);
+      document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); openLocalFile(); }
+      });
 
       // Закладки: звёздочки в адресной строке (обычная + Zen); статус-бар — копирование URL
       elBookmarkStar.addEventListener('click', toggleBookmarkStar);
@@ -3079,6 +3088,18 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     function closeOnboard() {
       if (elOnboardBackdrop) elOnboardBackdrop.style.display = 'none';
+    }
+
+    // --- Открыть локальный файл ---
+    async function openLocalFile() {
+      if (!mixApi.openLocalFile) return;
+      try {
+        const res = await mixApi.openLocalFile();
+        if (!res || res.canceled) return;
+        if (!res.ok || !res.filePath) { showShotToast('❌ ' + ((res && res.error) || 'Файл не выбран')); return; }
+        const url = 'file:///' + String(res.filePath).replace(/\\/g, '/').replace(/^\/([A-Za-z]:)/, '$1');
+        newTab(url);
+      } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || 'Ошибка')); }
     }
 
     // --- Контекстное меню webview (правый клик на странице) ---

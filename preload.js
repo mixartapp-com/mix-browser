@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
     incognito: opts.incognito,
   }),
   openExternal: (url) => ipcRenderer.invoke('browser:open-external', url),
+  openLocalFile: () => ipcRenderer.invoke('browser:open-local-file'),
 
   // === Скриншоты ===
   screenshot: (id, rect) => ipcRenderer.invoke('browser:screenshot', { id, rect }),

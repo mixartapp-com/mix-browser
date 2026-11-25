@@ -1009,6 +1009,21 @@ ipcMain.handle('browser:open-external', (e, url) => {
   }
 });
 
+ipcMain.handle('browser:open-local-file', async (e) => {
+  const win = BrowserWindow.fromWebContents(e.sender);
+  try {
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Открыть файл',
+      properties: ['openFile'],
+      filters: [{ name: 'Документы', extensions: ['html', 'htm', 'pdf', 'txt'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true };
+    return { ok: true, filePath: result.filePaths[0] };
+  } catch (e2) {
+    return { ok: false, error: e2.message };
+  }
+});
+
 // Скриншот страницы/области: capturePage + сохранение в userData/screenshots + клипборд
 ipcMain.handle('browser:screenshot', async (e, { id, rect }) => {
   try {
