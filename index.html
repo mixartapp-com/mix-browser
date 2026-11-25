@@ -593,6 +593,13 @@
     .bk-menu-trigger:hover { opacity: 1; color: var(--text); }
     .bookmark-item.bk-dragging { opacity: 0.45; box-shadow: none; }
     .bookmark-item.bk-drag-over { background: var(--surface-hover); border-color: var(--accent); }
+    .history-search-wrap { padding: 8px 14px; }
+    .history-search-wrap input[type="text"] {
+      width: 100%; padding: 8px 11px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--panel); color: var(--text);
+      font-size: 13px; outline: none; transition: all 0.2s;
+    }
+    .history-search-wrap input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
     .bookmark-item .remove-btn {
       opacity: 0; background: transparent; border: none; color: var(--text-muted);
       cursor: pointer; font-size: 15px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
@@ -1103,6 +1110,7 @@
         <button class="btn-ghost" onclick="window.mixAPI.historyClear()">Очистить</button>
       </div>
     </div>
+    <div class="history-search-wrap"><input type="text" id="historySearch" placeholder="Поиск в истории…" aria-label="Поиск в истории" autocomplete="off" /></div>
     <div class="feature-content" id="historyContent"></div>
   </div>
 
@@ -2069,6 +2077,7 @@ elBtnCompressData.addEventListener('click', compressData);
     const elDownloadsPanel = document.getElementById('downloadsPanel');
     const elPasswordsContent = document.getElementById('passwordsContent');
     const elHistoryContent = document.getElementById('historyContent');
+    const elHistorySearch = document.getElementById('historySearch');
     const elBookmarksContent = document.getElementById('bookmarksContent');
     const elBookmarksSearch = document.getElementById('bookmarksSearch');
     const elBkMenu = document.getElementById('bkMenu');
@@ -2142,13 +2151,19 @@ elBtnCompressData.addEventListener('click', compressData);
     async function toggleHistory() {
       closeAllPanels();
       elHistoryPanel.classList.add('open');
+      elHistorySearch.value = '';
       await loadHistory();
     }
 
     async function loadHistory() {
       try {
-        const history = await window.mixAPI.historyGet({});
+        let history = await window.mixAPI.historyGet({});
         if (Array.isArray(history)) history.sort((a, b) => (b.lastVisit || 0) - (a.lastVisit || 0));
+        const q = (elHistorySearch.value || '').trim().toLowerCase();
+        if (q && Array.isArray(history)) history = history.filter((h) => {
+          const s = String(h.url || '').toLowerCase() + ' ' + String(h.title || '').toLowerCase();
+          return s.includes(q);
+        });
         if (!history || history.length === 0) {
           elHistoryContent.innerHTML = `
             <div class="feature-content empty-state">
@@ -2185,6 +2200,7 @@ elBtnCompressData.addEventListener('click', compressData);
             renderHistoryMenu(e.clientX, e.clientY, { url: item.dataset.url, title: titleEl ? titleEl.textContent : '' });
           });
         });
+        elHistorySearch.addEventListener('input', () => { if (elHistoryPanel.classList.contains('open')) loadHistory(); });
       } catch (e) {
         elHistoryContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
       }
