@@ -1015,6 +1015,7 @@
 
     <!-- Контекстное меню webview (правый клик на странице) -->
     <div class="wv-menu" id="wvMenu" role="menu"></div>
+    <div class="wv-menu" id="histMenu" role="menu"></div>
 
     <!-- Встречающее окно (первый запуск) -->
     <div class="onboard-backdrop" id="onboardBackdrop" style="display: none;">
@@ -1393,6 +1394,7 @@
     const elTabsBar = document.getElementById('tabsBar');
     const elWrap = document.getElementById('webviewWrap');
     const elWvMenu = document.getElementById('wvMenu');
+    const elHistMenu = document.getElementById('histMenu');
     const elOnboardBackdrop = document.getElementById('onboardBackdrop');
     const elOnboardStart = document.getElementById('btnOnboardStart');
     const elOnboardSkip = document.getElementById('btnOnboardSkip');
@@ -2173,6 +2175,14 @@ elBtnCompressData.addEventListener('click', compressData);
             setTimeout(loadHistory, 120);
           });
         });
+        elHistoryContent.querySelectorAll('.history-item').forEach((item) => {
+          item.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const titleEl = item.querySelector('.title');
+            renderHistoryMenu(e.clientX, e.clientY, { url: item.dataset.url, title: titleEl ? titleEl.textContent : '' });
+          });
+        });
       } catch (e) {
         elHistoryContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
       }
@@ -2465,6 +2475,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!elWvMenu.contains(e.target)) closeWvMenu();
       if (elOnboardBackdrop && elOnboardBackdrop.style.display === 'flex' && !elOnboardBackdrop.contains(e.target)) closeOnboard();
       if (!elBkMenu.contains(e.target)) closeBkMenu();
+      if (!elHistMenu.contains(e.target)) closeHistMenu();
     });
 
     // --- Fingerprinting protection (Canvas, AudioContext, WebGL, navigator spoofing) ---
@@ -3142,6 +3153,35 @@ elBtnCompressData.addEventListener('click', compressData);
 
     function updateAddressClear() {
       elAddressClear.classList.toggle('open', !!(elAddress.value && elAddress.value.trim()));
+    }
+
+    // --- Меню записи истории ---
+    function closeHistMenu() { elHistMenu.classList.remove('open'); }
+    function renderHistoryMenu(x, y, item) {
+      elHistMenu.innerHTML = '';
+      const addItem = (icon, label, action) => {
+        const d = document.createElement('div');
+        d.className = 'wv-menu-item';
+        d.setAttribute('role', 'menuitem');
+        d.innerHTML = `<span class="wv-menu-icon" aria-hidden="true">${icon}</span><span>${escapeHtml(label)}</span>`;
+        d.addEventListener('click', () => { closeHistMenu(); if (action) action(); });
+        elHistMenu.appendChild(d);
+      };
+      const url = item && item.url;
+      if (url) {
+        addItem('🔗', 'Открыть в новой вкладке', () => newTab(url));
+        addItem('➡️', 'Открыть в текущей вкладке', () => window.mixAPI.loadHistoryUrl(url));
+        const sep = document.createElement('div');
+        sep.className = 'wv-menu-sep';
+        elHistMenu.appendChild(sep);
+      }
+      addItem('🗑', 'Удалить из истории', async () => {
+        if (url) { try { await window.mixAPI.historyRemove(url); } catch (e2) { /* ignore */ } loadHistory(); }
+      });
+      elHistMenu.classList.add('open');
+      const w = elHistMenu.offsetWidth || 200;
+      elHistMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 12)) + 'px';
+      elHistMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - elHistMenu.offsetHeight - 12)) + 'px';
     }
 
     // --- Встречающее окно (первый запуск) ---
