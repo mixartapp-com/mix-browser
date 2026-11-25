@@ -2443,6 +2443,11 @@ elBtnCompressData.addEventListener('click', compressData);
         wv.style.display = 'block';
       });
       wv.addEventListener('found-in-page', (ev) => { updateFindCount(ev); });
+      // Side buttons: 3 — назад, 4 — вперёд
+      wv.addEventListener('mousedown', (e) => {
+        if (e.button === 3) { e.preventDefault(); goBack(); }
+        else if (e.button === 4) { e.preventDefault(); goForward(); }
+      });
 
       elWrap.appendChild(wv);
       // Пустое состояние показываем сразу — вместо чёрного фона .webview-wrap при неудачной загрузке
