@@ -2228,7 +2228,7 @@ elBtnCompressData.addEventListener('click', compressData);
           `;
         } else {
           html += `
-            <div class="bookmark-item" onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(child.url)}')">
+            <div class="bookmark-item" onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(child.url)}')" ondblclick="event.stopPropagation();openBookmarkInNewTab('${escapeHtml(child.url)}')">
               <span class="bookmark-icon">🔖</span>
               <span class="title">${escapeHtml(child.title)}</span>
               <button class="remove-btn" onclick="event.stopPropagation();window.mixAPI.bookmarksRemove('${child.id}')">×</button>
@@ -2237,6 +2237,11 @@ elBtnCompressData.addEventListener('click', compressData);
         }
       }
       return html;
+    }
+
+    function openBookmarkInNewTab(url) {
+      if (!url) return;
+      newTab(url);
     }
 
     async function addBookmark() {
