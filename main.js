@@ -245,7 +245,10 @@ function getShellUrl() {
   // Среда (приоритет) + конфиг сохранённый в хранилище
   const envDomain = process.env.MIX_DOMAIN_URL;
   const domainCfg = get('domain');
-  const candidates = [envDomain, domainCfg && domainCfg.url];
+  const candidates = [];
+  if (envDomain) candidates.push(envDomain);
+  // Доменную оболочку используем только если url задан И domain.enabled !== false
+  if (domainCfg && domainCfg.url && domainCfg.enabled !== false) candidates.push(domainCfg.url);
   for (const raw of candidates) {
     if (!raw) continue;
     try {
@@ -689,7 +692,24 @@ function createWindow(options = {}) {
   const wcId = win.webContents.id;
 
   // Оболочка браузера — вкладки открываются внутри неё (file:// локально или домен)
-  win.loadURL(getShellUrl());
+  const shellUrl = getShellUrl();
+  const localAppUrl = getAppUrl();
+  if (shellUrl !== localAppUrl) {
+    // Если доменная оболочка недоступна (ошибка TLS, 403, ничего не отдаётся) — откат к локальному shell,
+    // чтобы приложение не оставалось чёрным экраном
+    win.webContents.once('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (isMainFrame && validatedURL === shellUrl) {
+        console.warn('[MAIN] Удалённая оболочка не загрузилась, откат к локальному shell:', errorDescription);
+        win.loadURL(localAppUrl).catch(() => {});
+      }
+    });
+  }
+  win.loadURL(shellUrl).catch((err) => {
+    if (shellUrl !== localAppUrl) {
+      console.warn('[MAIN] loadURL удалённой оболочки не удался, откат:', err && err.message);
+      win.loadURL(localAppUrl).catch(() => {});
+    }
+  });
   if (url) {
     // Если передан URL (например, из window.open в новом окне) — шлём в оболочку
     win.webContents.once('did-finish-load', () => {
@@ -939,6 +959,10 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.zenMode !== undefined) set('zenMode', !!config.zenMode);
   if (config.dnsOverHttps !== undefined) { set('dnsOverHttps', config.dnsOverHttps); applyDnsOverHttps(); }
   if (config.firstRun !== undefined) set('firstRun', !!config.firstRun);
+  if (config.domain !== undefined) {
+    const d = config.domain || {};
+    set('domain', { enabled: !!d.enabled, url: String(d.url || '').trim() });
+  }
   return { ok: true };
 });
 
