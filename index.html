@@ -1503,7 +1503,7 @@
     let dragOverIndex = -1;
     let pinnedOnlyMode = false;
     let SEARCH_SERVER = 'http://127.0.0.1:3456';
-    let seachServerConfigured = false;
+    // (не используется; поисковый сервер определяется в config.searchServerUrl)
 
     // --- Скриншоты ---
     function showShotToast(title, path) {
@@ -2719,7 +2719,7 @@ elBtnCompressData.addEventListener('click', compressData);
       elWrap.appendChild(wv);
       // Пустое состояние показываем сразу — вместо чёрного фона .webview-wrap при неудачной загрузке
       if (elEmpty) elEmpty.style.display = 'flex';
-      const tab = { id, webview: wv, title: 'Новая вкладка', url, tor, incognito, zoom: 1, loading: !!(url && url.startsWith('http')), icon: '', readerMode: false };
+      const tab = { id, webview: wv, title: 'Новая вкладка', url, tor, incognito, zoom: 1, loading: !!(url && url.startsWith('http')), readerMode: false };
       tabs.push(tab);
       renderTabs();
       setActiveTab(id);
@@ -2761,7 +2761,6 @@ elBtnCompressData.addEventListener('click', compressData);
 
     function setActiveTab(id) {
       if (!id) return;
-      const prevId = activeTabId;
       activeTabId = id;
       for (const t of tabs) {
         t.webview.style.display = (t.id === id) ? 'block' : 'none';
@@ -2824,7 +2823,7 @@ elBtnCompressData.addEventListener('click', compressData);
         const incognitoBadge = t.incognito ? '<svg class="mix-icon mix-icon-badge" width="15" height="15" viewBox="0 0 24 24"><use href="#mix-icon-incognito"></use></svg>' : '';
         const pdfBadge = t.pdfViewer ? '<img src="assets/icons8/pdf.png" class="mix-icon mix-icon-badge" width="15" height="15" alt="">' : '';
         const title = (t.title || 'Новая вкладка') + incognitoBadge + pdfBadge;
-        const favicon = t.favicon ? `<span class="favicon">${escapeHtml(t.favicon)}</span>` : '';
+        // (иконка вкладки в текстовом виде не используется; favicon не загружаем в shell из-за CSP img-src)
         const closeBtn = tabs.length > 1 ? `<button type="button" class="close" aria-label="Закрыть вкладку"><img src="assets/icons8/close-window.png" class="mix-icon" width="14" height="14" alt=""></button>` : '';
         const pinIcon = t.pinned ? '<span class="pin-icon" aria-hidden="true">📌</span>' : '';
 
