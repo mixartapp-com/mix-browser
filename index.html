@@ -2537,6 +2537,8 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); elModal.classList.add('open'); }
       // Ctrl+Shift+B — панель закладок
       if (e.ctrlKey && e.shiftKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleBookmarks(); }
+      // Ctrl+Shift+N — новое окно
+      if (e.ctrlKey && e.shiftKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); openNewWindow(); }
       // Ctrl+Shift+H — история; Ctrl+D — закладки; Ctrl+Shift+J — загрузки
       if (e.ctrlKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
       if (e.ctrlKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
