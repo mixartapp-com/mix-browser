@@ -3075,7 +3075,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!input) return;
       let url = input.trim();
       if (!url) return;
-      const searchServer = config.searchServerUrl || SEARCH_SERVER;
+      const searchServer = (config.searchServerUrl || SEARCH_SERVER).trim().replace(/\/+$/, '');
       let isSearch = false;
 
       if (!/^https?:\/\//i.test(url)) {
