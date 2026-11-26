@@ -2516,6 +2516,8 @@ elBtnCompressData.addEventListener('click', compressData);
       // Ctrl+K / Ctrl+E — фокус в адресную строку
       if (e.ctrlKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); elAddress.focus(); elAddress.select(); }
       if (e.ctrlKey && !e.shiftKey && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); elAddress.focus(); }
+      // Alt+D — фокус в адресную строку (стандарт)
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); elAddress.focus(); elAddress.select(); }
       // Ctrl+T — новая вкладка
       if (e.ctrlKey && !e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); newTab(config.homepage); }
       // F5 / Ctrl+R — обновить страницу; Ctrl+Shift+R — жёсткая перезагрузка без кэша
