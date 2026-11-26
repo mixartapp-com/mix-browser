@@ -2515,8 +2515,9 @@ elBtnCompressData.addEventListener('click', compressData);
       if ((e.ctrlKey || e.altKey) && !e.shiftKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); elAddress.focus(); elAddress.select(); }
       // Ctrl+T — новая вкладка
       if (e.ctrlKey && !e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); newTab(config.homepage); }
-      // F5 / Ctrl+R — обновить страницу
-      if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R'))) { e.preventDefault(); reload(); }
+      // F5 / Ctrl+R — обновить страницу; Ctrl+Shift+R — жёсткая перезагрузка без кэша
+      if (e.ctrlKey && e.shiftKey && (e.key === 'R' || e.key === 'r')) { e.preventDefault(); hardReload(); }
+      else if (e.key === 'F5' || (e.ctrlKey && (e.key === 'r' || e.key === 'R'))) { e.preventDefault(); reload(); }
       // Alt+← / Alt+→ — назад / вперёд
       if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
       if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); }
@@ -3112,6 +3113,7 @@ elBtnCompressData.addEventListener('click', compressData);
     function goBack() { const t = curTab(); if (t && t.webview) { try { t.webview.goBack(); } catch {} } }
     function goForward() { const t = curTab(); if (t && t.webview) { try { t.webview.goForward(); } catch {} } }
     function reload() { const t = curTab(); if (t && t.webview) { try { t.webview.reload(); } catch {} } }
+    function hardReload() { const t = curTab(); if (t && t.webview) { try { t.webview.reloadIgnoringCache(); } catch {} } }
     function curTab() { return activeTabId ? tabs.find(x => x.id === activeTabId) : null; }
 
     // --- Масштаб страницы (zoom per-tab) ---
