@@ -3072,9 +3072,9 @@ elBtnCompressData.addEventListener('click', compressData);
 
     // --- Навигация ---
     function navigateTo(input) {
-      if (!input) return;
+      if (!input) { if (config.homepage) navigateTo(config.homepage); return; }
       let url = input.trim();
-      if (!url) return;
+      if (!url) { if (config.homepage) navigateTo(config.homepage); return; }
       const searchServer = (config.searchServerUrl || SEARCH_SERVER).trim().replace(/\/+$/, '');
       let isSearch = false;
 
