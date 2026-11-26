@@ -703,6 +703,21 @@ function createWindow(options = {}) {
         win.loadURL(localAppUrl).catch(() => {});
       }
     });
+    // Если домен отдаёт 200, но это не настоящая оболочка MIX Browser — тоже откатываемся
+    let remoteShellFailed = false;
+    win.webContents.on('did-finish-load', async () => {
+      if (remoteShellFailed || win.webContents.getURL() !== shellUrl) return;
+      try {
+        const ok = await win.webContents.executeJavaScript(
+          `!!document.querySelector('.shell') && (document.title || '').toUpperCase().includes('MIX BROWSER')`
+        );
+        if (!ok && !remoteShellFailed) {
+          remoteShellFailed = true;
+          console.warn('[MAIN] Удалённая оболочка не содержит MIX Browser shell, откат к локальному shell');
+          win.loadURL(localAppUrl).catch(() => {});
+        }
+      } catch { /* ignore */ }
+    });
   }
   win.loadURL(shellUrl).catch((err) => {
     if (shellUrl !== localAppUrl) {
