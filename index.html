@@ -2749,7 +2749,7 @@ elBtnCompressData.addEventListener('click', compressData);
       const isActive = activeTabId === id;
       const t = tabs[idx];
       if (t.url) {
-        closedTabsStack.push({ url: t.url, title: t.title, tor: t.tor, incognito: !!t.incognito });
+        closedTabsStack.push({ url: t.url, title: t.title, tor: t.tor, incognito: !!t.incognito, pinned: !!t.pinned });
         if (closedTabsStack.length > 20) closedTabsStack.shift();
       }
       t.webview.remove();
@@ -3034,9 +3034,12 @@ elBtnCompressData.addEventListener('click', compressData);
       if (sessionSaveTimer) clearTimeout(sessionSaveTimer);
       sessionSaveTimer = setTimeout(sendSessionState, 250);
     }
-    function restoreClosedTab() {
+    async function restoreClosedTab() {
       const tab = closedTabsStack.pop();
-      if (tab) newTab(tab.url, tab.tor);
+      if (!tab) return;
+      const id = await newTab(tab.url, tab.tor, !!tab.incognito);
+      const t = tabs.find((x) => x.id === id);
+      if (t) { if (tab.pinned) t.pinned = true; renderTabs(); saveSessionState(); }
     }
 
     // --- Автодополнение адресной строки (история поиска + закладки) ---
