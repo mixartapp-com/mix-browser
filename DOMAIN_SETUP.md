@@ -33,13 +33,19 @@ certbot certonly --standalone \
 # Скопируйте выходные файлы в certs/
 ```
 
-Скопируйте сертификаты в `certs/`:
+Скопируйте сертификаты в `certs/` (имена должны совпадать с `nginx-mix.conf`):
 
 ```
 certs/
-├── cert.pem     # fullchain.pem от Let's Encrypt (leaf + intermediate)
-└── key.pem      # privkey.pem от Let's Encrypt
+├── fullchain.pem   # fullchain.pem от Let's Encrypt (leaf + intermediate)
+└── privkey.pem     # privkey.pem от Let's Encrypt
 ```
+```bash
+mkdir -p certs
+sudo cp /etc/letsencrypt/live/YOUR_DOMAIN/fullchain.pem certs/fullchain.pem
+sudo cp /etc/letsencrypt/live/YOUR_DOMAIN/privkey.pem certs/privkey.pem
+```
+(Альтернативно `cert.pem` + `key.pem`, но тогда замените `ssl_certificate*` в `nginx-mix.conf`.)
 
 **Почему Let's Encrypt:**
 - Бесплатно + автоматическое обновление (90 дней → обновляйте раз в месяц)
@@ -76,14 +82,16 @@ docker run --rm -v "${PWD}:/app" nginx:alpine sh -c \
   "cp /app/nginx-mix.conf /etc/nginx/conf.d/default.conf && nginx -t"
 ```
 
-Примечание: сертификаты в конфиге указаны как `/etc/nginx/ssl/fullchain.pem` и `/etc/nginx/ssl/privkey.pem`
-(см. `server_name` и `ssl_certificate`). Если вы сохраняете их как `cert.pem`/`key.pem` (как в `certs/`),
-настройте:
+Примечание: сертификаты в `nginx-mix.conf` указаны как `/etc/nginx/ssl/fullchain.pem` и `/etc/nginx/ssl/privkey.pem`;
+docker-compose монтирует `./certs` → `/etc/nginx/ssl`. Положите в `certs/` `fullchain.pem` + `privkey.pem`.
+Если вы сохраняете их как `cert.pem`/`key.pem`, настройте:
 
 ```nginx
 ssl_certificate /etc/nginx/ssl/cert.pem;
 ssl_certificate_key /etc/nginx/ssl/key.pem;
 ```
+
+Не забудьте заменить `server_name mix-browser.local;` в `nginx-mix.conf` на ваш домен (например `mixart.dpdns.org`).
 
 ---
 
@@ -106,6 +114,36 @@ docker compose ps
 > Поисковый бэкенд (mix-search-engine) работает сам на HTTP внутри docker-сети —
 > TLS оканчивается на Nginx. Это безопасно, так как сеть `mix-network` изолирована
 > и доступна только из контейнеров Docker.
+
+### 4.1. Важное уточнение (семантика поисковика и конфликт `/`)
+
+- **«Поисковик» (`searchServerUrl`)** ≠ **«Привязка домена» (`domain`, оболочка)**:
+  - `searchServerUrl` — какой сервер отвечает на поиск. По умолчанию `http://127.0.0.1:3456`.
+    Поисковый запрос открывает `searchServer + '/?q=...'`, а MIX Search отдаёт `search.html` на `/`
+    и `/api/search`. `searchServerUrl=https://mixart.dpdns.org` → `https://mixart.dpdns.org/?q=...`.
+    (Обрезка trailing slash сделана в `navigateTo`.) Оболочку при этом можно оставить локальной.
+  - `domain.url` — с какого URL грузится сама **оболочка MIX Browser** (`getShellUrl`, `MIX_DOMAIN_URL`).
+    Это отдельная опция, не обязательная для поисковика.
+- **Конфликт `/`.** MIX Search server сам отдаёт на `/` **MIX Search page**, а оболочка MIX Browser
+  тоже хочет `/`. Поэтому:
+  - **Простой режим (рекомендуемый):** `https://DOMAIN/` + `/api/*` → MIX Search;
+    `searchServerUrl=https://DOMAIN`; **привязку домена оболочки НЕ включать**.
+  - **Оболочка тоже с домена:** отделить пути/поддомены, либо отдавать оболочку на `/`
+    и поиск отдельно (поддомен/порт + `/api` + `/search`), либо оставить поисковик локальным.
+- **CSP.** Оболочка ходит через **IPC** (`window.mixAPI` → `ipcRenderer.invoke` → `main.js`),
+  а не renderer `fetch`, поэтому `connect-src` не блокирует поиск по домену; MIX Search page —
+  same-origin `/api`. Если оболочка с домена, `script-src 'self' 'unsafe-inline'`,
+  `style-src 'self' 'unsafe-inline'`, `img-src 'self' data:`, `font-src 'self'`, а `preload.js`
+  загружает Electron локальным. Доменный TLS не самоподписанный, иначе `unable to verify the first certificate`.
+- **Внешний поисковый сервер.** `main.js` проверяет `MIX_SEARCH_HOST_EXTERNAL` + `MIX_SEARCH_PORT_EXTERNAL`
+  (по умолчанию `127.0.0.1:3456`) raw-TCP-соединением; если он доступен — не поднимает локальный
+  (обычно `MIX_SEARCH_PORT_EXTERNAL=443` за Nginx). `searchServerUrl`/`MIX_DOMAIN_URL` всё равно
+  указывает, куда ходить. Локальный сервер всегда поднимается как запасной вариант.
+- **Защита от чёрного экрана.** `getShellUrl()` учитывает `domain.enabled`, только `https:`;
+  `browser:set-config` сохраняет `domain`; при ошибке загрузки удалённой оболочки (`did-fail-load`,
+  `loadURL` reject) или после загрузки `!.shell || !title.includes('MIX BROWSER')` — откат к
+  локальному `file://` shell; если оболочка с домена — проверьте, что `/` отдаёт именно
+  **MIX Browser shell**, а не MIX Search.
 
 ---
 
@@ -190,7 +228,7 @@ curl -sI http://mix.example.com/ | grep -i location
 ## 9. Чек-лист привязки домена
 
 - [ ] Домен на A-записи указывает на хост
-- [ ] Let's Encrypt сертификаты в `certs/` (`cert.pem` + `key.pem`)
+- [ ] Let's Encrypt сертификаты в `certs/` (`fullchain.pem` + `privkey.pem`; или `cert.pem`+`key.pem` с правкой nginx)
 - [ ] `docker compose up -d` — доступно на `https://mix-search-engine:3456` (в сети)
 - [ ] Nginx проверен (`nginx -t`)
 - [ ] `curl -I https://mix.example.com/` — HSTS, X-Frame-Options: DENY
