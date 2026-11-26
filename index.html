@@ -51,7 +51,9 @@
       -webkit-tap-highlight-color: transparent;
       -webkit-font-smoothing: antialiased;
     }
-    h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.02em; }
+    h1, h2, h3, h4 { font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+    p, li { text-wrap: pretty; }
+    .find-count, .os-num, .zoom-val, .txtZoom, #txtZoom, .status-item, .feature-header .badge { font-variant-numeric: tabular-nums; }
 
     /* ===== ОБОЛОЧКА ===== */
     .shell { display: flex; flex-direction: column; height: 95vh; position: relative; }
@@ -104,8 +106,8 @@
     .toolbar-actions { display: flex; align-items: center; gap: 1px; flex-shrink: 0; margin-left: auto; }
 
     .btn {
-      height: 30px;
-      min-width: 30px;
+      height: 32px;
+      min-width: 32px;
       background: var(--surface);
       border: 1px solid var(--border);
       color: var(--text);
@@ -736,6 +738,16 @@
     .find-panel .find-btn { width: 27px; height: 27px; min-width: 27px; font-size: 13px; padding: 0; border-radius: 8px; }
 
     /* ===== СКРОЛЛБАР ===== */
+    /* ===== Уважение системной настройки «Уменьшение движения» (WCAG 2.2) ===== */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+
     ::-webkit-scrollbar { width: 8px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--surface); border: 2px solid transparent; border-radius: 4px; background-clip: padding-box; }
