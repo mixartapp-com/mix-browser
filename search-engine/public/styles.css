@@ -96,6 +96,14 @@ body {
 .btn-region:hover, .btn-settings:hover { border-color: var(--accent); background: var(--surface-hover); transform: translateY(-0.5px); }
 .btn-region span { font-size: 12.5px; font-weight: 500; }
 body { font-size: 13.5px; line-height: 1.55; }
+h1, h2, h3, h4 { text-wrap: balance; }
+p, li, .result-snippet { text-wrap: pretty; }
+.search-summary, .search-meta, .result-meta { font-variant-numeric: tabular-nums; }
+img { outline: 1px solid rgba(255,255,255,0.08); outline-offset: -1px; }
+@media (prefers-color-scheme: light) { img { outline-color: rgba(0,0,0,0.12); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+}
 
 /* Suggestions */
 .suggestions {
