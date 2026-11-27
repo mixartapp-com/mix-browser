@@ -1303,6 +1303,8 @@
           <div class="sc-row"><span class="sc-key">Alt + ←</span><span class="sc-desc">Назад</span></div>
           <div class="sc-row"><span class="sc-key">Alt + →</span><span class="sc-desc">Вперёд</span></div>
           <div class="sc-row"><span class="sc-key">F5 / Ctrl + R</span><span class="sc-desc">Обновить страницу</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + Tab</span><span class="sc-desc">Следующая вкладка</span></div>
+          <div class="sc-row"><span class="sc-key">Ctrl + Shift + Tab</span><span class="sc-desc">Предыдущая вкладка</span></div>
           <div class="sc-row"><span class="sc-key">Ctrl + T</span><span class="sc-desc">Новая вкладка</span></div>
           <div class="sc-row"><span class="sc-key">Ctrl + Shift + T</span><span class="sc-desc">Восстановить закрытую вкладку</span></div>
           <div class="sc-row"><span class="sc-key">Ctrl + W</span><span class="sc-desc">Закрыть текущую вкладку</span></div>
@@ -2569,6 +2571,15 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && e.shiftKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleBookmarks(); }
       // Ctrl+Shift+N — новое окно
       if (e.ctrlKey && e.shiftKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); openNewWindow(); }
+      // Ctrl+Tab / Ctrl+Shift+Tab — следующая / предыдущая вкладка
+      if (e.ctrlKey && e.key === 'Tab') {
+        e.preventDefault();
+        const idx = tabs.findIndex((t) => t.id === activeTabId);
+        if (tabs.length > 1) {
+          const next = e.shiftKey ? tabs[(idx - 1 + tabs.length) % tabs.length] : tabs[(idx + 1) % tabs.length];
+          if (next) setActiveTab(next.id);
+        }
+      }
       // Ctrl+Shift+H — история; Ctrl+D — закладки; Ctrl+Shift+J — загрузки
       if (e.ctrlKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
       if (e.ctrlKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
