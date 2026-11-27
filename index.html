@@ -1001,7 +1001,7 @@
         <button class="btn btn-icon" id="btnDownloads" title="Загрузки (Ctrl+Shift+J)" aria-label="Загрузки"><img src="assets/icons8/downloads.png" class="mix-icon" width="19" height="19" alt=""></button>
         <!-- Скриншоты -->
         <button class="btn btn-icon" id="btnShot" title="Скриншот страницы" aria-label="Скриншот страницы"><img src="assets/icons8/camera.png" class="mix-icon" width="24" height="24" alt=""></button>
-        <button class="btn btn-icon" id="btnShotArea" title="Скриншот области" aria-label="Скриншот области"><img src="assets/mix-icons/frame.png" class="mix-icon" width="24" height="24" alt=""></button>
+        <button class="btn btn-icon" id="btnShotArea" title="Скриншот области" aria-label="Скриншот области"><img src="assets/mix-icons/shot-area.png" class="mix-icon" width="24" height="24" alt=""></button>
         <!-- Комбинации клавиш -->
         <button class="btn btn-icon" id="btnShortcuts" title="Комбинации клавиш (Ctrl+/)" aria-label="Комбинации клавиш"><img src="assets/icons8/key--v2.png" class="mix-icon" width="18" height="18" alt=""></button>
         <!-- Печать -->
@@ -1910,6 +1910,18 @@
     
 // --- Инициализация ---
     const openOnStart = [];
+    // --- Панели функций (Пароли, История, Закладки, Загрузки) ---
+    function setupFeaturePanels() {
+      const btnPasswords = document.getElementById('btnPasswords');
+      const btnHistory = document.getElementById('btnHistory');
+      const btnBookmarks = document.getElementById('btnBookmarks');
+      const btnDownloads = document.getElementById('btnDownloads');
+      if (btnPasswords) btnPasswords.addEventListener('click', togglePasswords);
+      if (btnHistory) btnHistory.addEventListener('click', toggleHistory);
+      if (btnBookmarks) btnBookmarks.addEventListener('click', toggleBookmarks);
+      if (btnDownloads) btnDownloads.addEventListener('click', toggleDownloads);
+    }
+
     async function init() {
       // Слушатель: вкладки, открытые при загрузке оболочки (новое окно через createWindow)
       mixApi.onOpenNewTab((url) => {
