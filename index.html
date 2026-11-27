@@ -1024,7 +1024,7 @@
       <!-- Find-in-page -->
       <div class="find-panel" id="findPanel">
         <input type="text" id="findInput" placeholder="Найти на странице" aria-label="Найти на странице" autocomplete="off" />
-        <span class="find-count" id="findCount"></span>
+        <span class="find-count" id="findCount" aria-live="polite"></span>
         <button class="btn btn-icon find-btn find-prev-btn" id="findPrev" title="Предыдущее (Shift+F3)" aria-label="Предыдущее совпадение (Shift+F3)">↑</button>
         <button class="btn btn-icon find-btn find-next-btn" id="findNext" title="Дальше (F3)" aria-label="Следующее совпадение (F3)">↓</button>
         <button class="btn btn-icon find-btn" id="findCaseBtn" title="Регистр (Aa)" aria-label="Переключить учёт регистра">Aa</button>
@@ -1106,18 +1106,18 @@
     <div class="status-bar" id="statusBar">
       <div class="status-item" id="statusTor">
         <div class="dot off" id="dotTor"></div>
-        <span id="txtTor">Tor</span>
+        <span id="txtTor" aria-live="polite">Tor</span>
       </div>
       <div class="status-item clickable" id="statusAd" title="Посмотреть блокировку рекламы">
         <div class="dot off" id="dotAd"></div>
-        <span id="txtAd">Реклама</span>
+        <span id="txtAd" aria-live="polite">Реклама</span>
       </div>
       <div class="status-item clickable" id="statusTrack" title="Посмотреть блокировку трекеров">
         <div class="dot off" id="dotTrack"></div>
-        <span id="txtTrack">Трекеры</span>
+        <span id="txtTrack" aria-live="polite">Трекеры</span>
       </div>
-      <div class="status-item" id="statusZoom" title="Масштаб страницы: Ctrl + / Ctrl - / Ctrl 0"><span id="txtZoom">100%</span></div>
-      <span id="txtUrl" class="status-url" style="margin-left:auto;" title="Скопировать URL"></span>
+      <div class="status-item" id="statusZoom" title="Масштаб страницы: Ctrl + / Ctrl - / Ctrl 0"><span id="txtZoom" aria-live="polite">100%</span></div>
+      <span id="txtUrl" class="status-url" style="margin-left:auto;" title="Скопировать URL" aria-live="polite"></span>
     </div>
     <!-- Тост: скриншоты -->
     <div class="toast" id="shotToast" role="status" aria-live="polite" aria-atomic="true"></div>
