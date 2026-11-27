@@ -786,7 +786,19 @@
     ::-webkit-scrollbar-thumb { background: var(--surface); border: 2px solid transparent; border-radius: 4px; background-clip: padding-box; }
     ::-webkit-scrollbar-thumb:hover { background: var(--accent); background-clip: padding-box; }
 
-    /* ===== АДАПТИВ (мобильные) ===== */
+    /* ===== АДАПТИВ (мобильные + планшеты + десктоп) ===== */
+    @media (max-width: 1440px) {
+      .toolbar-actions { gap: 0; }
+    }
+    @media (max-width: 1024px) {
+      .toolbar-actions .btn { padding: 0 6px; }
+      .address-wrap input[type="text"] { font-size: 13px; }
+    }
+    @media (max-width: 768px) {
+      .toolbar { padding: 0 10px; gap: 8px; }
+      .toolbar-actions { display: flex; gap: 0; }
+      .tab .tab-title { max-width: 110px; }
+    }
     @media (max-width: 720px) {
       .toolbar { height: 44px; padding: 0 8px; }
       .toolbar-nav { display: none; }
