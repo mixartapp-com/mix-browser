@@ -748,6 +748,36 @@
       }
     }
 
+    /* ===== Качество интерфейса (make-interfaces-feel-better + a11y) ===== */
+    img { outline: 1px solid rgba(255,255,255,0.08); outline-offset: -1px; }
+    @media (prefers-color-scheme: light) {
+      img { outline-color: rgba(0,0,0,0.12); }
+    }
+    .mix-icon { outline: none; }
+
+    /* Концентрические радиусы: родитель = дочерний + padding */
+    .modal-card { border-radius: 16px; }
+    .modal-card .setting { border-radius: 0; }
+
+    /* Улучшенные переходы (явные свойства вместо 'all') */
+    .btn, .btn-icon, .new-tab, .tab, .ac-item, .ctx-item, .feature-header button,
+    .modal-card, .feature-panel, .toast, .zoom-popover, .find-panel, .ac-dropdown,
+    .bookmark-star, .address-clear, .security-chip, .uds-row, .news-row, .bookmark-item {
+      transition-property: transform, background-color, border-color, box-shadow, opacity, color;
+      transition-duration: 160ms;
+      transition-timing-function: ease-out;
+    }
+
+    /* ===== Уважение системной настройки «Уменьшение движения» (WCAG 2.2) ===== */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+
     ::-webkit-scrollbar { width: 8px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--surface); border: 2px solid transparent; border-radius: 4px; background-clip: padding-box; }
@@ -1074,7 +1104,7 @@
       <span id="txtUrl" class="status-url" style="margin-left:auto;" title="Скопировать URL"></span>
     </div>
     <!-- Тост: скриншоты -->
-    <div class="toast" id="shotToast"></div>
+    <div class="toast" id="shotToast" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
 
   <!-- Контекстное меню вкладки -->
@@ -2062,8 +2092,16 @@ elBtnCompressData.addEventListener('click', compressData);
         elSettingsSearch.value = '';
         filterSettingsByQuery('');
         elModal.classList.add('open');
+        // Фокус — на первое поле ввода в модалке
+        setTimeout(() => {
+          const first = elModal.querySelector('input, select, button.btn-primary');
+          if (first) first.focus();
+        }, 50);
       });
-      document.getElementById('btnCloseSettings').addEventListener('click', () => elModal.classList.remove('open'));
+      document.getElementById('btnCloseSettings').addEventListener('click', () => {
+        elModal.classList.remove('open');
+        elBtnSettings.focus();
+      });
       document.getElementById('btnSaveSettings').addEventListener('click', saveSettings);
 
       // Закрытие модалки по клику вне
