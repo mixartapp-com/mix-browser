@@ -2802,6 +2802,17 @@ elBtnCompressData.addEventListener('click', compressData);
           }
         }
         wv.style.display = 'block';
+
+        // Fallback: если поисковая страница по доменному серверу не открылась — повторить с локальным
+        const remoteSearch = (config && config.searchServerUrl && String(config.searchServerUrl).trim().replace(/\/+$/, '')) || '';
+        const localSearch = 'http://127.0.0.1:3456';
+        if (t && remoteSearch && remoteSearch !== localSearch && e.validatedURL && String(e.validatedURL).indexOf(remoteSearch) === 0) {
+          const localUrl = String(e.validatedURL).replace(remoteSearch, localSearch);
+          setTimeout(() => {
+            const tt = tabs.find((x) => x.id === id);
+            if (tt && tt.webview) { try { tt.webview.loadURL(localUrl); tt.url = localUrl; } catch { /* ignore */ } }
+          }, 400);
+        }
       });
       wv.addEventListener('found-in-page', (ev) => { updateFindCount(ev); });
       // Правый клик на странице — контекстное меню

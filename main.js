@@ -700,10 +700,12 @@ function createWindow(options = {}) {
     win.webContents.once('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
       if (isMainFrame && validatedURL === shellUrl) {
         console.warn('[MAIN] Удалённая оболочка не загрузилась, откат к локальному shell:', errorDescription);
+        // Сбрасываем привязку домена раз и навсегда, чтобы больше не пыталась грузить сломанный домен
+        try { set('domain', { enabled: false, url: '' }); } catch { /* ignore */ }
         win.loadURL(localAppUrl).catch(() => {});
       }
     });
-    // Если домен отдаёт 200, но это не настоящая оболочка MIX Browser — тоже откатываемся
+    // Если домен отдаёт 200, но это не настоящая оболочка MIX Browser — тоже откатываемся и сбрасываем привязку
     let remoteShellFailed = false;
     win.webContents.on('did-finish-load', async () => {
       if (remoteShellFailed || win.webContents.getURL() !== shellUrl) return;
@@ -714,6 +716,7 @@ function createWindow(options = {}) {
         if (!ok && !remoteShellFailed) {
           remoteShellFailed = true;
           console.warn('[MAIN] Удалённая оболочка не содержит MIX Browser shell, откат к локальному shell');
+          try { set('domain', { enabled: false, url: '' }); } catch { /* ignore */ }
           win.loadURL(localAppUrl).catch(() => {});
         }
       } catch { /* ignore */ }
@@ -722,6 +725,7 @@ function createWindow(options = {}) {
   win.loadURL(shellUrl).catch((err) => {
     if (shellUrl !== localAppUrl) {
       console.warn('[MAIN] loadURL удалённой оболочки не удался, откат:', err && err.message);
+      try { set('domain', { enabled: false, url: '' }); } catch { /* ignore */ }
       win.loadURL(localAppUrl).catch(() => {});
     }
   });
