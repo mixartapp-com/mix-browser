@@ -3607,7 +3607,16 @@ elBtnCompressData.addEventListener('click', compressData);
       sendSessionState();
     });
 
-    init();
+    window.addEventListener('error', (e) => {
+      console.error('[MIX] uncaught error:', e.error && e.error.message ? e.error.message : e.message);
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      console.error('[MIX] unhandled promise:', e.reason && e.reason.message ? e.reason.message : e.reason);
+    });
+
+    init().catch((err) => {
+      console.error('[MIX] init failed:', err && err.message ? err.message : err);
+    });
   </script>
 </body>
 </html>
