@@ -184,7 +184,7 @@
       width: 30px; height: 30px; min-width: 30px; border-radius: 50%;
       display: flex; align-items: center; justify-content: center;
       font-size: 11px; font-weight: 700; border: 1.5px solid var(--border);
-      flex-shrink: 0; transition: all 0.3s; text-transform: uppercase;
+      flex-shrink: 0; transition: transform 300ms ease-out, background-color 300ms ease-out, border-color 300ms ease-out, box-shadow 300ms ease-out, opacity 300ms ease-out, color 300ms ease-out; text-transform: uppercase;
       letter-spacing: 0.3px; animation: fadeInScale 0.3s ease-out;
     }
     @keyframes fadeInScale {
@@ -210,7 +210,7 @@
       background: transparent; border: 1px solid transparent; border-radius: 8px;
       color: var(--text-muted); font-size: 13px; cursor: pointer;
       display: none; align-items: center; justify-content: center;
-      transition: all 0.2s;
+      transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
     }
     .address-clear.open { display: flex; }
     .address-clear:hover { color: var(--danger); background: rgba(248,113,113,0.12); border-color: var(--danger); }
@@ -220,7 +220,7 @@
       background: transparent; border: 1px solid var(--border); color: var(--text-muted);
       border-radius: 8px; cursor: pointer; font-size: 13px;
       display: flex; align-items: center; justify-content: center;
-      transition: all 0.2s;
+      transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
     }
     .bookmark-star:hover { color: var(--accent); border-color: var(--accent); background: var(--accent-glow); }
     .bookmark-star.active { color: var(--accent); border-color: var(--accent); }
@@ -229,7 +229,7 @@
     .address-wrap input[type="text"] {
       flex: 1; height: 32px; min-height: 32px; padding: 0 12px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: rgba(10,15,22,0.9); color: var(--text);
-      outline: none; font-size: 13.5px; transition: all 0.25s; -webkit-appearance: none;
+      outline: none; font-size: 13.5px; transition: transform 250ms ease-out, background-color 250ms ease-out, border-color 250ms ease-out, box-shadow 250ms ease-out, opacity 250ms ease-out, color 250ms ease-out; -webkit-appearance: none;
       font-family: 'Cascadia Code', 'Consolas', monospace;
     }
     .address-wrap input:placeholder-shown { border-color: var(--border); }
@@ -240,7 +240,7 @@
       background: linear-gradient(135deg, var(--accent), #0d9488); border: none; color: #fff;
       width: 30px; height: 30px; min-width: 30px; border-radius: 8px; cursor: pointer;
       display: flex; align-items: center; justify-content: center;
-      transition: all 0.2s; box-shadow: 0 0 12px rgba(20,184,166,0.3);
+      transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out; box-shadow: 0 0 12px rgba(20,184,166,0.3);
       user-select: none; position: relative; overflow: hidden;
     }
     .toolbar .btn-search-url { font-size: 15px; padding: 0; }
@@ -294,7 +294,7 @@
       cursor: pointer;
       display: flex; align-items: center; justify-content: center;
       font-size: 16px; font-weight: 600; font-family: inherit;
-      transition: all 0.2s;
+      transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
       user-select: none; -webkit-user-select: none;
     }
     .new-tab:hover { border-color: var(--accent); background: var(--accent-glow); }
@@ -428,7 +428,7 @@
       0%, 100% { opacity: 1; }
       50% { opacity: 0.6; }
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; transition: all 0.3s; box-shadow: 0 0 6px currentColor; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; transition: transform 300ms ease-out, background-color 300ms ease-out, border-color 300ms ease-out, box-shadow 300ms ease-out, opacity 300ms ease-out, color 300ms ease-out; box-shadow: 0 0 6px currentColor; }
     .dot.on { background: var(--success); }
     .dot.off { background: var(--danger); }
 
@@ -470,12 +470,12 @@
     .setting label small { display: block; font-size: 11.5px; color: var(--text-muted); margin-top: 3px; line-height: 1.4; }
     .setting input[type="text"], .setting input[type="password"] {
       width: 190px; padding: 8px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border);
-      background: rgba(10,15,22,0.8); color: var(--text); font-size: 13px; transition: all 0.2s;
+      background: rgba(10,15,22,0.8); color: var(--text); font-size: 13px; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
       font-family: 'Cascadia Code', monospace;
     }
     .setting input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
     .toggle { position: relative; width: 42px; height: 22px; background: var(--surface);
-      border-radius: 11px; cursor: pointer; border: 1px solid var(--border); flex-shrink: 0; transition: all 0.3s; }
+      border-radius: 11px; cursor: pointer; border: 1px solid var(--border); flex-shrink: 0; transition: transform 300ms ease-out, background-color 300ms ease-out, border-color 300ms ease-out, box-shadow 300ms ease-out, opacity 300ms ease-out, color 300ms ease-out; }
     .toggle input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 2; }
     .toggle input:focus-visible + .slider { outline: none; box-shadow: 0 0 0 2px var(--accent); }
     .slider { position: absolute; inset: 0; border-radius: 11px; transition: .3s; }
@@ -484,10 +484,10 @@
     input:checked + .slider { background: linear-gradient(135deg, var(--accent), #0d9488); border-color: var(--accent); }
     input:checked + .slider:before { transform: translateX(20px); }
     .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
-    .btn-primary { background: linear-gradient(135deg, var(--accent), #0d9488); color: #fff; border: none; padding: 11px 24px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; transition: all 0.2s; box-shadow: 0 0 16px rgba(20,184,166,0.3); font-size: 14px; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent), #0d9488); color: #fff; border: none; padding: 11px 24px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out; box-shadow: 0 0 16px rgba(20,184,166,0.3); font-size: 14px; }
     .btn-primary:hover { transform: translateY(-0.5px); box-shadow: 0 0 22px rgba(20,184,166,0.45); }
     .btn-primary:active { transform: scale(0.97); }
-    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 10px 18px; border-radius: var(--radius-sm); cursor: pointer; transition: all 0.2s; font-size: 14px; }
+    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 10px 18px; border-radius: var(--radius-sm); cursor: pointer; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out; font-size: 14px; }
     .btn-ghost:hover { background: var(--surface); border-color: var(--accent); }
     .settings-footer {
       margin-top: 26px; font-size: 11.5px; color: var(--text-muted); text-align: center;
@@ -497,7 +497,7 @@
     .settings-search-wrap input[type="text"] {
       width: 100%; padding: 9px 12px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: var(--panel); color: var(--text);
-      font-size: 13px; outline: none; transition: all 0.2s;
+      font-size: 13px; outline: none; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
     }
     .settings-search-wrap input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
 
@@ -524,7 +524,7 @@
     .feature-header button {
       background: transparent; border: 1px solid var(--border); color: var(--text-muted);
       padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px;
-      transition: all 0.2s;
+      transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
     }
     .feature-header button:hover { background: var(--surface); border-color: var(--accent); }
     .feature-header .panel-close {
@@ -561,7 +561,7 @@
     .bookmarks-search-wrap input[type="text"] {
       width: 100%; padding: 8px 11px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: var(--panel); color: var(--text);
-      font-size: 13px; outline: none; transition: all 0.2s;
+      font-size: 13px; outline: none; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
     }
     .bookmarks-search-wrap input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
     .bookmark-tree.empty-hint { padding: 18px 14px; text-align: center; font-size: 13px; color: var(--text-muted); }
@@ -581,7 +581,7 @@
     .bk-menu-icon { width: 16px; text-align: center; }
     .bookmark-item {
       display: flex; align-items: center; gap: 12px; padding: 10px 12px;
-      border-radius: 10px; cursor: pointer; transition: all 0.2s;
+      border-radius: 10px; cursor: pointer; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
       background: var(--surface); border: 1px solid transparent;
     }
     .bookmark-item:hover { background: var(--surface-hover); border-color: var(--border); }
@@ -593,7 +593,7 @@
     .bk-menu-trigger {
       opacity: 0; font-size: 12px; color: var(--text-muted);
       background: none; border: none; padding: 2px 5px; border-radius: 6px;
-      cursor: pointer; transition: all 0.15s; line-height: 1;
+      cursor: pointer; transition: transform 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, opacity 150ms ease-out, color 150ms ease-out; line-height: 1;
     }
     .bookmark-item:hover .bk-menu-trigger { opacity: 0.8; }
     .bk-menu-trigger:hover { opacity: 1; color: var(--text); }
@@ -603,13 +603,13 @@
     .history-search-wrap input[type="text"] {
       width: 100%; padding: 8px 11px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: var(--panel); color: var(--text);
-      font-size: 13px; outline: none; transition: all 0.2s;
+      font-size: 13px; outline: none; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
     }
     .history-search-wrap input[type="text"]:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
     .bookmark-item .remove-btn {
       opacity: 0; background: transparent; border: none; color: var(--text-muted);
       cursor: pointer; font-size: 15px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center;
-      border-radius: 50%; transition: all 0.2s;
+      border-radius: 50%; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
     }
     .bookmark-item:hover .remove-btn { opacity: 0.8; }
     .bookmark-item .remove-btn:hover { color: var(--danger); opacity: 1; background: rgba(248,113,113,0.18); }
@@ -625,7 +625,7 @@
     .password-item {
       display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--border);
       border-radius: 12px; margin-bottom: 8px; background: var(--surface);
-      transition: all 0.2s; cursor: pointer;
+      transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out; cursor: pointer;
     }
     .password-item:hover { border-color: var(--accent); background: var(--surface-hover); }
     .password-item .icon { font-size: 17px; flex-shrink: 0; }
@@ -642,7 +642,7 @@
     .password-item .del {
       font-size: 14px; width: 24px; height: 24px; flex-shrink: 0; display: flex; align-items: center;
       justify-content: center; background: none; border: 1px solid transparent; color: var(--text-muted);
-      border-radius: 8px; cursor: pointer; opacity: 0.75; transition: all 0.15s;
+      border-radius: 8px; cursor: pointer; opacity: 0.75; transition: transform 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, opacity 150ms ease-out, color 150ms ease-out;
     }
     .password-item .del:hover { color: var(--danger); background: rgba(248,113,113,0.15); opacity: 1; }
 
@@ -659,7 +659,7 @@
     .download-item .del {
       font-size: 14px; width: 22px; height: 22px; flex-shrink: 0; display: flex; align-items: center;
       justify-content: center; background: none; border: none; color: var(--text-muted);
-      border-radius: 8px; cursor: pointer; opacity: 0.7; transition: all 0.15s;
+      border-radius: 8px; cursor: pointer; opacity: 0.7; transition: transform 150ms ease-out, background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, opacity 150ms ease-out, color 150ms ease-out;
     }
     .download-item .del:hover { color: var(--danger); opacity: 1; background: rgba(248,113,113,0.15); }
     .progress-bar {
@@ -703,7 +703,7 @@
     .shell.zen-active .zen-bar { display: flex; }
     .zen-toggle {
       font-size: 12px; color: var(--text-muted); cursor: pointer;
-      padding: 2px 6px; border-radius: 6px; transition: all 0.2s;
+      padding: 2px 6px; border-radius: 6px; transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out, opacity 200ms ease-out, color 200ms ease-out;
       flex-shrink: 0; background: none; border: none; font-family: inherit;
       display: inline-flex; align-items: center; justify-content: center;
     }
@@ -711,7 +711,7 @@
     .zen-bar input[type="text"] {
       flex: 1; height: 34px; min-height: 34px; padding: 0 15px; border-radius: 16px;
       border: 1px solid var(--border); background: rgba(10,15,22,0.9); color: var(--text);
-      outline: none; font-size: 14px; transition: all 0.3s;
+      outline: none; font-size: 14px; transition: transform 300ms ease-out, background-color 300ms ease-out, border-color 300ms ease-out, box-shadow 300ms ease-out, opacity 300ms ease-out, color 300ms ease-out;
       font-family: 'Cascadia Code', 'Consolas', monospace;
     }
     .zen-bar input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
