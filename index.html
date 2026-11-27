@@ -1144,7 +1144,7 @@
   </div>
 
   <!-- Панель паролей -->
-  <div class="feature-panel" id="passwordsPanel" style="display:none;">
+  <div class="feature-panel" id="passwordsPanel" style="display:none;" role="dialog" aria-modal="true" aria-label="Пароли">
     <div class="feature-header">
       <h3>Пароли</h3>
       <button type="button" class="panel-close" data-close="passwordsPanel" aria-label="Закрыть панель">×</button>
@@ -1158,7 +1158,7 @@
   </div>
 
   <!-- Панель истории -->
-  <div class="feature-panel" id="historyPanel" style="display:none;">
+  <div class="feature-panel" id="historyPanel" style="display:none;" role="dialog" aria-modal="true" aria-label="История">
     <div class="feature-header">
       <h3>История</h3>
       <button type="button" class="panel-close" data-close="historyPanel" aria-label="Закрыть панель">×</button>
@@ -1172,7 +1172,7 @@
   </div>
 
   <!-- Панель закладок -->
-  <div class="feature-panel" id="bookmarksPanel" style="display:none;">
+  <div class="feature-panel" id="bookmarksPanel" style="display:none;" role="dialog" aria-modal="true" aria-label="Закладки">
     <div class="feature-header">
       <h3>Закладки</h3>
       <button type="button" class="panel-close" data-close="bookmarksPanel" aria-label="Закрыть панель">×</button>
@@ -1189,7 +1189,7 @@
   <div class="bk-menu" id="bkMenu" role="menu"></div>
 
   <!-- Панель загрузок -->
-  <div class="feature-panel" id="downloadsPanel" style="display:none;">
+  <div class="feature-panel" id="downloadsPanel" style="display:none;" role="dialog" aria-modal="true" aria-label="Загрузки">
     <div class="feature-header">
       <h3>Загрузки</h3>
       <button type="button" class="panel-close" data-close="downloadsPanel" aria-label="Закрыть панель">×</button>
@@ -1304,7 +1304,7 @@
           <button class="ie-btn" id="iePasswordsExportCsv">Экспорт CSV</button>
           <button class="ie-btn" id="iePasswordsImport">Импорт</button>
         </div>
-        <div class="ie-status" id="ieStatus"></div>
+        <div class="ie-status" id="ieStatus" aria-live="polite"></div>
       </div>
       <div class="section-title">DNS-over-HTTPS (Secure DNS)</div>
       <div class="setting">
@@ -1326,7 +1326,7 @@
           <button class="ie-btn" id="ieBtnDownloadCws">Скачать из Chrome Web Store</button>
         </div>
         <div id="ieExtensionsList"></div>
-        <div class="ie-status" id="ieExtStatus"></div>
+        <div class="ie-status" id="ieExtStatus" aria-live="polite"></div>
       </div>
       <div class="modal-actions">
         <button class="btn-ghost" id="btnCloseSettings">Закрыть</button>
@@ -1337,7 +1337,7 @@
   </div>
 
     <!-- Панель комбинаций клавиш (подсказка доступных хоткеев) -->
-    <div class="sc-panel" id="shortcutsPanel" hidden>
+    <div class="sc-panel" id="shortcutsPanel" hidden role="dialog" aria-modal="true" aria-label="Комбинации клавиш">
       <div class="sc-header">
         <h3>Комбинации клавиш</h3>
         <button class="sc-close" id="btnCloseShortcuts" title="Скрыть (Esc)">×</button>
@@ -1381,7 +1381,7 @@
     </div>
 
     <!-- Панель очистки данных (вкладки/история/куки/пароли/сессия) -->
-    <div class="cd-panel" id="clearDataPanel" hidden>
+    <div class="cd-panel" id="clearDataPanel" hidden role="dialog" aria-modal="true" aria-label="Очистить данные">
       <div class="cd-header">
         <h3>Очистить данные</h3>
         <button class="cd-close" id="btnCloseClearData" title="Скрыть">×</button>
@@ -1399,7 +1399,7 @@
       <div class="cd-footer">
         <button class="btn btn-primary cd-btn" id="btnDoClearData">Очистить</button>
         <button class="btn btn-ghost cd-btn" id="btnCancelClearData">Отмена</button>
-        <span class="cd-status" id="cdStatus"></span>
+        <span class="cd-status" id="cdStatus" aria-live="polite"></span>
       </div>
     </div>
 
