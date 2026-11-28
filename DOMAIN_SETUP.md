@@ -91,7 +91,7 @@ ssl_certificate /etc/nginx/ssl/cert.pem;
 ssl_certificate_key /etc/nginx/ssl/key.pem;
 ```
 
-Не забудьте заменить `server_name mix-browser.local;` в `nginx-mix.conf` на ваш домен (например `mixart.dpdns.org`).
+Не забудьте заменить `server_name mix-browser.local;` в `nginx-mix.conf` на ваш домен (например `example.com`).
 
 ---
 
@@ -120,7 +120,7 @@ docker compose ps
 - **«Поисковик» (`searchServerUrl`)** ≠ **«Привязка домена» (`domain`, оболочка)**:
   - `searchServerUrl` — какой сервер отвечает на поиск. По умолчанию `http://127.0.0.1:3456`.
     Поисковый запрос открывает `searchServer + '/?q=...'`, а MIX Search отдаёт `search.html` на `/`
-    и `/api/search`. `searchServerUrl=https://mixart.dpdns.org` → `https://mixart.dpdns.org/?q=...`.
+    и `/api/search`. `searchServerUrl=https://your-domain.com` → `https://your-domain.com/?q=...`.
     (Обрезка trailing slash сделана в `navigateTo`.) Оболочку при этом можно оставить локальной.
   - `domain.url` — с какого URL грузится сама **оболочка MIX Browser** (`getShellUrl`, `MIX_DOMAIN_URL`).
     Это отдельная опция, не обязательная для поисковика.
