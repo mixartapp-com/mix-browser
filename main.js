@@ -1344,14 +1344,50 @@ async function ieImportData(kind, event, filePath) {
     try { text = fs.readFileSync(filePath, 'utf-8'); } catch { return { ok: false, error: 'read-error' }; }
   } else {
     const win = (event && BrowserWindow.fromWebContents(event.sender)) || BrowserWindow.getAllWindows()[0];
+    const filters = kind === 'bookmarks'
+      ? [{ name: 'Закладки (JSON, CSV, HTML)', extensions: ['json', 'csv', 'html', 'htm'] }]
+      : [{ name: 'Импортируемые данные', extensions: ['json', 'csv'] }];
     const res = await dialog.showOpenDialog(win, {
       properties: ['openFile'],
-      filters: [{ name: 'Импортируемые данные', extensions: ['json', 'csv'] }],
+      filters,
     });
     if (res.canceled || res.filePaths.length === 0) return { ok: false, canceled: true };
     try { text = fs.readFileSync(res.filePaths[0], 'utf-8'); } catch { return { ok: false, error: 'read-error' }; }
   }
+  // Импорт закладок в формате Netscape Bookmark File (Chrome/Firefox/Edge HTML)
+  if (kind === 'bookmarks' && /<DL>/i.test(text) && /<A\s+HREF=/i.test(text)) {
+    const items = ieParseBookmarksHtml(text);
+    if (!items.length) return { ok: false, error: 'invalid-format' };
+    return ieImportBookmarks(items);
+  }
   return ieParseImportFile(kind, text);
+}
+
+function ieParseBookmarksHtml(text) {
+  const cheerio = require('cheerio');
+  const $ = cheerio.load(text);
+  const parseDl = (dl) => {
+    const items = [];
+    $(dl).children('dt').each((i, dt) => {
+      const $dt = $(dt);
+      const h3 = $dt.find('h3').first();
+      const a = $dt.find('a').first();
+      if (h3.length) {
+        const title = h3.text().trim() || 'Папка';
+        const nextDl = $dt.nextAll('dl').first();
+        const children = nextDl.length ? parseDl(nextDl) : [];
+        items.push({ title, isFolder: true, children });
+      } else if (a.length) {
+        const url = a.attr('href');
+        if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+          items.push({ url, title: a.text().trim() || url, isFolder: false });
+        }
+      }
+    });
+    return items;
+  };
+  const rootDl = $('dl').first();
+  return rootDl.length ? parseDl(rootDl) : [];
 }
 
 ipcMain.handle('browser:export-data', (e, { kind, format, savePath }) => ieExportData(kind, format, e, savePath));
