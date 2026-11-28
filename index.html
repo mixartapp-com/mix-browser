@@ -2753,10 +2753,13 @@ elBtnCompressData.addEventListener('click', compressData);
 
     // --- Вкладки ---
     async function newTab(url = config.homepage, tor = false, incognito = false) {
+      let initialUrl = url;
+      // Новая вкладка → главная страница браузера (start-страница), а не адрес поисковика
+      if (isSearchTarget(initialUrl)) initialUrl = config.startPageUrl || config.homepage;
       const id = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       const wv = document.createElement('webview');
       wv.id = 'wv-' + id;
-      wv.setAttribute('src', url);
+      wv.setAttribute('src', initialUrl);
       wv.setAttribute('preload', '');
       wv.style.display = 'none';
       wv.setAttribute('allowpopups', '');
@@ -2765,7 +2768,7 @@ elBtnCompressData.addEventListener('click', compressData);
       wv.style.height = '100%';
 
       wv.addEventListener('did-navigate', (e) => {
-        const u = e.url || url;
+        const u = e.url || initialUrl;
         const t = tabs.find(x => x.id === id);
         if (t) t.url = u;
         if (activeTabId === id) {
@@ -3246,7 +3249,7 @@ elBtnCompressData.addEventListener('click', compressData);
         }
         return;
       }
-      const searchServer = (config.searchServerUrl || SEARCH_SERVER).trim().replace(/\/+$/, '');
+      const searchServer = getSearchBase();
       let isSearch = false;
 
       if (!/^https?:\/\//i.test(url)) {
@@ -3279,6 +3282,22 @@ elBtnCompressData.addEventListener('click', compressData);
     }
 
     function isSearchQuery(s) { return !s.includes('.') || s.includes(' '); }
+    function getSearchBase() {
+      const domain = (config && config.domain && config.domain.enabled) ? String(config.domain.url || '').trim().replace(/\/+$/, '') : '';
+      if (domain) return domain;
+      return String((config && config.searchServerUrl) || SEARCH_SERVER).trim().replace(/\/+$/, '');
+    }
+    function isSearchTarget(u) {
+      const s = String(u || '').trim();
+      if (!s) return false;
+      const base = getSearchBase();
+      if (!/^https?:\/\//i.test(s)) return false;
+      try {
+        const u2 = new URL(s);
+        const b = new URL(base);
+        return u2.origin === b.origin && u2.pathname === '/' && (u2.search || '').startsWith('?q=');
+      } catch (e) { return false; }
+    }
     function goBack() { const t = curTab(); if (t && t.webview) { try { t.webview.goBack(); } catch {} } }
     function goForward() { const t = curTab(); if (t && t.webview) { try { t.webview.goForward(); } catch {} } }
     function reload() { const t = curTab(); if (t && t.webview) { try { t.webview.reload(); } catch {} } }

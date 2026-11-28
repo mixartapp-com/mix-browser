@@ -246,6 +246,9 @@ function getStartPageUrl() {
   const server = String(get('searchServerUrl') || 'http://127.0.0.1:3456').trim().replace(/\/+$/, '');
   const url = pathToFileURL(path.join(__dirname, 'start.html'));
   url.searchParams.set('server', server);
+  const domainCfg = get('domain');
+  const domain = (domainCfg && domainCfg.enabled) ? String(domainCfg.url || '').trim().replace(/\/+$/, '') : '';
+  if (domain) url.searchParams.set('domain', domain);
   return url.href;
 }
 

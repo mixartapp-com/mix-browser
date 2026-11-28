@@ -76,9 +76,10 @@
   }
   /* ── Шапка ───────────────────────────────────────────── */
   .top {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 16px; margin-bottom: clamp(24px, 5vh, 48px);
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 12px; margin-bottom: clamp(24px, 5vh, 48px);
   }
+  .top-actions { display: flex; align-items: center; gap: 10px; }
   .brand { display: flex; align-items: center; gap: 12px; }
   .logo {
     width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
@@ -182,15 +183,8 @@
   .add:hover { border-color: var(--accent); color: var(--accent); background: var(--hover); }
   .add svg { width: 20px; height: 20px; }
 
-  /* ── Подвал ──────────────────────────────────────────── */
-  .foot {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    margin-top: auto; padding-top: 26px; font-size: 12px; color: var(--text-3); flex-wrap: wrap;
-  }
-  .status { display: inline-flex; align-items: center; gap: 7px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
-  .status.ok .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(15, 157, 88, 0.16); }
-  .status.bad .dot { background: var(--bad); box-shadow: 0 0 0 3px rgba(217, 72, 15, 0.14); }
+  /* ── Шапка: действия справа ──────────────────────────── */
+  .top-actions { display: flex; align-items: center; gap: 10px; }
   .icon-btn {
     display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
     border: 1px solid var(--border); background: var(--panel); color: var(--text-2); cursor: pointer;
@@ -251,9 +245,14 @@
         <div class="brand-sub">приватная новая вкладка</div>
       </div>
     </div>
-    <div class="clock" aria-live="off">
-      <div class="clock-time" id="clockTime">--:--</div>
-      <div class="clock-date" id="clockDate"></div>
+    <div class="top-actions">
+      <button type="button" class="icon-btn" id="themeBtn" aria-label="Переключить тему" title="Светлая / тёмная тема">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path></svg>
+      </button>
+      <div class="clock" aria-live="off">
+        <div class="clock-time" id="clockTime">--:--</div>
+        <div class="clock-date" id="clockDate"></div>
+      </div>
     </div>
   </header>
 
@@ -283,16 +282,6 @@
       <div class="grid" id="grid"></div>
     </section>
   </main>
-
-  <footer class="foot">
-    <span class="status" id="status" title="Состояние поискового сервера"><span class="dot"></span><span id="statusText">Проверяю MIX Search…</span></span>
-    <span style="display:flex;align-items:center;gap:10px">
-      <span id="serverLabel" style="font-variant-numeric:tabular-nums"></span>
-      <button type="button" class="icon-btn" id="themeBtn" aria-label="Переключить тему" title="Светлая / тёмная тема">
-        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path></svg>
-      </button>
-    </span>
-  </footer>
 </div>
 
 <div class="backdrop" id="backdrop" role="dialog" aria-modal="true" aria-labelledby="addTitle">
@@ -318,6 +307,7 @@
   var KEY_LINKS = 'mix.start.links';
   var KEY_THEME = 'mix.start.theme';
   var KEY_SERVER = 'mix.start.server';
+  var DOMAIN = (params.get('domain') || localStorage.getItem('mix.start.domain') || '').replace(/\/+$/, '');
 
   try { localStorage.setItem(KEY_SERVER, SERVER); } catch (e) { /* ignore */ }
 
@@ -335,9 +325,6 @@
   var grid = document.getElementById('grid');
   var form = document.getElementById('searchForm');
   var input = document.getElementById('q');
-  var statusEl = document.getElementById('status');
-  var statusText = document.getElementById('statusText');
-  var serverLabel = document.getElementById('serverLabel');
   var themeBtn = document.getElementById('themeBtn');
   var themeIcon = document.getElementById('themeIcon');
   var backdrop = document.getElementById('backdrop');
@@ -462,7 +449,7 @@
     if (!q) { input.focus(); return; }
     if (/^https?:\/\//i.test(q)) { location.href = q; return; }
     if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(q)) { location.href = 'https://' + q; return; }
-    location.href = SERVER + '/?q=' + encodeURIComponent(q);
+    location.href = (DOMAIN || SERVER) + '/?q=' + encodeURIComponent(q);
   });
 
   Array.prototype.forEach.call(document.querySelectorAll('.hint'), function (btn) {
@@ -494,20 +481,6 @@
   }
   tick();
   setInterval(tick, 15000);
-
-  // Статус поискового сервера
-  serverLabel.textContent = SERVER.replace(/^https?:\/\//, '');
-  function setStatus(ok) {
-    statusEl.classList.toggle('ok', !!ok);
-    statusEl.classList.toggle('bad', !ok);
-    statusText.textContent = ok ? 'MIX Search работает' : 'MIX Search недоступен — поиск запустится вместе с браузером';
-  }
-  var ctrl = null;
-  try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
-  var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 2500);
-  fetch(SERVER + '/api/stats', ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' })
-    .then(function (r) { clearTimeout(timer); setStatus(r.ok); })
-    .catch(function () { clearTimeout(timer); setStatus(false); });
 
   // Тема
   function applyTheme(t) {
