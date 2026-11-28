@@ -46,7 +46,7 @@ const config: CapacitorConfig = {
     allowMixedContent: false,
     builtInControlsEnabled: true,
     captureInputProcessing: true,
-    overrideUserAgent: 'MIX Browser/1.2.0 (Mobile; Android)',
+    overrideUserAgent: 'MIX Browser/1.2.1 (Mobile; Android)',
     permission: {
       'INTERNET': 'grant',
       'ACCESS_NETWORK_STATE': 'grant',
@@ -62,7 +62,7 @@ const config: CapacitorConfig = {
     allowsLinkPreview: false,
     allowsBackForwardNavigationGestures: true,
     contentMode: 'mobile',
-    overrideUserAgent: 'MIX Browser/1.2.0 (Mobile; iOS)',
+    overrideUserAgent: 'MIX Browser/1.2.1 (Mobile; iOS)',
     plist: {
       NSPhotoLibraryAddUsageDescription: 'MIX Browser needs access to your photo library',
       NSCameraUsageDescription: 'MIX Browser needs access to your camera',

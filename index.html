@@ -333,7 +333,7 @@
 
     /* ===== КОНТЕНТ ===== */
     .webview-wrap {
-      flex: 1; position: relative; background: transparent; overflow: hidden;
+      flex: 1; position: relative; background: #eef2f7; overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -357,9 +357,13 @@
     .wv-menu-icon { color: var(--accent); font-size: 13px; width: 16px; text-align: center; }
     .wv-menu-sep { height: 1px; background: var(--border); margin: 4px 2px; }
     .empty {
-      position: absolute; inset: 0; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; color: var(--text-muted); text-align: center;
+      position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; color: #475569; text-align: center;
       padding: 20px;
+      background:
+        radial-gradient(700px 420px at 20% 0%, rgba(20, 184, 166, 0.10), transparent 60%),
+        radial-gradient(640px 420px at 90% 100%, rgba(37, 99, 235, 0.08), transparent 60%),
+        #f2f6fa;
     }
     .empty h2 { color: var(--text); margin-bottom: 10px; font-size: 26px; font-weight: 700; letter-spacing: -0.3px; }
     .empty p { margin-bottom: 24px; max-width: 340px; font-size: 14px; }
@@ -2001,9 +2005,17 @@
         try { const p = new URL(u); if (p.protocol === 'http:' || p.protocol === 'https:' || p.protocol === 'about:' || p.protocol === 'file:') return u; } catch {}
         return null;
       };
+      // Корень поискового сервера — это не «страница пользователя», а стартовая страница.
+      // В сессии он не восстанавливается: вместо него открывается встроенная светлая start.html.
+      const isSearchRoot = (u) => {
+        const server = String((config && config.searchServerUrl) || SEARCH_SERVER).trim().replace(/\/+$/, '');
+        const val = String(u || '').trim().replace(/\/+$/, '');
+        return !!val && (val === server || val === 'http://127.0.0.1:3456');
+      };
 
       // Первая вкладка: openOnStart → сессия → домашняя страница
-      const firstRaw = openOnStart.shift() || (restoreEnabled && saved.length && saved[0] && saved[0].url) || config.homepage;
+      const savedFirst = restoreEnabled && saved.length && saved[0] ? sanitizeUrl(saved[0].url) : null;
+      const firstRaw = openOnStart.shift() || (savedFirst && !isSearchRoot(savedFirst) ? savedFirst : '') || config.homepage;
       const firstUrl = sanitizeUrl(firstRaw) || config.homepage;
       await newTab(firstUrl);
       saveSessionState();
@@ -2011,7 +2023,10 @@
       // Остальные вкладки: открытые при загрузке + из сессии (0 уже открыта)
       const extras = new Set(openOnStart);
       if (restoreEnabled) {
-        for (let i = 1; i < saved.length; i++) { const u = sanitizeUrl(saved[i] && saved[i].url); if (u) extras.add(u); }
+        for (let i = 1; i < saved.length; i++) {
+          const u = sanitizeUrl(saved[i] && saved[i].url);
+          if (u && !isSearchRoot(u)) extras.add(u);
+        }
       }
       extras.forEach((u) => newTab(u, false));
 
@@ -2754,8 +2769,9 @@ elBtnCompressData.addEventListener('click', compressData);
         const t = tabs.find(x => x.id === id);
         if (t) t.url = u;
         if (activeTabId === id) {
-          elAddress.value = u;
-          elTxtUrl.textContent = u;
+          const isStartPage = /^file:\/\//i.test(u) && /start\.html/i.test(u);
+          elAddress.value = isStartPage ? '' : u;
+          elTxtUrl.textContent = isStartPage ? 'Новая вкладка' : u;
           updateChip(u);
           updateTorBtnState(tor);
           updateBookmarkStar(u);
@@ -2812,6 +2828,22 @@ elBtnCompressData.addEventListener('click', compressData);
             const tt = tabs.find((x) => x.id === id);
             if (tt && tt.webview) { try { tt.webview.loadURL(localUrl); tt.url = localUrl; } catch { /* ignore */ } }
           }, 400);
+        }
+
+        // Последний рубеж: поисковый сервер/домашняя страница недоступны — открываем встроенную
+        // светлую стартовую страницу вместо чёрного экрана (работает офлайн, без сервера).
+        const failedUrl = String(e.validatedURL || '');
+        const isSearchOrHome = failedUrl.indexOf(localSearch) === 0
+          || (remoteSearch && failedUrl.indexOf(remoteSearch) === 0)
+          || (config.homepage && failedUrl === config.homepage);
+        if (t && !t.startPageShown && config.startPageUrl && isSearchOrHome) {
+          t.startPageShown = true;
+          setTimeout(() => {
+            const tt = tabs.find((x) => x.id === id);
+            if (tt && tt.webview) {
+              try { tt.webview.loadURL(config.startPageUrl); tt.url = config.startPageUrl; } catch { /* ignore */ }
+            }
+          }, 500);
         }
       });
       wv.addEventListener('found-in-page', (ev) => { updateFindCount(ev); });
@@ -3203,6 +3235,17 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!input) { if (config.homepage) navigateTo(config.homepage); return; }
       let url = input.trim();
       if (!url) { if (config.homepage) navigateTo(config.homepage); return; }
+      // Встроенная стартовая страница (file://) — открываем как есть
+      if (/^file:\/\//i.test(url)) {
+        const ft = activeTabId ? tabs.find(x => x.id === activeTabId) : null;
+        if (ft && ft.webview) {
+          ft.webview.loadURL(url);
+          ft.url = url;
+          elAddress.value = '';
+          updateChip(url);
+        }
+        return;
+      }
       const searchServer = (config.searchServerUrl || SEARCH_SERVER).trim().replace(/\/+$/, '');
       let isSearch = false;
 
@@ -3499,6 +3542,9 @@ elBtnCompressData.addEventListener('click', compressData);
 
     // --- Безопасность ---
     function updateChip(url) {
+      if (/^file:\/\//i.test(url || '') && /start\.html/i.test(url)) {
+        elChip.className = 'security-chip secure'; elChip.textContent = 'MIX'; return;
+      }
       const isTor = config.torEnabled || (curTab() ? curTab().tor : false);
       if (!/^https:\/\//i.test(url || '')) { elChip.className = 'security-chip insecure'; elChip.textContent = 'HTTP'; }
       else if (isTor) { elChip.className = 'security-chip tor'; elChip.textContent = 'TOR'; }

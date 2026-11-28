@@ -72,7 +72,7 @@ function startSearchServer() {
   const dataDir = path.join(userData, 'search-data');
   const bundledDataDir = path.join(__dirname, 'search-engine', 'data');
   const versionFile = path.join(dataDir, '.version');
-  const bundledVersion = '1.2.0';
+  const bundledVersion = '1.2.1';
   let needsUpdate = true;
   if (fs.existsSync(dataDir) && fs.existsSync(versionFile)) {
     try {
@@ -220,7 +220,8 @@ const CONFIG_DEFAULTS = {
   adBlockEnabled: true,
   trackerBlockEnabled: true,
   forceHttps: true,
-  homepage: 'http://127.0.0.1:3456/',
+  // Пустая домашняя страница = встроенная светлая start.html (не зависит от поискового сервера)
+  homepage: '',
   searchServerUrl: 'http://127.0.0.1:3456',
   searchEnabled: true,
   searchSafeSearch: 'moderate',
@@ -238,6 +239,24 @@ const CONFIG_DEFAULTS = {
 // URL оболочки браузера (index.html) — открывается в главном окне
 function getAppUrl() {
   return pathToFileURL(path.join(__dirname, 'index.html')).href;
+}
+
+// Встроенная стартовая страница (светлая, работает офлайн, без поискового сервера)
+function getStartPageUrl() {
+  const server = String(get('searchServerUrl') || 'http://127.0.0.1:3456').trim().replace(/\/+$/, '');
+  const url = pathToFileURL(path.join(__dirname, 'start.html'));
+  url.searchParams.set('server', server);
+  return url.href;
+}
+
+// Домашняя страница: пользовательская, иначе встроенная start.html
+function getHomepageUrl() {
+  const custom = String(get('homepage') || '').trim();
+  // Старый дефолт (поисковый сервер) больше не считается настройкой пользователя
+  if (!custom || custom === 'http://127.0.0.1:3456/' || custom === 'http://127.0.0.1:3456') {
+    return getStartPageUrl();
+  }
+  return custom;
 }
 
 // URL оболочки: если доменная привязка включена — доменный URL, иначе file:// index.html
@@ -810,7 +829,7 @@ function createWindow(options = {}) {
     // Пытаемся восстановить окно
     if (details.reason === 'clean-exit' && !win.isDestroyed()) {
       try {
-        win.loadURL(get('homepage'));
+        win.loadURL(getHomepageUrl());
       } catch {}
     }
   });
@@ -950,7 +969,8 @@ ipcMain.handle('browser:get-config', () => ({
   adBlockEnabled: get('adBlockEnabled'),
   trackerBlockEnabled: get('trackerBlockEnabled'),
   forceHttps: get('forceHttps'),
-  homepage: get('homepage'),
+  homepage: getHomepageUrl(),
+  startPageUrl: getStartPageUrl(),
   searchEnabled: get('searchEnabled'),
   searchSafeSearch: get('searchSafeSearch'),
   searchRegion: get('searchRegion'),
