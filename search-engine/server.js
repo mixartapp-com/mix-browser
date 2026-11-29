@@ -27,6 +27,12 @@ const { getRelatedSearches, getTrendingQueries, recordQuery } = require('./relat
 const { searchAnalytics, analyticsMiddleware } = require('./search-analytics');
 const { qExternal, norm } = require('./external-apis');
 
+const POPULAR_QUERIES = [
+  'наука и космос', 'технологии', 'музыка', 'путешествия', 'спорт', 'криптовалюта', 'новости',
+  'архитектура', 'фотография', 'психология', 'еда', 'кино', 'природа', 'горы и север', 'литература',
+  'искусство', 'история', 'игры', 'здоровье', 'экономика'
+];
+
 const app = express();
 app.set('trust proxy', true); // Доверяем X-Forwarded-For от nginx (анонимизация клиентов)
 app.use(helmet({
@@ -331,6 +337,14 @@ app.get('/api/suggest', (req, res) => {
         suggestions.add(p.title.toLowerCase());
       }
       if (suggestions.size >= 12) break;
+    }
+
+    if (suggestions.size === 0) {
+      const q = String(q || '').trim().toLowerCase();
+      for (const pq of POPULAR_QUERIES) {
+        if (pq.includes(q)) suggestions.add(pq);
+        if (suggestions.size >= 6) break;
+      }
     }
 
     res.json(Array.from(suggestions).slice(0, 8));

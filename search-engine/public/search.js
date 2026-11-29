@@ -42,6 +42,20 @@
   let lastQueryResults = [];
   let sourceInfo = { loadedFrom: 'local', freshness: 0 };
 
+  const CURATED_SUGGESTIONS = [
+    'наука и космос', 'технологии', 'музыка', 'путешествия', 'спорт', 'криптовалюта', 'новости',
+    'архитектура', 'фотография', 'психология', 'еда', 'кино', 'природа', 'горы и север', 'литература',
+    'искусство', 'история', 'игры', 'здоровье', 'экономика'
+  ];
+
+  function curatedSuggestions(q) {
+    const s = String(q || '').toLowerCase();
+    const out = CURATED_SUGGESTIONS.filter(x => x.toLowerCase().includes(s));
+    if (out.length > 0) return out.slice(0, 8);
+    const query = String(q || '').trim();
+    return query ? [query].slice(0, 6) : [];
+  }
+
   async function init() {
     await loadRegions();
     await loadBangs();
@@ -65,8 +79,11 @@
       if (e.key === 'Escape') { elInput.blur(); elSuggestions.style.display = 'none'; }
       if (e.key === 'ArrowDown' && elSuggestions.style.display === 'block') {
         e.preventDefault();
-        const items = elSuggestions.querySelectorAll('.suggestion-item');
-        if (items.length) items[0].focus();
+        moveSuggestion(1);
+      }
+      if (e.key === 'ArrowUp' && elSuggestions.style.display === 'block') {
+        e.preventDefault();
+        moveSuggestion(-1);
       }
     });
     elInput.addEventListener('focus', () => { if (elInput.value) elInput.select(); });
@@ -447,19 +464,29 @@
     try {
       const r = await fetch(API + '/suggest?q=' + encodeURIComponent(q) + (currentRegion ? '&region=' + currentRegion : ''));
       const suggs = await r.json();
-      renderSuggestions(suggs);
+      renderSuggestions(suggs, q);
     } catch {}
   }
 
-  function renderSuggestions(list) {
-    if (!list || list.length === 0) {
+  function renderSuggestions(list, q) {
+    const source = (Array.isArray(list) && list.length > 0) ? list : curatedSuggestions(q);
+    if (!source || source.length === 0) {
       elSuggestions.style.display = 'none';
       return;
     }
-    elSuggestions.innerHTML = list.slice(0, 8).map(s =>
+    elSuggestions.innerHTML = source.slice(0, 8).map(s =>
       `<div class="suggestion-item" tabindex="0" role="option">${escapeHtml(s)}</div>`
     ).join('');
     elSuggestions.style.display = 'block';
+  }
+
+  function moveSuggestion(dir) {
+    const items = Array.from(elSuggestions.querySelectorAll('.suggestion-item'));
+    if (!items.length) return;
+    let idx = items.indexOf(document.activeElement);
+    if (idx === -1) idx = dir === 1 ? 0 : items.length - 1;
+    const next = (idx + dir + items.length) % items.length;
+    items[next].focus();
   }
 
   elInput.addEventListener('input', onInput);
