@@ -696,6 +696,7 @@ function createWindow(options = {}) {
     y: options.y || undefined,
     maximized: maximized || options.maximized || false,
     show: false,
+    icon: path.join(__dirname, IS_WINDOWS ? 'assets/icon.ico' : 'assets/icon.png'),
     titleBarStyle: IS_WINDOWS || IS_LINUX ? 'default' : 'hidden',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
