@@ -1,7 +1,7 @@
 {
   "name": "mix-browser",
   "productName": "MIX Browser",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Кроссплатформенный приватный браузер с собственным поисковым движком (Brave Search + DuckDuckGo + Яндекс 스타일) и Tor-шифрованием. Windows, Linux, Android, iOS.",
   "main": "main.js",
   "author": "MIX Team",
@@ -67,7 +67,7 @@
       "assets/**"
     ],
     "extraMetadata": {
-      "version": "1.2.1"
+      "version": "1.2.2"
     },
     "nsis": {
       "oneClick": false,

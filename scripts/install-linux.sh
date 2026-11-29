@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "========================================"
-echo " MIX Browser — установка (Linux) v1.2.1"
+echo " MIX Browser — установка (Linux) v1.2.2"
 echo "========================================"
 
 # Проверка Node.js

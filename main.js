@@ -72,7 +72,7 @@ function startSearchServer() {
   const dataDir = path.join(userData, 'search-data');
   const bundledDataDir = path.join(__dirname, 'search-engine', 'data');
   const versionFile = path.join(dataDir, '.version');
-  const bundledVersion = '1.2.1';
+  const bundledVersion = '1.2.2';
   let needsUpdate = true;
   if (fs.existsSync(dataDir) && fs.existsSync(versionFile)) {
     try {
@@ -220,16 +220,16 @@ const CONFIG_DEFAULTS = {
   adBlockEnabled: true,
   trackerBlockEnabled: true,
   forceHttps: true,
-  // Пустая домашняя страница = встроенная светлая start.html (не зависит от поискового сервера)
+  // Публичный прод-деплой MIX Browser (MIX Search на https://suruuk.ru)
   homepage: '',
-  searchServerUrl: 'http://127.0.0.1:3456',
+  searchServerUrl: 'https://suruuk.ru',
   searchEnabled: true,
   searchSafeSearch: 'moderate',
   searchRegion: 'ru',
   tabDensity: 'comfortable',
   tabSound: true,
   restoreSession: true,
-  domain: { enabled: false, url: '' },
+  domain: { enabled: true, url: 'https://suruuk.ru' },
   zenMode: false,
   dnsOverHttps: 'none',
   extensions: [],
