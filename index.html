@@ -14,10 +14,12 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     :root {
-      --bg: #0d1628;
-      --bg-glow: radial-gradient(ellipse at 25% 0%, rgba(20,184,166,0.07) 0%, transparent 45%),
-                 radial-gradient(ellipse at 75% 100%, rgba(20,184,166,0.05) 0%, transparent 40%);
-      --panel: rgba(10,15,22,0.86);
+      --bg: #060e1a;
+      --bg-2: #081426;
+      --bg-glow: radial-gradient(ellipse at 50% -10%, rgba(20,184,166,0.10) 0%, transparent 50%),
+                 radial-gradient(ellipse at 85% 110%, rgba(240,180,41,0.06) 0%, transparent 45%),
+                 radial-gradient(ellipse at 10% 100%, rgba(37,99,235,0.08) 0%, transparent 50%);
+      --panel: rgba(8,16,28,0.86);
       --panel-solid: #0a0f16;
       --surface: rgba(23,32,47,0.7);
       --surface-hover: rgba(35,46,61,0.8);
@@ -26,6 +28,11 @@
       --accent: #14b8a6;
       --accent-glow: rgba(20,184,166,0.45);
       --accent-hover: #2dd4bf;
+      --sun: #f0b429;
+      --sun-glow: rgba(240,180,41,0.35);
+      --aurora-1: rgba(20,184,166,0.14);
+      --aurora-2: rgba(37,99,235,0.12);
+      --aurora-3: rgba(124,58,237,0.10);
       --danger: #f87171;
       --success: #22c55e;
       --warning: #fbbf24;
@@ -43,8 +50,11 @@
     body {
       font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
       font-size: 13.5px;
-      background: var(--bg);
-      background-image: var(--bg-glow);
+      background:
+        radial-gradient(ellipse 55% 38% at 82% -6%, var(--sun-glow), transparent 70%),
+        radial-gradient(ellipse 75% 55% at 50% 112%, var(--aurora-1), transparent 72%),
+        radial-gradient(ellipse 65% 48% at 8% 104%, var(--aurora-2), transparent 70%),
+        linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
       color: var(--text);
       height: 100vh;
       height: 100dvh;
