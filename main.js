@@ -243,7 +243,7 @@ function getAppUrl() {
 
 // Встроенная стартовая страница (светлая, работает офлайн, без поискового сервера)
 function getStartPageUrl() {
-  const server = String(get('searchServerUrl') || 'http://127.0.0.1:3456').trim().replace(/\/+$/, '');
+  const server = String(get('searchServerUrl') || 'https://suruuk.ru').trim().replace(/\/+$/, '');
   const url = pathToFileURL(path.join(__dirname, 'start.html'));
   url.searchParams.set('server', server);
   const domainCfg = get('domain');
@@ -788,7 +788,7 @@ function createWindow(options = {}) {
     if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
       const currentUrl = win.webContents.getURL();
       // Считаем ссылку результатом поиска: на домене поиска ИЛИ та же ссылка, что и у текущей
-      const searchServer = get('searchServerUrl') || 'http://127.0.0.1:3456';
+      const searchServer = get('searchServerUrl') || 'https://suruuk.ru';
       const isSearchResult = url === currentUrl || url.startsWith(searchServer);
       if (isSearchResult) {
         // Навигируем текущую вкладку
@@ -1075,21 +1075,7 @@ ipcMain.handle('browser:open-external', (e, url) => {
   }
 });
 
-ipcMain.handle('browser:open-local-file', async (e) => {
-  const win = BrowserWindow.fromWebContents(e.sender);
-  try {
-    const result = await dialog.showOpenDialog(win, {
-      title: 'Открыть файл',
-      properties: ['openFile'],
-      filters: [{ name: 'Документы', extensions: ['html', 'htm', 'pdf', 'txt'] }],
-    });
-    if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true };
-    return { ok: true, filePath: result.filePaths[0] };
-  } catch (e2) {
-    return { ok: false, error: e2.message };
-  }
-});
-
+// (локальные прикрепления убраны)
 // Скриншот страницы/области: capturePage + сохранение в userData/screenshots + клипборд
 ipcMain.handle('browser:screenshot', async (e, { id, rect }) => {
   try {

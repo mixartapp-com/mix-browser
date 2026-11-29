@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-title" content="MIX Browser" />
   <title>MIX Browser — Приватный браузер с Tor</title>
   <!-- CSP — максимальная защита оболочки (нет 'unsafe-inline' для JS, только инлайн-стили/скрипты инлайн для UI) -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' http://127.0.0.1:3456 https://mix-browser.local https://check.torproject.org; base-uri 'self'; form-action 'none'; object-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://suruuk.ru; base-uri 'self'; form-action 'none'; object-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'" />
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     :root {
@@ -67,7 +67,7 @@
     .find-count, .os-num, .zoom-val, .txtZoom, #txtZoom, .status-item, .feature-header .badge { font-variant-numeric: tabular-nums; }
 
     /* ===== ОБОЛОЧКА ===== */
-    .shell { display: flex; flex-direction: column; height: 95vh; height: 95dvh; position: relative; }
+    .shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; position: relative; min-height: 0; }
 
     /* ===== ТАБЫ (сверху) + TOOLBAR (навигация + адресная строка + функции) ===== */
     .tabs-bar {
@@ -347,6 +347,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      min-height: 0;
     }
     webview {
       width: 100%; height: 100%; display: block; background: transparent;
@@ -429,6 +430,7 @@
       font-size: 11.5px; color: var(--text-muted);
       flex-wrap: wrap;
       position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
+      display: none !important; /* футер снизу убран */
     }
     .status-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: color 0.3s; }
     .status-item:hover { color: var(--text); }
@@ -1058,8 +1060,6 @@
       <div class="toolbar-actions">
         <!-- Найти на странице -->
         <button class="btn btn-icon" id="btnFindInPage" title="Найти на странице (Ctrl+F)" aria-label="Найти на странице"><img src="assets/icons8/search.png" class="mix-icon" width="19" height="19" alt=""></button>
-        <!-- Открыть файл -->
-        <button class="btn btn-icon" id="btnOpenFile" title="Открыть файл (Ctrl+O)" aria-label="Открыть файл"><img src="assets/icons8/browser-window.png" class="mix-icon" width="19" height="19" alt=""></button>
         <!-- Менеджер паролей -->
         <button class="btn btn-icon" id="btnPasswords" title="Пароли (Ctrl+Shift+L)" aria-label="Пароли"><img src="assets/icons8/lock-2.png" class="mix-icon" width="19" height="19" alt=""></button>
         <!-- История -->
@@ -1572,7 +1572,7 @@
     const elBtnShortcuts = document.getElementById('btnShortcuts');
     const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
     const elBtnFindInPage = document.getElementById('btnFindInPage');
-    const elBtnOpenFile = document.getElementById('btnOpenFile');
+    // (локальные прикрепления убраны)
     const elSettingsFooter = document.getElementById('settingsFooter');
     const elSettingsSearch = document.getElementById('settingsSearch');
 
@@ -1585,7 +1585,7 @@
     let dragSource = null;
     let dragOverIndex = -1;
     let pinnedOnlyMode = false;
-    let SEARCH_SERVER = 'http://127.0.0.1:3456';
+    let SEARCH_SERVER = 'https://suruuk.ru';
     // (не используется; поисковый сервер определяется в config.searchServerUrl)
 
     // --- Скриншоты ---
@@ -2094,12 +2094,6 @@
 
       // Найти на странице (поиск на вкладке)
       elBtnFindInPage.addEventListener('click', openFind);
-
-      // Открыть файл
-      elBtnOpenFile.addEventListener('click', openLocalFile);
-      document.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); openLocalFile(); }
-      });
 
       // Закладки: звёздочки в адресной строке (обычная + Zen); статус-бар — копирование URL
       elBookmarkStar.addEventListener('click', toggleBookmarkStar);
@@ -3525,17 +3519,7 @@ elBtnCompressData.addEventListener('click', compressData);
     }
 
     // --- Открыть локальный файл ---
-    async function openLocalFile() {
-      if (!mixApi.openLocalFile) return;
-      try {
-        const res = await mixApi.openLocalFile();
-        if (!res || res.canceled) return;
-        if (!res.ok || !res.filePath) { showShotToast('❌ ' + ((res && res.error) || 'Файл не выбран')); return; }
-        const url = 'file:///' + String(res.filePath).replace(/\\/g, '/').replace(/^\/([A-Za-z]:)/, '$1');
-        newTab(url);
-      } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || 'Ошибка')); }
-    }
-
+    // (локальные прикрепления убраны)
     // --- Контекстное меню webview (правый клик на странице) ---
     function copyToClipboard(text) {
       if (!text) return;
