@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#0a0e1a" />
+  <meta name="theme-color" content="#060e1a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="MIX Browser" />
@@ -993,6 +993,15 @@
     .news-title { font-size: 13px; color: var(--text); word-break: break-all; }
     .news-link { font-size: 11px; color: var(--text-muted); word-break: break-all; }
     .news-empty { font-size: 13px; color: var(--text-muted); padding: 12px; text-align: center; }
+    /* In-app dialog (Electron не поддерживает window.prompt) */
+    dialog.mix-dialog { background: var(--panel-solid); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); min-width: 280px; max-width: 90vw; }
+    dialog.mix-dialog::backdrop { background: rgba(0,0,0,0.55); }
+    .mix-dialog-title { display: block; font-size: 13.5px; margin-bottom: 12px; }
+    .mix-dialog-input { width: 100%; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13.5px; font-family: var(--font); }
+    .mix-dialog-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); outline: none; }
+    .mix-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .mix-dialog-actions button { padding: 7px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-size: 13px; }
+    .mix-dialog-actions button:first-child { background: var(--accent); border-color: var(--accent); color: #04130f; }
   </style>
 </head>
 <body>
@@ -2267,7 +2276,7 @@ elBtnCompressData.addEventListener('click', compressData);
       for (let i = 0; i < length; i++) {
         password += chars[randomValues[i] % chars.length];
       }
-      navigator.clipboard.writeText(password).then(() => alert('Пароль скопирован!'));
+      navigator.clipboard.writeText(password).then(() => showShotToast('Пароль скопирован', 'Скопировано в буфер обмена')).catch(() => showShotToast('Не удалось скопировать пароль', ''));
     }
 
     // History panel
@@ -2518,13 +2527,42 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!t) return;
       const result = await window.mixAPI.bookmarksAdd(t.url, t.title);
       if (result.success) {
-        alert('Закладка добавлена!');
+        showShotToast('Закладка добавлена', '');
         loadBookmarks();
       }
     }
 
+    function askFolderName(label) {
+      return new Promise(resolve => {
+        const dlg = document.createElement('dialog');
+        dlg.className = 'mix-dialog';
+        const title = document.createElement('label');
+        title.className = 'mix-dialog-title';
+        title.textContent = label;
+        title.id = 'mixDialogLabel';
+        dlg.setAttribute('aria-labelledby', title.id);
+        const input = document.createElement('input');
+        input.type = 'text'; input.className = 'mix-dialog-input';
+        const row = document.createElement('div'); row.className = 'mix-dialog-actions';
+        const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'ОК';
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Отмена';
+        const close = (val) => { try { dlg.close(); } catch (e2) {} dlg.remove(); resolve(val); };
+        ok.addEventListener('click', () => close((input.value || '').trim() || null));
+        cancel.addEventListener('click', () => close(null));
+        input.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); close((input.value || '').trim() || null); }
+          else if (e.key === 'Escape') { e.preventDefault(); close(null); }
+        });
+        dlg.addEventListener('cancel', e => { e.preventDefault(); close(null); });
+        row.appendChild(ok); row.appendChild(cancel);
+        dlg.appendChild(title); dlg.appendChild(input); dlg.appendChild(row);
+        document.body.appendChild(dlg);
+        dlg.showModal(); input.focus();
+      });
+    }
+
     async function createBookmarkFolder() {
-      const name = prompt('Название папки:');
+      const name = await askFolderName('Название папки:');
       if (name) {
         await window.mixAPI.bookmarksCreateFolder(name);
         loadBookmarks();
@@ -3137,22 +3175,36 @@ elBtnCompressData.addEventListener('click', compressData);
         elTabContextMenu.classList.remove('open');
       },
       moveTabToWindow() {
-        // Пока не реализовано — требует multi-window поддержки
-        elTabContextMenu.classList.remove('open');
-      },
-      duplicateTab() {
         if (!contextMenuTabId) return;
         const t = tabs.find(x => x.id === contextMenuTabId);
         if (t) {
-          const newId = newTab(t.url, t.tor, t.incognito);
+          mixApi.newWindow({ url: t.url, tor: t.tor, incognito: !!t.incognito });
+          closeTab(t.id);
+        }
+        elTabContextMenu.classList.remove('open');
+      },
+      async duplicateTab() {
+        if (!contextMenuTabId) return;
+        const t = tabs.find(x => x.id === contextMenuTabId);
+        if (t) {
+          const newId = await newTab(t.url, t.tor, t.incognito);
           const newTabObj = tabs.find(x => x.id === newId);
           if (newTabObj) newTabObj.zoom = t.zoom || 1;
         }
         elTabContextMenu.classList.remove('open');
       },
       muteTab() {
+        const t = tabs.find(x => x.id === contextMenuTabId);
         elTabContextMenu.classList.remove('open');
-        // TODO: Mute functionality
+        if (t && t.webview) {
+          const muted = !t.webview.isAudioMuted();
+          try { t.webview.setAudioMuted(muted); } catch (e2) { /* ignore */ }
+          t.muted = muted;
+          const lbl = document.getElementById('muteLabel');
+          if (lbl) lbl.textContent = muted ? 'Включить звук' : 'Выключить звук';
+          const icon = t.webview.parentElement;
+          (void icon);
+        }
       },
       closeTab() {
         if (!contextMenuTabId) return;
