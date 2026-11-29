@@ -1,12 +1,12 @@
 {
   "name": "mix-browser",
   "productName": "MIX Browser",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "description": "Кроссплатформенный приватный браузер с собственным поисковым движком (Brave Search + DuckDuckGo + Яндекс 스타일) и Tor-шифрованием. Windows, Linux, Android, iOS.",
   "main": "main.js",
   "author": {
     "name": "MIX Team",
-    "email": "team@mix-browser.local"
+    "email": "team@suruuk.ru"
   },
   "license": "MIT",
   "scripts": {
@@ -70,7 +70,7 @@
       "assets/**"
     ],
     "extraMetadata": {
-      "version": "1.2.6"
+      "version": "1.2.7"
     },
     "nsis": {
       "oneClick": false,
@@ -121,7 +121,7 @@
         "Name": "MIX Browser",
         "Comment": "Приватный браузер с собственным поиском и Tor-шифрованием"
       },
-      "maintainer": "MIX Team <team@mix-browser.local>"
+      "maintainer": "MIX Team <team@suruuk.ru>"
     },
     "mac": {
       "target": [
@@ -139,7 +139,7 @@
     "server": {
       "androidScheme": "https",
       "cleartext": false,
-      "hostname": "mix-browser.local"
+      "hostname": "suruuk.ru"
     },
     "plugins": {
       "SplashScreen": {
@@ -151,5 +151,5 @@
       }
     }
   },
-  "homepage": "https://mix-browser.local"
+  "homepage": "https://suruuk.ru"
 }

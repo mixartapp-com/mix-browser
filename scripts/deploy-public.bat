@@ -20,11 +20,13 @@ set MIX_SEARCH_HOST=0.0.0.0
 set MIX_SEARCH_PORT=3456
 set MIX_HTTPS_PORT=3457
 set MIX_ENABLE_HTTPS=true
-set MIX_PUBLIC_HOST=https://mix-search.local
+set MIX_PUBLIC_HOST=https://suruuk.ru
+set MIX_DOMAIN_URL=https://suruuk.ru
 
 start "MIX Search" node search-engine/server.js
 
 echo [MIX] Поисковый сервер запущен на http://0.0.0.0:3456 и https://0.0.0.0:3457
-echo [MIX] Настройте nginx по файлу nginx-mix.conf для SSL-прокси
-echo [MIX] Откройте в браузере: https://localhost:3457 (самоподписанный сертификат)
+echo [MIX] Настройте nginx по файлу nginx-suruuk.conf для SSL-прокси suruuk.ru
+echo [MIX] Для Let's Encrypt: certbot --nginx -d suruuk.ru -d www.suruuk.ru
+echo [MIX] Откройте в браузере: https://suruuk.ru
 pause
