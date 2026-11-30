@@ -3,7 +3,7 @@
  * Кэширование статических ресурсов и офлайн-доступ к поисковому интерфейсу
  */
 
-const CACHE_NAME = 'mix-search-v1.2.14';
+const CACHE_NAME = 'mix-search-v1.2.15';
 const STATIC_ASSETS = [
   '/',
   '/search.html',
