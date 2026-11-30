@@ -41,3 +41,6 @@ android/app/
 *.temp
 .env
 .env.local
+
+# Playwright MCP artifacts
+.playwright-mcp/
