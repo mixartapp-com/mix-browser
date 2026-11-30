@@ -379,7 +379,10 @@
         radial-gradient(700px 420px at 20% 0%, rgba(20, 184, 166, 0.10), transparent 60%),
         radial-gradient(640px 420px at 90% 100%, rgba(37, 99, 235, 0.08), transparent 60%),
         #f2f6fa;
+      /* не блокировать работу в браузере под пустым состоянием; без лишней «чёрной» полосы */
+      pointer-events: none;
     }
+    .empty .btn { pointer-events: auto; }
     .empty h2 { color: var(--text); margin-bottom: 10px; font-size: 26px; font-weight: 700; letter-spacing: -0.3px; }
     .empty p { margin-bottom: 24px; max-width: 340px; font-size: 14px; }
     .empty .btn { padding: 0 26px; width: auto; background: linear-gradient(135deg, var(--accent), #0d9488); color: #fff; border: none; box-shadow: 0 0 20px rgba(20,184,166,0.3); }
