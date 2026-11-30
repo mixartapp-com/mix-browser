@@ -435,6 +435,7 @@
       flex-wrap: wrap;
       position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
       display: none !important; /* футер снизу убран */
+      pointer-events: none; /* не мешает работе в браузере */
     }
     .status-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: color 0.3s; }
     .status-item:hover { color: var(--text); }
@@ -2846,7 +2847,7 @@ elBtnCompressData.addEventListener('click', compressData);
         updateTabTitle(id);
         if (activeTabId === id) {
           elWrap.classList.remove('empty-show');
-          elEmpty.style.display = 'none';
+          if (elEmpty) elEmpty.style.display = 'none';
         }
       });
       wv.addEventListener('did-fail-load', (e) => {
@@ -2959,7 +2960,7 @@ elBtnCompressData.addEventListener('click', compressData);
         setActiveTab(tabs[Math.min(idx, tabs.length - 1)].id);
       } else if (tabs.length === 0) {
         elWrap.classList.remove('empty-show');
-        elEmpty.style.display = 'flex';
+        if (elEmpty) elEmpty.style.display = 'flex';
       }
     }
 
