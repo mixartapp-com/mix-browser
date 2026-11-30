@@ -221,7 +221,7 @@ const CONFIG_DEFAULTS = {
   trackerBlockEnabled: true,
   forceHttps: true,
   // Публичный прод-деплой MIX Browser (MIX Search на https://suruuk.ru)
-  homepage: '',
+  homepage: 'https://suruuk.ru',
   searchServerUrl: 'https://suruuk.ru',
   searchEnabled: true,
   searchSafeSearch: 'moderate',
@@ -257,7 +257,7 @@ function getHomepageUrl() {
   const custom = String(get('homepage') || '').trim();
   // Старый дефолт (поисковый сервер) больше не считается настройкой пользователя
   if (!custom || custom === 'http://127.0.0.1:3456/' || custom === 'http://127.0.0.1:3456') {
-    return getStartPageUrl();
+    return 'https://suruuk.ru'; // встроенная домашняя ссылка suruuk.ru, а не file:// start.html
   }
   return custom;
 }
