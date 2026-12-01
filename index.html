@@ -1895,7 +1895,12 @@
         const host = (() => { try { return new URL(t.url || '').hostname; } catch { return ''; } })();
         const base = String(t.title || host || 'page').replace(/[\\/:*?"<>|]/g, '_').slice(0, 48).trim() || 'page';
         const fileName = base + '.pdf';
-        const res = await mixApi.savePdf(Buffer.from(pdf).toString('base64'), fileName);
+        // renderer sandbox: нет Node Buffer; webview.printToPDF→Uint8Array → base64.
+        const bytes = pdf instanceof Uint8Array ? pdf : new Uint8Array(pdf && pdf.buffer ? pdf.buffer : pdf || []);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        const base64 = btoa(binary);
+        const res = await mixApi.savePdf(base64, fileName);
         if (res && res.ok) showShotToast('✅ PDF сохранён', fileName);
         else showShotToast('❌ Не удалось сохранить PDF');
       } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || '?')); }
@@ -2076,7 +2081,13 @@
       elBtnBack.addEventListener('click', () => goBack());
       elBtnForward.addEventListener('click', () => goForward());
       elBtnReload.addEventListener('click', () => reload());
-      elBtnOpenHome.addEventListener('click', () => setActiveTab(tabs[0]?.id));
+      elBtnOpenHome.addEventListener('click', () => {
+        // «Открыть домашнюю страницу» — реально перейти home, не просто активировать tab-0.
+        const t = curTab();
+        const home = (config && config.homepage) || 'https://suruuk.ru';
+        if (t && t.webview) { try { t.webview.loadURL(home); } catch (e2) {} }
+        else { newTab(home); }
+      });
 
       // Встречающее окно
       elOnboardStart.addEventListener('click', () => { closeOnboard(); setActiveTab(tabs[0]?.id); });
@@ -2672,8 +2683,8 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && (e.key === '/' || e.key === '?')) { e.preventDefault(); toggleShortcuts(); }
       // Ctrl+Shift+T — восстановить закрытую вкладку
       if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); restoreClosedTab(); }
-      // Ctrl+Shift+W — закрыть вкладку
-      if (e.ctrlKey && (e.key === 'W' || e.key === 'w')) { e.preventDefault(); if (activeTabId) closeTab(activeTabId); }
+      // Ctrl+W закрыть вкладку; Ctrl+Shift+W зарезервирован (не дублировать).
+      if (e.ctrlKey && !e.shiftKey && (e.key === 'W' || e.key === 'w')) { e.preventDefault(); if (activeTabId) closeTab(activeTabId); }
       // Ctrl+L / Alt+L — фокус в адресную строку
       if ((e.ctrlKey || e.altKey) && !e.shiftKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); elAddress.focus(); elAddress.select(); }
       // Ctrl+K / Ctrl+E — фокус в адресную строку
@@ -2717,10 +2728,12 @@ elBtnCompressData.addEventListener('click', compressData);
           if (next) setActiveTab(next.id);
         }
       }
-      // Ctrl+Shift+H — история; Ctrl+D — закладки; Ctrl+Shift+J — загрузки
-      if (e.ctrlKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
-      if (e.ctrlKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
-      if (e.ctrlKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
+      // Ctrl+Shift+H — история; Ctrl+D — добавить закладку; Ctrl+Shift+J — загрузки
+      if (e.ctrlKey && e.shiftKey && (e.key === 'h' || e.key === 'H')) { e.preventDefault(); toggleHistory(); }
+      else if (e.ctrlKey && !e.shiftKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
+      if (e.ctrlKey && !e.shiftKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
+      if (e.ctrlKey && e.shiftKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); toggleDownloads(); }
+      else if (e.ctrlKey && !e.shiftKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
       if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
     });
 
@@ -2820,12 +2833,14 @@ elBtnCompressData.addEventListener('click', compressData);
         const u = e.url || initialUrl;
         const t = tabs.find(x => x.id === id);
         if (t) t.url = u;
+        // Записывать историю реальных посещённых страниц (webview), не только shell.
+        try { if (!t || !t.incognito) mixApi.historyAdd(u, t ? t.title : '', 0); } catch (e3) {}
         if (activeTabId === id) {
           const isStartPage = /^file:\/\//i.test(u) && /start\.html/i.test(u);
           elAddress.value = isStartPage ? '' : u;
           elTxtUrl.textContent = isStartPage ? 'Новая вкладка' : u;
           updateChip(u);
-          updateTorBtnState(tor);
+          updateTorBtnState(t ? !!t.tor : !!tor);
           updateBookmarkStar(u);
         }
         updateTabTitle(id);
@@ -3635,7 +3650,7 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     function updateTorBtnState(on) {
       elBtnTor.className = 'btn tor-on' + (on ? ' active' : ' tor-off');
-      elBtnTor.title = on ? 'Tor включён (Ctrl+Shift+T)' : 'Tor выключен (Ctrl+Shift+T)';
+      elBtnTor.title = on ? 'Tor включён' : 'Tor выключен';
     }
 
     // --- Zen-режим (скрытие верхней панели: табы, toolbar, статус-бар) ---
@@ -3754,7 +3769,9 @@ elBtnCompressData.addEventListener('click', compressData);
         zenMode: elCfgZenMode.checked,
         dnsOverHttps: elCfgDnsDoH.value,
       };
-      config = await mixApi.setConfig(newCfg);
+      await mixApi.setConfig(newCfg);
+      // Перечитываем авторитетную конфигурацию, а не верим `{ok:true}`.
+      try { config = await mixApi.getConfig(); } catch (e2) {}
       renderConfig();
       updateStatusIndicators();
       elModal.classList.remove('open');
@@ -3763,7 +3780,8 @@ elBtnCompressData.addEventListener('click', compressData);
     }
 
     // --- Утилиты ---
-    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+    function escapeAttr(s) { return escapeHtml(s).replace(/'/g, '&#39;').replace(/"/g, '&quot;'); }
 
     window.addEventListener('beforeunload', () => {
       clearTimeout(sessionSaveTimer);

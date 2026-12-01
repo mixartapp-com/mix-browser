@@ -366,9 +366,8 @@ async function extractCrx(crxBuf, destDir) {
   const tmpZip = path.join(destDir + '.zip');
   fs.writeFileSync(tmpZip, crxBuf.slice(8 + header.headerLength));
   const extract = require('extract-zip');
-  await new Promise((resolve, reject) => {
-    extract(tmpZip, { dir: destDir }, (err) => err ? reject(err) : resolve());
-  });
+  // extract-zip v2: Promise API, без callback.
+  await extract(tmpZip, { dir: destDir });
   fs.rmSync(tmpZip, { force: true });
 }
 
@@ -830,8 +829,8 @@ function createWindow(options = {}) {
 
   win.webContents.on('render-process-gone', (e, details) => {
     console.log('[WARN] Render process died:', details.reason);
-    // Пытаемся восстановить окно
-    if (details.reason === 'clean-exit' && !win.isDestroyed()) {
+    // Пытаемся восстановить окно при аварийном завершении рендерера, а не clean-exit.
+    if ((details.reason === 'crashed' || details.reason === 'killed') && !win.isDestroyed()) {
       try {
         win.loadURL(getHomepageUrl());
       } catch {}
@@ -983,6 +982,12 @@ ipcMain.handle('browser:get-config', () => ({
   tabSound: get('tabSound'),
   zenMode: get('zenMode'),
   dnsOverHttps: get('dnsOverHttps'),
+  restoreSession: get('restoreSession'),
+  noCookies: get('noCookies'),
+  dnt: get('dnt'),
+  anonymizeIP: get('anonymizeIP'),
+  domain: get('domain'),
+  extensions: get('extensions'),
   platform: process.platform,
 }));
 
@@ -1002,6 +1007,11 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.zenMode !== undefined) set('zenMode', !!config.zenMode);
   if (config.dnsOverHttps !== undefined) { set('dnsOverHttps', config.dnsOverHttps); applyDnsOverHttps(); }
   if (config.firstRun !== undefined) set('firstRun', !!config.firstRun);
+  if (config.restoreSession !== undefined) set('restoreSession', !!config.restoreSession);
+  if (config.tabSound !== undefined) set('tabSound', !!config.tabSound);
+  if (config.noCookies !== undefined) set('noCookies', !!config.noCookies);
+  if (config.dnt !== undefined) set('dnt', !!config.dnt);
+  if (config.anonymizeIP !== undefined) set('anonymizeIP', !!config.anonymizeIP);
   if (config.domain !== undefined) {
     const d = config.domain || {};
     set('domain', { enabled: !!d.enabled, url: String(d.url || '').trim() });
@@ -1053,14 +1063,7 @@ ipcMain.handle('browser:clear-data', async (e, opts) => {
 
 ipcMain.handle('browser:new-window', (e, { url, tor, incognito }) => {
   try {
-    if (url) {
-      const win = BrowserWindow.getAllWindows()[0];
-      if (win) {
-        // Открываем в новой вкладке текущего окня приложения, а не в новом окне
-        win.webContents.send('open-new-tab', url);
-        return;
-      }
-    }
+    // Новое окно = новое окно; не подменяем open-new-tab в текущем окне.
     createWindow({ url, tor, incognito: !!incognito });
   } catch (e2) {
     console.error('[MAIN] Ошибка создания окна:', e2.message);
@@ -1407,6 +1410,18 @@ ipcMain.handle('browser:history-remove-entry', (e, { url }) => {
   return true;
 });
 
+// Добавить посещение из renderer (webview), а не только shell.
+ipcMain.handle('browser:history-add', (e, { url, title, duration } = {}) => {
+  try {
+    if (typeof url === 'string' && isBrowserUrl(url)) {
+      browserHistory.addVisit(url, typeof title === 'string' ? title : '', typeof duration === 'number' ? duration : 0);
+      trackVisit(url, typeof title === 'string' ? title : '');
+      return true;
+    }
+  } catch (e2) {}
+  return false;
+});
+
 ipcMain.handle('browser:tor-status', () => {
   const net = require('node:net');
   const parts = get('torProxy').split(':');
@@ -1526,7 +1541,9 @@ ipcMain.handle('mobile:filesystem-read-file', async (event, filePath) => {
   }
 });
 
-ipcMain.handle('browser:save-window-state', (e, { id, state }) => {
+ipcMain.handle('browser:save-window-state', (e, arg) => {
+  // Поддерживать {id,state} и raw state.
+  const state = arg && arg.state !== undefined ? arg.state : arg;
   set('windowState', state);
   return { ok: true };
 });
@@ -1620,13 +1637,15 @@ ipcMain.handle('browser:history-clear', async () => {
 const historyTrackingMap = new Map();
 function trackVisit(url, title) {
   const key = url;
+  const now = Date.now();
   if (historyTrackingMap.has(key)) {
-    const { startTime, title } = historyTrackingMap.get(key);
-    const duration = Date.now() - startTime;
+    const prev = historyTrackingMap.get(key);
+    const duration = now - prev.startTime;
     if (duration > 1000) { // Only count if > 1 second
-      browserHistory.addVisit(url, title, duration);
+      browserHistory.addVisit(url, prev.title || title, duration);
     }
   }
+  historyTrackingMap.set(key, { startTime: now, title });
 }
 
 // ============================================================================
@@ -1755,9 +1774,14 @@ ipcMain.handle('browser:session-clear', () => {
 // Навигация по истории (для клика на историческую запись)
 ipcMain.handle('browser:load-history-url', (e, { url }) => {
   if (!url || !isBrowserUrl(url)) return { success: false };
+  // Открываем во вкладке браузера, а не заменяем shell UI.
   const win = BrowserWindow.getAllWindows()[0];
   if (!win) return { success: false };
-  win.webContents.loadURL(url);
+  if (/^(https?:|about:)/i.test(url)) {
+    try { win.webContents.send('open-new-tab', url); } catch {}
+  } else {
+    try { win.webContents.send('open-new-tab', url); } catch {}
+  }
   return { success: true };
 });
 

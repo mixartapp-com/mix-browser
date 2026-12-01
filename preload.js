@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   appVersion: () => ipcRenderer.invoke('browser:app-version'),
 
   // === Состояние ===
-  saveWindowState: (state) => ipcRenderer.invoke('browser:save-window-state', state),
+  saveWindowState: (state) => ipcRenderer.invoke('browser:save-window-state', { id: null, state }),
   onUrlChanged: (cb) => {
     const handler = (_e, url) => cb(url);
     ipcRenderer.on('url-changed', handler);
@@ -57,8 +57,8 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Закладки (Bookmarks) ===
   bookmarksList: () => ipcRenderer.invoke('browser:bookmarks-list'),
   bookmarksSearch: (query) => ipcRenderer.invoke('browser:bookmarks-search', { query }),
-  bookmarksAdd: (url, title) => ipcRenderer.invoke('browser:bookmarks-add', { url, title }),
-  bookmarksCreateFolder: (name) => ipcRenderer.invoke('browser:bookmarks-create-folder', { name }),
+  bookmarksAdd: (url, title, folderId) => ipcRenderer.invoke('browser:bookmarks-add', { url, title, folderId }),
+  bookmarksCreateFolder: (name, parentId) => ipcRenderer.invoke('browser:bookmarks-create-folder', { name, parentId }),
   bookmarksRemove: (id) => ipcRenderer.invoke('browser:bookmarks-remove', { id }),
   bookmarksMove: (id, folderId) => ipcRenderer.invoke('browser:bookmarks-move', { id, folderId }),
   bookmarksToggle: (id) => ipcRenderer.invoke('browser:bookmarks-toggle', { id }),
@@ -88,6 +88,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   exportData: (kind, format, opts) => ipcRenderer.invoke('browser:export-data', { kind, format, savePath: opts && opts.savePath }),
   importData: (kind, opts) => ipcRenderer.invoke('browser:import-data', { kind, ...(opts || {}) }),
   historyRemove: (url) => ipcRenderer.invoke('browser:history-remove-entry', { url }),
+  historyAdd: (url, title, duration) => ipcRenderer.invoke('browser:history-add', { url, title, duration }),
 
   // === Расширения (Chrome Web Store + распакованные папки) ===
   extensionsList: () => ipcRenderer.invoke('browser:extensions-list'),
