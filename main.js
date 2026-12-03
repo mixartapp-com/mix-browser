@@ -907,6 +907,37 @@ if (!gotTheLock) {
   app.whenReady().then(() => {
     // Расширения — загрузка из userData (defaultSession)
     loadExtensionsForSession(session.defaultSession).catch(() => {});
+    // Ad/tracker blocking также на defaultSession и гостевых сессиях webview.
+    try { setupWebRequestFilter(session.defaultSession); } catch (e2) {}
+    // Защита webview / webContents (гостевые страницы).
+    try {
+      app.on('web-contents-created', (event, contents) => {
+        try { setupWebRequestFilter(contents.session); } catch (e2) {}
+        try {
+          contents.setWindowOpenHandler(({ url }) => {
+            if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
+              createTabFromLink(BrowserWindow.fromWebContents(contents) || BrowserWindow.getAllWindows()[0], url);
+            }
+            return { action: 'deny' };
+          });
+        } catch (e2) {}
+        try {
+          contents.session.setPermissionRequestHandler((wc, permission, callback) => { callback(false); });
+          contents.session.setPermissionCheckHandler(() => false);
+        } catch (e2) {}
+        // Webview: запрещаем опасные атрибуты.
+        contents.on('will-attach-webview', (e, webPreferences, params) => {
+          try { delete webPreferences.preload; } catch (e2) {}
+          webPreferences.nodeIntegration = false;
+          webPreferences.contextIsolation = true;
+          webPreferences.sandbox = true;
+          webPreferences.webSecurity = true;
+          webPreferences.allowRunningInsecureContent = false;
+          webPreferences.javascript = true;
+          if (params) { delete params.preload; params.allowpopups = 'false'; }
+        });
+      });
+    } catch (e2) {}
     if (IS_WINDOWS) {
       app.setAppUserModelId('com.mix.browser');
     }
@@ -1797,5 +1828,17 @@ ipcMain.handle('browser:crypto-decrypt', (e, { encrypted }) => {
   return decryptValue(encrypted);
 });
 
-// Протокол для локальных ресурсов (если потребуется в будущем)
-protocol.registerSchemesAsPrivileged([{ scheme: 'mix', privileges: { standard: true } }]);
+// Протокол mix:// для локальных ресурсов.
+protocol.registerSchemesAsPrivileged([{ scheme: 'mix', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: false, stream: false } }]);
+app.whenReady().then(() => {
+  try {
+    protocol.handle('mix', (request) => {
+      const { pathname } = new URL(request.url);
+      const clean = pathname.replace(/^\/+/, '');
+      const baseDir = __dirname;
+      const filePath = path.normalize(path.join(baseDir, clean));
+      if (!filePath.startsWith(baseDir)) return new Response('forbidden', { status: 403 });
+      return new Response(fs.readFileSync(filePath), { headers: { 'Content-Type': 'text/plain' } });
+    });
+  } catch (e2) { console.error('[MAIN] mix protocol handler:', e2 && e2.message); }
+});

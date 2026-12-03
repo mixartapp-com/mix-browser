@@ -2822,8 +2822,14 @@ elBtnCompressData.addEventListener('click', compressData);
       const id = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       const wv = document.createElement('webview');
       wv.id = 'wv-' + id;
+      // Изолированная сессия на вкладку; incognito без persist; отдельно от shell. 
+      const partition = incognito
+        ? ('mix-incognito-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
+        : ('persist:mix-tab-' + id);
+      wv.setAttribute('partition', partition);
       wv.setAttribute('src', initialUrl);
       wv.style.display = 'none';
+      // Не доверять allowpopups; popup-обработка через mixAPI/new tab в main.
       wv.setAttribute('allowpopups', '');
       wv.style.flex = '1';
       wv.style.width = '100%';

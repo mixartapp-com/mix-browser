@@ -291,12 +291,16 @@ app.get('/api/search', async (req, res) => {
 // API: поиск через внешние поисковые системы (Brave, DuckDuckGo, Яндекс)
 app.get('/api/search/external', async (req, res) => {
   try {
-    const { q, api } = req.query;
+    const { q, api, region, safeMode } = req.query;
     if (!q || q.trim().length === 0) return res.json({ query: '', results: [], total: 0, external: false });
+    const externalApis = require('./external-apis');
+    const EXTERNAL = externalApis.EXTERNAL || {};
     if (!api || !EXTERNAL[api]) return res.status(400).json({ error: 'Invalid API specified' });
 
-    const result = await searchExternalApi(q.trim(), { region: region || config.DEFAULT_REGION, safe: safeMode });
-    res.json(result);
+    const raw = await qExternal(api, q.trim());
+    const normalized = norm(raw, api);
+    const results = Array.isArray(normalized) ? normalized : (normalized ? [normalized] : []);
+    res.json({ query: q.trim(), results, total: results.length, external: true, region: region || config.DEFAULT_REGION, safeMode: safeMode || 'moderate', api });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'external search failed' });
