@@ -543,6 +543,7 @@ class DownloadManager {
       sizeBytes: size || 0,
       totalBytes: null,
       savePath: null,
+      paused: false,
     };
     this.downloads.push(download);
     this._save();
@@ -573,6 +574,11 @@ class DownloadManager {
   setSavePath(id, savePath) {
     const dl = this.downloads.find(d => d.id === id);
     if (dl) { dl.savePath = savePath || null; this._save(); }
+  }
+
+  setPaused(id, paused) {
+    const dl = this.downloads.find(d => d.id === id);
+    if (dl) { dl.paused = !!paused; this._save(); }
   }
 
   getDownload(id) {

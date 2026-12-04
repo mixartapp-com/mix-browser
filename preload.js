@@ -86,6 +86,9 @@ contextBridge.exposeInMainWorld('mixAPI', {
   downloadsRemove: (id) => ipcRenderer.invoke('browser:downloads-remove', { id }),
   downloadsOpen: (id) => ipcRenderer.invoke('browser:downloads-open', { id }),
   downloadsShowInFolder: (id) => ipcRenderer.invoke('browser:downloads-show-in-folder', { id }),
+  downloadsPause: (id) => ipcRenderer.invoke('browser:downloads-pause', { id }),
+  downloadsResume: (id) => ipcRenderer.invoke('browser:downloads-resume', { id }),
+  downloadsCancel: (id) => ipcRenderer.invoke('browser:downloads-cancel', { id }),
   downloadsClear: () => ipcRenderer.invoke('browser:downloads-clear'),
 
   // === Favicon proxy (main fetch → data: URL, обход CSP img-src) ===

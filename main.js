@@ -968,17 +968,21 @@ function attachDownloadHandler(ses) {
         entry = downloads.addDownload(item.getURL(), item.getFilename(), item.getTotalBytes());
         downloads.updateProgress(entry.id, 0, 'downloading');
       } catch { return; }
+      activeDownloadItems.set(entry.id, item);
       const total = item.getTotalBytes();
       item.on('updated', (e, state) => {
         if (state !== 'progressing') return;
         const received = item.getReceivedBytes();
         const percent = total > 0 ? Math.round((received / total) * 100) : 0;
         downloads.updateProgress(entry.id, percent, 'downloading');
+        try { downloads.setPaused(entry.id, item.isPaused()); } catch { /* ignore */ }
         broadcastToShells('downloads:updated', downloads.getActiveDownloads());
       });
       item.once('done', (e, state) => {
+        activeDownloadItems.delete(entry.id);
         const ok = state === 'completed';
-        downloads.updateProgress(entry.id, ok ? 100 : 0, ok ? 'complete' : 'error');
+        const status = ok ? 'complete' : (state === 'cancelled' ? 'cancelled' : 'error');
+        downloads.updateProgress(entry.id, ok ? 100 : 0, status);
         try { downloads.setSavePath(entry.id, item.getSavePath()); } catch { /* ignore */ }
         broadcastToShells('downloads:updated', {
           active: downloads.getActiveDownloads(),
@@ -989,6 +993,9 @@ function attachDownloadHandler(ses) {
     });
   } catch { /* ignore */ }
 }
+
+// Активные DownloadItem для управления пауза/возобновление/отмена.
+const activeDownloadItems = new Map();
 
 function configureSession(ses) {
   if (!ses) return;
@@ -1975,6 +1982,35 @@ ipcMain.handle('browser:downloads-show-in-folder', (e, { id }) => {
 ipcMain.handle('browser:downloads-clear', () => {
   downloads.clearCompleted();
   return { success: true };
+});
+
+// --- Пауза / возобновление / отмена активной загрузки ---
+ipcMain.handle('browser:downloads-pause', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const item = activeDownloadItems.get(id);
+  if (!item) return { ok: false, error: 'not-active' };
+  try { item.pause(); } catch (e2) { return { ok: false, error: e2 && e2.message ? e2.message : 'pause-failed' }; }
+  downloads.setPaused(id, true);
+  broadcastToShells('downloads:updated', { active: downloads.getActiveDownloads(), completed: downloads.getCompletedDownloads() });
+  return { ok: true };
+});
+ipcMain.handle('browser:downloads-resume', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const item = activeDownloadItems.get(id);
+  if (!item) return { ok: false, error: 'not-active' };
+  try { item.resume(); } catch (e2) { return { ok: false, error: e2 && e2.message ? e2.message : 'resume-failed' }; }
+  downloads.setPaused(id, false);
+  broadcastToShells('downloads:updated', { active: downloads.getActiveDownloads(), completed: downloads.getCompletedDownloads() });
+  return { ok: true };
+});
+ipcMain.handle('browser:downloads-cancel', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const item = activeDownloadItems.get(id);
+  if (!item) return { ok: false, error: 'not-active' };
+  try { item.cancel(); } catch (e2) { /* ignore */ }
+  activeDownloadItems.delete(id);
+  broadcastToShells('downloads:updated', { active: downloads.getActiveDownloads(), completed: downloads.getCompletedDownloads() });
+  return { ok: true };
 });
 
 // ============================================================================

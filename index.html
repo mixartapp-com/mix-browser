@@ -2683,13 +2683,18 @@ elBtnCompressData.addEventListener('click', compressData);
         if (result.active && result.active.length > 0) {
           html += result.active.map(d => `
             <div class="download-item">
-              <span class="icon">⏬</span>
+              <span class="icon">${d.paused ? '⏸' : '⏬'}</span>
               <div class="info">
                 <div class="name">${escapeHtml(d.filename)}</div>
                 <div class="progress-bar">
                   <div class="progress" style="width:${d.progress || 0}%"></div>
                 </div>
+                <div class="status">${d.paused ? 'Пауза' : 'Загрузка'} · ${d.progress || 0}%</div>
               </div>
+              ${d.paused
+                ? `<button type="button" class="open-btn" title="Возобновить" onclick="window.mixAPI.downloadsResume('${d.id}')">▶</button>`
+                : `<button type="button" class="open-btn" title="Пауза" onclick="window.mixAPI.downloadsPause('${d.id}')">⏸</button>`}
+              <button type="button" class="remove-btn" title="Отмена" onclick="window.mixAPI.downloadsCancel('${d.id}')">✕</button>
             </div>
           `).join('');
         }
