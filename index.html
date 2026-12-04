@@ -2940,7 +2940,32 @@ elBtnCompressData.addEventListener('click', compressData);
         const t = tabs.find(x => x.id === id);
         if (t) t.title = e.title;
         updateTabTitle(id);
+        renderTabs();
       });
+      // Favicon вкладки: берём иконку сайта, тянем через main proxy (CSP img-src + privacy).
+      wv.addEventListener('page-favicon-updated', (e) => {
+        const t = tabs.find(x => x.id === id);
+        if (!t) return;
+        const fav = (e.favicons && e.favicons[0]) ? e.favicons[0] : '';
+        if (!fav || fav === t._faviconSrc) return;
+        t._faviconSrc = fav;
+        try {
+          mixApi.favicon(fav).then((res) => {
+            const tt = tabs.find(x => x.id === id);
+            if (tt && res && res.ok && res.dataUrl) { tt.favicon = res.dataUrl; renderTabs(); }
+          }).catch(() => {});
+        } catch (e2) { /* ignore */ }
+      });
+      // Цвет темы страницы → тинт вкладки.
+      wv.addEventListener('did-change-theme-color', (e) => {
+        const t = tabs.find(x => x.id === id);
+        if (!t) return;
+        t.themeColor = (e.themeColor && typeof e.themeColor === 'string') ? e.themeColor : '';
+        renderTabs();
+      });
+      // Индикатор звука: вкладка играет / приглушена.
+      wv.addEventListener('media-started-playing', () => { const t = tabs.find(x => x.id === id); if (t) { t.audible = true; renderTabs(); } });
+      wv.addEventListener('media-paused', () => { const t = tabs.find(x => x.id === id); if (t) { t.audible = false; renderTabs(); } });
       wv.addEventListener('will-navigate', () => {
         const t = tabs.find(x => x.id === id);
         if (t) t.loading = true;
@@ -3132,12 +3157,21 @@ elBtnCompressData.addEventListener('click', compressData);
 
         const incognitoBadge = t.incognito ? '<svg class="mix-icon mix-icon-badge" width="15" height="15" viewBox="0 0 24 24"><use href="#mix-icon-incognito"></use></svg>' : '';
         const pdfBadge = t.pdfViewer ? '<img src="assets/icons8/pdf.png" class="mix-icon mix-icon-badge" width="15" height="15" alt="">' : '';
-        const title = (t.title || 'Новая вкладка') + incognitoBadge + pdfBadge;
-        // (иконка вкладки в текстовом виде не используется; favicon не загружаем в shell из-за CSP img-src)
+        const titleText = escapeHtml(t.title || 'Новая вкладка');
         const closeBtn = tabs.length > 1 ? `<button type="button" class="close" aria-label="Закрыть вкладку"><img src="assets/icons8/close-window.png" class="mix-icon" width="14" height="14" alt=""></button>` : '';
         const pinIcon = t.pinned ? '<span class="pin-icon" aria-hidden="true">📌</span>' : '';
+        // Favicon вкладки (data: URL из main proxy; CSP img-src data: + safe). Иначе универсальная иконка.
+        const faviconHtml = t.favicon
+          ? `<img class="favicon" src="${escapeAttr(t.favicon)}" alt="" width="14" height="14">`
+          : `<span class="favicon" aria-hidden="true">🌐</span>`;
+        // Индикатор звука: вкладка играет / приглушена.
+        const audioBadge = (t.audible || t.muted)
+          ? `<span class="audio-badge" aria-hidden="true" title="${t.muted ? 'Звук приглушён' : 'Воспроизводится'}">${t.muted ? '🔇' : '🔊'}</span>`
+          : '';
 
-        div.innerHTML = `${pinIcon}<span class="tab-title">${escapeHtml(title)}</span>${closeBtn}`;
+        div.innerHTML = `${pinIcon}${faviconHtml}<span class="tab-title">${titleText}</span>${audioBadge}${incognitoBadge}${pdfBadge}${closeBtn}`;
+        // Цвет темы страницы → тинт верхней границы вкладки (CSS-цвет, browser no-op если invalid).
+        if (t.themeColor) { try { div.style.borderTop = '2px solid ' + t.themeColor; } catch (e2) { /* ignore */ } }
 
         // Click на вкладку
         div.addEventListener('click', (e) => {
@@ -3308,6 +3342,7 @@ elBtnCompressData.addEventListener('click', compressData);
           if (lbl) lbl.textContent = muted ? 'Включить звук' : 'Выключить звук';
           const icon = t.webview.parentElement;
           (void icon);
+          renderTabs();
         }
       },
       closeTab() {

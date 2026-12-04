@@ -88,6 +88,9 @@ contextBridge.exposeInMainWorld('mixAPI', {
   downloadsShowInFolder: (id) => ipcRenderer.invoke('browser:downloads-show-in-folder', { id }),
   downloadsClear: () => ipcRenderer.invoke('browser:downloads-clear'),
 
+  // === Favicon proxy (main fetch → data: URL, обход CSP img-src) ===
+  favicon: (url) => ipcRenderer.invoke('browser:favicon', { url }),
+
   // === История поиска (Search History) ===
   searchHistoryGet: (query) => ipcRenderer.invoke('browser:search-history-get', { query }),
   searchHistoryAdd: (query, resultCount, source) => ipcRenderer.invoke('browser:search-history-add', { query, resultCount, source }),

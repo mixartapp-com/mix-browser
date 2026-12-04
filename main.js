@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents, net } = require('electron');
 const path = require('node:path');
 const https = require('node:https');
 const tls = require('node:tls');
@@ -1848,6 +1848,24 @@ ipcMain.handle('browser:bookmarks-toggle', (e, { id }) => {
 // ============================================================================
 // IPC: Downloads
 // ============================================================================
+
+// Favicon proxy: тянем иконку сайта в main (обход CSP img-src + не светим запрос в shell),
+// проверяем схему/content-type/размер, возвращаем data: URL.
+ipcMain.handle('browser:favicon', async (e, { url } = {}) => {
+  try {
+    if (!url || !/^https?:\/\//i.test(url)) return { ok: false };
+    if (typeof net === 'undefined' || !net || typeof net.fetch !== 'function') return { ok: false };
+    const res = await net.fetch(url, { redirect: 'follow' });
+    if (!res || !res.ok) return { ok: false };
+    const ct = ((res.headers && res.headers.get('content-type')) || '').split(';')[0].trim().toLowerCase();
+    if (!ct.startsWith('image/')) return { ok: false };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > 512 * 1024) return { ok: false };
+    return { ok: true, dataUrl: `data:${ct || 'image/x-icon'};base64,${buf.toString('base64')}` };
+  } catch {
+    return { ok: false };
+  }
+});
 
 // List downloads
 ipcMain.handle('browser:downloads-list', () => {
