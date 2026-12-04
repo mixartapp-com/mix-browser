@@ -1313,6 +1313,12 @@
         <label>Анонимизировать IP (anonymizeIP)</label>
         <div class="toggle"><input type="checkbox" id="cfgAnonymizeIP"/><div class="slider"></div></div>
       </div>
+      <div class="section-title">Разрешения сайтов</div>
+      <div class="setting">
+        <label>Выданные разрешения (per-site); default deny; fullscreen всегда разрешён. Отзыв удаляет право.</label>
+      </div>
+      <div id="permissionsList" class="ie-status" aria-live="polite" style="margin-top:8px;max-height:180px;overflow:auto;"></div>
+      <div class="setting"><button type="button" class="btn-ghost" id="btnClearAllPermissions">Отозвать все</button></div>
       <div class="section-title">Общее</div>
       <div class="setting">
         <label>Zen-режим (скрыть табы, toolbar, статус-бар — F8 переключает)</label>
@@ -2191,6 +2197,7 @@ elBtnCompressData.addEventListener('click', compressData);
         elBtnSettings.focus();
       });
       document.getElementById('btnSaveSettings').addEventListener('click', saveSettings);
+      { const btnClearAllPermissions = document.getElementById('btnClearAllPermissions'); if (btnClearAllPermissions) btnClearAllPermissions.addEventListener('click', async () => { try { await mixApi.permissionClear(); } catch (e2) { /* ignore */ } await renderPermissions(); }); }
       document.getElementById('btnCheckUpdates').addEventListener('click', async () => {
         const btn = document.getElementById('btnCheckUpdates');
         const label = btn.textContent;
@@ -3909,6 +3916,7 @@ elBtnCompressData.addEventListener('click', compressData);
       elCfgZenMode.checked = config.zenMode === true;
       elCfgDnsDoH.value = config.dnsOverHttps || 'none';
       renderExtensions().catch(() => {});
+      renderPermissions().catch(() => {});
       if (mixApi.appVersion) {
         mixApi.appVersion().then((v) => {
           if (v && v.version) elSettingsFooter.textContent = 'MIX Browser v' + v.version;
@@ -3949,6 +3957,33 @@ elBtnCompressData.addEventListener('click', compressData);
       const t = curTab();
       if (t && t.webview) t.webview.reload();
     }
+
+    // --- Список разрешений per-site + отзыв ---
+    async function renderPermissions() {
+      const el = document.getElementById('permissionsList');
+      if (!el) return;
+      let data;
+      try { data = await mixApi.permissionList(); } catch { data = null; }
+      const sp = (data && data.sitePermissions) || {};
+      const origins = Object.keys(sp).sort();
+      if (!origins.length) { el.textContent = 'Нет выданных разрешений.'; return; }
+      el.innerHTML = origins.map((origin) => {
+        const perms = sp[origin] || {};
+        const granted = Object.keys(perms).filter((k) => perms[k] === true);
+        return `<div style="margin:6px 0;padding:6px;border:1px solid var(--border,#333);border-radius:8px;">
+          <div><strong>${escapeHtml(origin)}</strong></div>
+          <div style="opacity:.8;font-size:12px;">${escapeHtml(granted.join(', ') || '—')}</div>
+          <button type="button" class="btn-ghost" data-origin="${escapeAttr(origin)}" style="margin-top:4px;">Отозвать</button>
+        </div>`;
+      }).join('');
+      el.querySelectorAll('button[data-origin]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try { await mixApi.permissionClear(btn.getAttribute('data-origin') || ''); } catch (e2) { /* ignore */ }
+          await renderPermissions();
+        });
+      });
+    }
+    window.renderPermissions = renderPermissions;
 
     // --- Утилиты ---
     function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
