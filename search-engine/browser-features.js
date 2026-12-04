@@ -24,8 +24,84 @@ const featuresConfig = {
   MAX_PASSWORDS: 500,
 };
 
-const ENCRYPTION_KEY = process.env.MIX_ENCRYPTION_KEY ||
-  crypto.createHash('sha256').update('mix-browser-password-manager-v1').digest();
+// Ключ шифрования: уникальный для установки.
+// - Переменная окружения MIX_ENCRYPTION_KEY задаёт ключ явно (портативные сборки).
+// - Внутри Electron ключ хранится зашифрованным средствами ОС через safeStorage
+//   (Windows DPAPI / macOS Keychain / Linux Secret Service), если доступно.
+// - Иначе ключ хранится в `.pwdkey` с правами 0600; обратная совместимость.
+// Инициализация ленивая: выполняется после app.whenReady(), а не при require.
+const LEGACY_KEY = crypto.createHash('sha256').update('mix-browser-password-manager-v1').digest();
+
+let _cachedKey = null;
+
+function electronSafeStorage() {
+  try {
+    if (!process.versions || !process.versions.electron) return null;
+    const { app, safeStorage } = require('electron');
+    if (!app || !app.isReady || !app.isReady()) return null;
+    if (!safeStorage || typeof safeStorage.isEncryptionAvailable !== 'function') return null;
+    if (!safeStorage.isEncryptionAvailable()) return null;
+    return safeStorage;
+  } catch {
+    return null;
+  }
+}
+
+function loadOrCreateKey() {
+  if (process.env.MIX_ENCRYPTION_KEY) {
+    return crypto.createHash('sha256').update(String(process.env.MIX_ENCRYPTION_KEY)).digest();
+  }
+  const keyFile = path.join(featuresConfig.USER_DATA_DIR, '.pwdkey');
+  const encFile = path.join(featuresConfig.USER_DATA_DIR, '.pwdkey.enc');
+  try {
+    fs.mkdirSync(featuresConfig.USER_DATA_DIR, { recursive: true });
+  } catch { /* ignore */ }
+
+  // --- OS-защищённый ключ через Electron safeStorage ---
+  const ss = electronSafeStorage();
+  if (ss) {
+    // 1) зашифрованный ключ уже сохранён
+    if (fs.existsSync(encFile)) {
+      try {
+        const blob = fs.readFileSync(encFile);
+        const hex = ss.decryptString(blob);
+        if (/^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, 'hex');
+      } catch { /* повреждённый blob — пересоздадим */ }
+    }
+    // 2) мигрируем старый открытый `.pwdkey` или создаём новый
+    let key = null;
+    if (fs.existsSync(keyFile)) {
+      try {
+        const hex = fs.readFileSync(keyFile, 'utf8').trim();
+        if (/^[0-9a-f]{64}$/i.test(hex)) key = Buffer.from(hex, 'hex');
+      } catch { /* ignore */ }
+    }
+    if (!key) key = crypto.randomBytes(32);
+    try { fs.writeFileSync(encFile, ss.encryptString(key.toString('hex')), { mode: 0o600 }); } catch { /* ignore */ }
+    // после миграции удаляем открытый файл ключа
+    if (fs.existsSync(keyFile)) { try { fs.rmSync(keyFile, { force: true }); } catch { /* ignore */ } }
+    return key;
+  }
+
+  // --- Откат: открытый `.pwdkey` с правами 0600 (или новый ключ) ---
+  try {
+    if (fs.existsSync(keyFile)) {
+      const hex = fs.readFileSync(keyFile, 'utf8').trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, 'hex');
+    }
+    const key = crypto.randomBytes(32);
+    fs.writeFileSync(keyFile, key.toString('hex'), { mode: 0o600 });
+    try { fs.chmodSync(keyFile, 0o600); } catch { /* windows */ }
+    return key;
+  } catch {
+    return LEGACY_KEY;
+  }
+}
+
+function getKey() {
+  if (!_cachedKey) _cachedKey = loadOrCreateKey();
+  return _cachedKey;
+}
 
 // --- Утилиты ---
 
@@ -44,18 +120,31 @@ function writeJson(file, data) {
 }
 
 function encryptValue(value) {
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getKey(), iv);
   const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
-  return { iv: iv.toString('base64'), encrypted: encrypted.toString('base64') };
+  return {
+    v: 2,
+    alg: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    encrypted: encrypted.toString('base64'),
+  };
 }
 
 function decryptValue(encryptedObj) {
+  if (!encryptedObj || typeof encryptedObj !== 'object') return null;
   try {
+    if (encryptedObj.v === 2 && encryptedObj.tag) {
+      const iv = Buffer.from(encryptedObj.iv, 'base64');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', getKey(), iv);
+      decipher.setAuthTag(Buffer.from(encryptedObj.tag, 'base64'));
+      return Buffer.concat([decipher.update(encryptedObj.encrypted, 'base64'), decipher.final()]).toString('utf8');
+    }
+    // legacy v1: AES-256-CBC со статическим ключом (миграция при следующем сохранении).
     const iv = Buffer.from(encryptedObj.iv, 'base64');
-    const decipher = crypto.createDecipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
-    const decrypted = Buffer.concat([decipher.update(encryptedObj.encrypted, 'base64'), decipher.final()]);
-    return decrypted.toString('utf8');
+    const decipher = crypto.createDecipheriv('aes-256-cbc', LEGACY_KEY, iv);
+    return Buffer.concat([decipher.update(encryptedObj.encrypted, 'base64'), decipher.final()]).toString('utf8');
   } catch {
     return null;
   }
@@ -453,6 +542,7 @@ class DownloadManager {
       completedAt: null,
       sizeBytes: size || 0,
       totalBytes: null,
+      savePath: null,
     };
     this.downloads.push(download);
     this._save();
@@ -475,8 +565,18 @@ class DownloadManager {
     if (dl) {
       dl.progress = Math.min(100, percent);
       if (status) dl.status = status;
+      if (dl.status === 'complete' && !dl.completedAt) dl.completedAt = Date.now();
       this._save();
     }
+  }
+
+  setSavePath(id, savePath) {
+    const dl = this.downloads.find(d => d.id === id);
+    if (dl) { dl.savePath = savePath || null; this._save(); }
+  }
+
+  getDownload(id) {
+    return this.downloads.find(d => d.id === id) || null;
   }
 
   removeDownload(id) {

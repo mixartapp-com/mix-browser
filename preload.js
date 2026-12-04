@@ -13,7 +13,6 @@ contextBridge.exposeInMainWorld('mixAPI', {
     incognito: opts.incognito,
   }),
   openExternal: (url) => ipcRenderer.invoke('browser:open-external', url),
-  openLocalFile: () => ipcRenderer.invoke('browser:open-local-file'),
 
   // === Скриншоты ===
   screenshot: (id, rect) => ipcRenderer.invoke('browser:screenshot', { id, rect }),
@@ -24,7 +23,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   appVersion: () => ipcRenderer.invoke('browser:app-version'),
 
   // === Состояние ===
-  saveWindowState: (state) => ipcRenderer.invoke('browser:save-window-state', state),
+  saveWindowState: (state) => ipcRenderer.invoke('browser:save-window-state', { id: null, state }),
   onUrlChanged: (cb) => {
     const handler = (_e, url) => cb(url);
     ipcRenderer.on('url-changed', handler);
@@ -36,6 +35,22 @@ contextBridge.exposeInMainWorld('mixAPI', {
     const handler = (_e, url) => cb(url);
     ipcRenderer.on('open-new-tab', handler);
     return () => ipcRenderer.removeListener('open-new-tab', handler);
+  },
+
+  // === Обновления ===
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: (url) => ipcRenderer.invoke('update:download', url),
+  onUpdateAvailable: (cb) => {
+    const handler = (_e, info) => cb(info);
+    ipcRenderer.on('update:available', handler);
+    return () => ipcRenderer.removeListener('update:available', handler);
+  },
+
+  // === Событие: прогресс/завершение загрузки ===
+  onDownloadsUpdated: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('downloads:updated', handler);
+    return () => ipcRenderer.removeListener('downloads:updated', handler);
   },
 
   // === Пароли (Password Manager) ===
@@ -58,8 +73,8 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Закладки (Bookmarks) ===
   bookmarksList: () => ipcRenderer.invoke('browser:bookmarks-list'),
   bookmarksSearch: (query) => ipcRenderer.invoke('browser:bookmarks-search', { query }),
-  bookmarksAdd: (url, title) => ipcRenderer.invoke('browser:bookmarks-add', { url, title }),
-  bookmarksCreateFolder: (name) => ipcRenderer.invoke('browser:bookmarks-create-folder', { name }),
+  bookmarksAdd: (url, title, folderId) => ipcRenderer.invoke('browser:bookmarks-add', { url, title, folderId }),
+  bookmarksCreateFolder: (name, parentId) => ipcRenderer.invoke('browser:bookmarks-create-folder', { name, parentId }),
   bookmarksRemove: (id) => ipcRenderer.invoke('browser:bookmarks-remove', { id }),
   bookmarksMove: (id, folderId) => ipcRenderer.invoke('browser:bookmarks-move', { id, folderId }),
   bookmarksToggle: (id) => ipcRenderer.invoke('browser:bookmarks-toggle', { id }),
@@ -69,7 +84,18 @@ contextBridge.exposeInMainWorld('mixAPI', {
   downloadsAdd: (url, filename, size) => ipcRenderer.invoke('browser:downloads-add', { url, filename, size }),
   downloadsUpdate: (id, percent, status) => ipcRenderer.invoke('browser:downloads-update', { id, percent, status }),
   downloadsRemove: (id) => ipcRenderer.invoke('browser:downloads-remove', { id }),
+  downloadsOpen: (id) => ipcRenderer.invoke('browser:downloads-open', { id }),
+  downloadsShowInFolder: (id) => ipcRenderer.invoke('browser:downloads-show-in-folder', { id }),
   downloadsClear: () => ipcRenderer.invoke('browser:downloads-clear'),
+
+  // === Favicon proxy (main fetch → data: URL, обход CSP img-src) ===
+  favicon: (url) => ipcRenderer.invoke('browser:favicon', { url }),
+
+  // === Разрешения per-site ===
+  permissionGet: (origin, permission) => ipcRenderer.invoke('browser:permission-get', { origin, permission }),
+  permissionSet: (origin, permission, granted) => ipcRenderer.invoke('browser:permission-set', { origin, permission, granted }),
+  permissionList: (origin) => ipcRenderer.invoke('browser:permission-list', { origin }),
+  permissionClear: (origin) => ipcRenderer.invoke('browser:permission-clear', { origin }),
 
   // === История поиска (Search History) ===
   searchHistoryGet: (query) => ipcRenderer.invoke('browser:search-history-get', { query }),
@@ -84,11 +110,13 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Криптография ===
   cryptoEncrypt: (value) => ipcRenderer.invoke('browser:crypto-encrypt', { value }),
   cryptoDecrypt: (encrypted) => ipcRenderer.invoke('browser:crypto-decrypt', { encrypted }),
+  copyText: (text) => ipcRenderer.invoke('browser:clipboard-write', text),
 
   // === Импорт/экспорт данных (закладки, история, пароли) ===
   exportData: (kind, format, opts) => ipcRenderer.invoke('browser:export-data', { kind, format, savePath: opts && opts.savePath }),
   importData: (kind, opts) => ipcRenderer.invoke('browser:import-data', { kind, ...(opts || {}) }),
   historyRemove: (url) => ipcRenderer.invoke('browser:history-remove-entry', { url }),
+  historyAdd: (url, title, duration) => ipcRenderer.invoke('browser:history-add', { url, title, duration }),
 
   // === Расширения (Chrome Web Store + распакованные папки) ===
   extensionsList: () => ipcRenderer.invoke('browser:extensions-list'),

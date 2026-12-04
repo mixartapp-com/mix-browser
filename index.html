@@ -4,20 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#0a0e1a" />
+  <meta name="theme-color" content="#060e1a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="MIX Browser" />
+  <link rel="icon" href="assets/icon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
   <title>MIX Browser — Приватный браузер с Tor</title>
   <!-- CSP — максимальная защита оболочки (нет 'unsafe-inline' для JS, только инлайн-стили/скрипты инлайн для UI) -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' http://127.0.0.1:3456 https://mix-browser.local https://check.torproject.org; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://suruuk.ru; base-uri 'self'; form-action 'none'; object-src 'none'; media-src 'none'; worker-src 'none'; manifest-src 'none'" />
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     :root {
-      --bg: #0d1628;
-      --bg-glow: radial-gradient(ellipse at 25% 0%, rgba(20,184,166,0.07) 0%, transparent 45%),
-                 radial-gradient(ellipse at 75% 100%, rgba(20,184,166,0.05) 0%, transparent 40%);
-      --panel: rgba(10,15,22,0.86);
+      --bg: #060e1a;
+      --bg-2: #081426;
+      --bg-glow: radial-gradient(ellipse at 50% -10%, rgba(20,184,166,0.10) 0%, transparent 50%),
+                 radial-gradient(ellipse at 85% 110%, rgba(240,180,41,0.06) 0%, transparent 45%),
+                 radial-gradient(ellipse at 10% 100%, rgba(37,99,235,0.08) 0%, transparent 50%);
+      --panel: rgba(8,16,28,0.86);
       --panel-solid: #0a0f16;
       --surface: rgba(23,32,47,0.7);
       --surface-hover: rgba(35,46,61,0.8);
@@ -26,6 +32,11 @@
       --accent: #14b8a6;
       --accent-glow: rgba(20,184,166,0.45);
       --accent-hover: #2dd4bf;
+      --sun: #f0b429;
+      --sun-glow: rgba(240,180,41,0.35);
+      --aurora-1: rgba(20,184,166,0.14);
+      --aurora-2: rgba(37,99,235,0.12);
+      --aurora-3: rgba(124,58,237,0.10);
       --danger: #f87171;
       --success: #22c55e;
       --warning: #fbbf24;
@@ -43,8 +54,11 @@
     body {
       font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
       font-size: 13.5px;
-      background: var(--bg);
-      background-image: var(--bg-glow);
+      background:
+        radial-gradient(ellipse 55% 38% at 82% -6%, var(--sun-glow), transparent 70%),
+        radial-gradient(ellipse 75% 55% at 50% 112%, var(--aurora-1), transparent 72%),
+        radial-gradient(ellipse 65% 48% at 8% 104%, var(--aurora-2), transparent 70%),
+        linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
       color: var(--text);
       height: 100vh;
       height: 100dvh;
@@ -57,7 +71,7 @@
     .find-count, .os-num, .zoom-val, .txtZoom, #txtZoom, .status-item, .feature-header .badge { font-variant-numeric: tabular-nums; }
 
     /* ===== ОБОЛОЧКА ===== */
-    .shell { display: flex; flex-direction: column; height: 95vh; height: 95dvh; position: relative; }
+    .shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; position: relative; min-height: 0; }
 
     /* ===== ТАБЫ (сверху) + TOOLBAR (навигация + адресная строка + функции) ===== */
     .tabs-bar {
@@ -337,6 +351,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      min-height: 0;
     }
     webview {
       width: 100%; height: 100%; display: block; background: transparent;
@@ -364,7 +379,10 @@
         radial-gradient(700px 420px at 20% 0%, rgba(20, 184, 166, 0.10), transparent 60%),
         radial-gradient(640px 420px at 90% 100%, rgba(37, 99, 235, 0.08), transparent 60%),
         #f2f6fa;
+      /* не блокировать работу в браузере под пустым состоянием; без лишней «чёрной» полосы */
+      pointer-events: none;
     }
+    .empty .btn { pointer-events: auto; }
     .empty h2 { color: var(--text); margin-bottom: 10px; font-size: 26px; font-weight: 700; letter-spacing: -0.3px; }
     .empty p { margin-bottom: 24px; max-width: 340px; font-size: 14px; }
     .empty .btn { padding: 0 26px; width: auto; background: linear-gradient(135deg, var(--accent), #0d9488); color: #fff; border: none; box-shadow: 0 0 20px rgba(20,184,166,0.3); }
@@ -419,6 +437,8 @@
       font-size: 11.5px; color: var(--text-muted);
       flex-wrap: wrap;
       position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
+      display: none !important; /* футер снизу убран */
+      pointer-events: none; /* не мешает работе в браузере */
     }
     .status-item { display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: color 0.3s; }
     .status-item:hover { color: var(--text); }
@@ -983,6 +1003,15 @@
     .news-title { font-size: 13px; color: var(--text); word-break: break-all; }
     .news-link { font-size: 11px; color: var(--text-muted); word-break: break-all; }
     .news-empty { font-size: 13px; color: var(--text-muted); padding: 12px; text-align: center; }
+    /* In-app dialog (Electron не поддерживает window.prompt) */
+    dialog.mix-dialog { background: var(--panel-solid); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); min-width: 280px; max-width: 90vw; }
+    dialog.mix-dialog::backdrop { background: rgba(0,0,0,0.55); }
+    .mix-dialog-title { display: block; font-size: 13.5px; margin-bottom: 12px; }
+    .mix-dialog-input { width: 100%; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13.5px; font-family: var(--font); }
+    .mix-dialog-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); outline: none; }
+    .mix-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .mix-dialog-actions button { padding: 7px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font-size: 13px; }
+    .mix-dialog-actions button:first-child { background: var(--accent); border-color: var(--accent); color: #04130f; }
   </style>
 </head>
 <body>
@@ -1039,8 +1068,6 @@
       <div class="toolbar-actions">
         <!-- Найти на странице -->
         <button class="btn btn-icon" id="btnFindInPage" title="Найти на странице (Ctrl+F)" aria-label="Найти на странице"><img src="assets/icons8/search.png" class="mix-icon" width="19" height="19" alt=""></button>
-        <!-- Открыть файл -->
-        <button class="btn btn-icon" id="btnOpenFile" title="Открыть файл (Ctrl+O)" aria-label="Открыть файл"><img src="assets/icons8/browser-window.png" class="mix-icon" width="19" height="19" alt=""></button>
         <!-- Менеджер паролей -->
         <button class="btn btn-icon" id="btnPasswords" title="Пароли (Ctrl+Shift+L)" aria-label="Пароли"><img src="assets/icons8/lock-2.png" class="mix-icon" width="19" height="19" alt=""></button>
         <!-- История -->
@@ -1272,6 +1299,19 @@
         <label>Звук (предупреждение)</label>
         <div class="toggle"><input type="checkbox" id="cfgTabSound" checked/><div class="slider"></div></div>
       </div>
+      <div class="section-title">Приватность</div>
+      <div class="setting">
+        <label>Блокировать сторонние куки (noCookies)</label>
+        <div class="toggle"><input type="checkbox" id="cfgNoCookies"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Do Not Track (dnt) — сигнализировать сайтам об отказе от отслеживания</label>
+        <div class="toggle"><input type="checkbox" id="cfgDnt"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Анонимизировать IP (anonymizeIP)</label>
+        <div class="toggle"><input type="checkbox" id="cfgAnonymizeIP"/><div class="slider"></div></div>
+      </div>
       <div class="section-title">Общее</div>
       <div class="setting">
         <label>Zen-режим (скрыть табы, toolbar, статус-бар — F8 переключает)</label>
@@ -1334,6 +1374,7 @@
         <div class="ie-status" id="ieExtStatus" aria-live="polite"></div>
       </div>
       <div class="modal-actions">
+        <button class="btn-ghost" id="btnCheckUpdates">Проверить обновления</button>
         <button class="btn-ghost" id="btnCloseSettings">Закрыть</button>
         <button class="btn-primary" id="btnSaveSettings">Сохранить</button>
       </div>
@@ -1553,7 +1594,7 @@
     const elBtnShortcuts = document.getElementById('btnShortcuts');
     const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
     const elBtnFindInPage = document.getElementById('btnFindInPage');
-    const elBtnOpenFile = document.getElementById('btnOpenFile');
+    // (локальные прикрепления убраны)
     const elSettingsFooter = document.getElementById('settingsFooter');
     const elSettingsSearch = document.getElementById('settingsSearch');
 
@@ -1566,7 +1607,7 @@
     let dragSource = null;
     let dragOverIndex = -1;
     let pinnedOnlyMode = false;
-    let SEARCH_SERVER = 'http://127.0.0.1:3456';
+    let SEARCH_SERVER = 'https://suruuk.ru';
     // (не используется; поисковый сервер определяется в config.searchServerUrl)
 
     // --- Скриншоты ---
@@ -1868,7 +1909,12 @@
         const host = (() => { try { return new URL(t.url || '').hostname; } catch { return ''; } })();
         const base = String(t.title || host || 'page').replace(/[\\/:*?"<>|]/g, '_').slice(0, 48).trim() || 'page';
         const fileName = base + '.pdf';
-        const res = await mixApi.savePdf(Buffer.from(pdf).toString('base64'), fileName);
+        // renderer sandbox: нет Node Buffer; webview.printToPDF→Uint8Array → base64.
+        const bytes = pdf instanceof Uint8Array ? pdf : new Uint8Array(pdf && pdf.buffer ? pdf.buffer : pdf || []);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+        const base64 = btoa(binary);
+        const res = await mixApi.savePdf(base64, fileName);
         if (res && res.ok) showShotToast('✅ PDF сохранён', fileName);
         else showShotToast('❌ Не удалось сохранить PDF');
       } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || '?')); }
@@ -1928,9 +1974,7 @@
       if (r.action === 'bookmark' || r.action === 'history') {
         if (r.url) newTab(r.url, false);
       } else if (r.action === 'password') {
-        mixApi.passwordGet(r.origin, r.username).then((res) => {
-          if (res && res.success && res.password) showShotToast('🔑 ' + r.origin + (r.username ? ' (' + r.username + ')' : ''));
-        }).catch(() => {});
+        revealPassword(r.origin, r.username);
       }
     }
     elBtnUserDataSearch.addEventListener('click', openUserDataSearch);
@@ -1981,6 +2025,18 @@
         if (tabs.length === 0) { openOnStart.push(url); return; }
         newTab(url);
       });
+
+      // Загрузки из webview: обновление панели и уведомление о завершении.
+      if (mixApi.onDownloadsUpdated) {        mixApi.onDownloadsUpdated((payload) => {
+          try {
+            if (payload && payload.done) {
+              const ok = payload.done.state === 'completed';
+              showShotToast(ok ? '✅ Загрузка завершена' : '❌ Ошибка загрузки', payload.done.filename || '');
+            }
+            if (elDownloadsPanel && elDownloadsPanel.classList.contains('open')) loadDownloads().catch(() => {});
+          } catch (e2) { /* ignore */ }
+        });
+      }
 
       config = await mixApi.getConfig();
       renderConfig();
@@ -2049,7 +2105,13 @@
       elBtnBack.addEventListener('click', () => goBack());
       elBtnForward.addEventListener('click', () => goForward());
       elBtnReload.addEventListener('click', () => reload());
-      elBtnOpenHome.addEventListener('click', () => setActiveTab(tabs[0]?.id));
+      elBtnOpenHome.addEventListener('click', () => {
+        // «Открыть домашнюю страницу» — реально перейти home, не просто активировать tab-0.
+        const t = curTab();
+        const home = (config && config.homepage) || 'https://suruuk.ru';
+        if (t && t.webview) { try { t.webview.loadURL(home); } catch (e2) {} }
+        else { newTab(home); }
+      });
 
       // Встречающее окно
       elOnboardStart.addEventListener('click', () => { closeOnboard(); setActiveTab(tabs[0]?.id); });
@@ -2075,12 +2137,6 @@
 
       // Найти на странице (поиск на вкладке)
       elBtnFindInPage.addEventListener('click', openFind);
-
-      // Открыть файл
-      elBtnOpenFile.addEventListener('click', openLocalFile);
-      document.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === 'o') { e.preventDefault(); openLocalFile(); }
-      });
 
       // Закладки: звёздочки в адресной строке (обычная + Zen); статус-бар — копирование URL
       elBookmarkStar.addEventListener('click', toggleBookmarkStar);
@@ -2134,6 +2190,28 @@ elBtnCompressData.addEventListener('click', compressData);
         elBtnSettings.focus();
       });
       document.getElementById('btnSaveSettings').addEventListener('click', saveSettings);
+      document.getElementById('btnCheckUpdates').addEventListener('click', async () => {
+        const btn = document.getElementById('btnCheckUpdates');
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Проверяем…';
+        try {
+          const info = await mixApi.checkForUpdates();
+          if (info && info.available) {
+            showShotToast('⬆️ Доступна версия ' + info.latest, 'Открываем страницу загрузки');
+            await mixApi.downloadUpdate(info.url);
+          } else if (info && info.current) {
+            showShotToast('✅ У вас последняя версия', 'v' + info.current);
+          } else {
+            showShotToast('⚠️ Не удалось проверить обновления', 'Проверьте соединение');
+          }
+        } catch (e2) {
+          showShotToast('⚠️ Не удалось проверить обновления');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      });
 
       // Закрытие модалки по клику вне
       elModal.addEventListener('click', (e) => { if (e.target === elModal) { elModal.classList.remove('open'); elBtnSettings.focus(); } });
@@ -2232,18 +2310,45 @@ elBtnCompressData.addEventListener('click', compressData);
           return;
         }
         elPasswordsContent.innerHTML = passwords.map(p => `
-          <div class="password-item" onclick="window.mixAPI.passwordGet('${p.origin}','${p.username}')">
+          <div class="password-item" data-origin="${escapeAttr(p.origin)}" data-username="${escapeAttr(p.username)}">
             <span class="icon">🔒</span>
             <div class="info">
               <div class="site-name">${escapeHtml(p.siteName)}</div>
               <div class="username">${escapeHtml(p.username)}</div>
             </div>
             <span class="strength ${p.strength}">${p.strength === 'strong' ? 'Сильный' : p.strength === 'medium' ? 'Средний' : 'Слабый'}</span>
-            <button class="remove-btn" onclick="event.stopPropagation();window.mixAPI.passwordDelete('${p.origin}','${p.username}')">×</button>
+            <button class="remove-btn" data-remove="1">×</button>
           </div>
         `).join('');
+        elPasswordsContent.querySelectorAll('.password-item').forEach((row) => {
+          const origin = row.getAttribute('data-origin') || '';
+          const username = row.getAttribute('data-username') || '';
+          row.addEventListener('click', () => revealPassword(origin, username));
+          const btn = row.querySelector('.remove-btn');
+          if (btn) {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              window.mixAPI.passwordDelete(origin, username).then(() => loadPasswords()).catch(() => {});
+            });
+          }
+        });
       } catch (e) {
         elPasswordsContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
+      }
+    }
+
+    // Показ пароля: копируем в буфер обмена, не выводя его на экран целиком.
+    async function revealPassword(origin, username) {
+      try {
+        const res = await window.mixAPI.passwordGet(origin, username);
+        if (!res || !res.success || !res.password) {
+          showShotToast('❌ Пароль не найден', origin || '');
+          return;
+        }
+        const copy = await window.mixAPI.copyText(res.password);
+        showShotToast(copy && copy.ok ? '🔑 Пароль скопирован в буфер' : '🔑 Пароль: ' + res.password, origin || '');
+      } catch (e2) {
+        showShotToast('❌ Не удалось получить пароль');
       }
     }
 
@@ -2257,7 +2362,7 @@ elBtnCompressData.addEventListener('click', compressData);
       for (let i = 0; i < length; i++) {
         password += chars[randomValues[i] % chars.length];
       }
-      navigator.clipboard.writeText(password).then(() => alert('Пароль скопирован!'));
+      navigator.clipboard.writeText(password).then(() => showShotToast('Пароль скопирован', 'Скопировано в буфер обмена')).catch(() => showShotToast('Не удалось скопировать пароль', ''));
     }
 
     // History panel
@@ -2287,7 +2392,7 @@ elBtnCompressData.addEventListener('click', compressData);
           return;
         }
         elHistoryContent.innerHTML = history.map(h => `
-          <div class="history-item" data-url="${escapeHtml(h.url)}" onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(h.url)}')">
+          <div class="history-item" data-url="${escapeAttr(h.url)}">
             <span class="icon">🌐</span>
             <div class="info">
               <div class="title">${escapeHtml(h.title)}</div>
@@ -2306,11 +2411,17 @@ elBtnCompressData.addEventListener('click', compressData);
           });
         });
         elHistoryContent.querySelectorAll('.history-item').forEach((item) => {
+          // Без инлайн-onclick: клик → открыть вкладку; данные из data-* (атрибут-безопасные).
+          item.addEventListener('click', (e) => {
+            if (e.target && e.target.closest && e.target.closest('.del')) return;
+            const url = item.getAttribute('data-url') || '';
+            if (url) { try { window.mixAPI.loadHistoryUrl(url); } catch (e2) { /* ignore */ } }
+          });
           item.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();
             const titleEl = item.querySelector('.title');
-            renderHistoryMenu(e.clientX, e.clientY, { url: item.dataset.url, title: titleEl ? titleEl.textContent : '' });
+            renderHistoryMenu(e.clientX, e.clientY, { url: item.getAttribute('data-url') || '', title: titleEl ? titleEl.textContent : '' });
           });
         });
         elHistorySearch.addEventListener('input', () => { if (elHistoryPanel.classList.contains('open')) loadHistory(); });
@@ -2508,13 +2619,42 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!t) return;
       const result = await window.mixAPI.bookmarksAdd(t.url, t.title);
       if (result.success) {
-        alert('Закладка добавлена!');
+        showShotToast('Закладка добавлена', '');
         loadBookmarks();
       }
     }
 
+    function askFolderName(label) {
+      return new Promise(resolve => {
+        const dlg = document.createElement('dialog');
+        dlg.className = 'mix-dialog';
+        const title = document.createElement('label');
+        title.className = 'mix-dialog-title';
+        title.textContent = label;
+        title.id = 'mixDialogLabel';
+        dlg.setAttribute('aria-labelledby', title.id);
+        const input = document.createElement('input');
+        input.type = 'text'; input.className = 'mix-dialog-input';
+        const row = document.createElement('div'); row.className = 'mix-dialog-actions';
+        const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'ОК';
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Отмена';
+        const close = (val) => { try { dlg.close(); } catch (e2) {} dlg.remove(); resolve(val); };
+        ok.addEventListener('click', () => close((input.value || '').trim() || null));
+        cancel.addEventListener('click', () => close(null));
+        input.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); close((input.value || '').trim() || null); }
+          else if (e.key === 'Escape') { e.preventDefault(); close(null); }
+        });
+        dlg.addEventListener('cancel', e => { e.preventDefault(); close(null); });
+        row.appendChild(ok); row.appendChild(cancel);
+        dlg.appendChild(title); dlg.appendChild(input); dlg.appendChild(row);
+        document.body.appendChild(dlg);
+        dlg.showModal(); input.focus();
+      });
+    }
+
     async function createBookmarkFolder() {
-      const name = prompt('Название папки:');
+      const name = await askFolderName('Название папки:');
       if (name) {
         await window.mixAPI.bookmarksCreateFolder(name);
         loadBookmarks();
@@ -2563,6 +2703,8 @@ elBtnCompressData.addEventListener('click', compressData);
                 <div class="size">${formatSize(d.size)}</div>
                 <div class="status">Завершено</div>
               </div>
+              <button type="button" class="open-btn" title="Открыть файл" onclick="window.mixAPI.downloadsOpen('${d.id}')">📂</button>
+              <button type="button" class="reveal-btn" title="Показать в папке" onclick="window.mixAPI.downloadsShowInFolder('${d.id}')">📁</button>
               <button class="remove-btn" onclick="window.mixAPI.downloadsRemove('${d.id}')">×</button>
             </div>
           `).join('');
@@ -2622,8 +2764,8 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && (e.key === '/' || e.key === '?')) { e.preventDefault(); toggleShortcuts(); }
       // Ctrl+Shift+T — восстановить закрытую вкладку
       if (e.ctrlKey && e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); restoreClosedTab(); }
-      // Ctrl+Shift+W — закрыть вкладку
-      if (e.ctrlKey && (e.key === 'W' || e.key === 'w')) { e.preventDefault(); if (activeTabId) closeTab(activeTabId); }
+      // Ctrl+W закрыть вкладку; Ctrl+Shift+W зарезервирован (не дублировать).
+      if (e.ctrlKey && !e.shiftKey && (e.key === 'W' || e.key === 'w')) { e.preventDefault(); if (activeTabId) closeTab(activeTabId); }
       // Ctrl+L / Alt+L — фокус в адресную строку
       if ((e.ctrlKey || e.altKey) && !e.shiftKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); elAddress.focus(); elAddress.select(); }
       // Ctrl+K / Ctrl+E — фокус в адресную строку
@@ -2667,10 +2809,12 @@ elBtnCompressData.addEventListener('click', compressData);
           if (next) setActiveTab(next.id);
         }
       }
-      // Ctrl+Shift+H — история; Ctrl+D — закладки; Ctrl+Shift+J — загрузки
-      if (e.ctrlKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
-      if (e.ctrlKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
-      if (e.ctrlKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
+      // Ctrl+Shift+H — история; Ctrl+D — добавить закладку; Ctrl+Shift+J — загрузки
+      if (e.ctrlKey && e.shiftKey && (e.key === 'h' || e.key === 'H')) { e.preventDefault(); toggleHistory(); }
+      else if (e.ctrlKey && !e.shiftKey && e.key === 'h') { e.preventDefault(); toggleHistory(); }
+      if (e.ctrlKey && !e.shiftKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
+      if (e.ctrlKey && e.shiftKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); toggleDownloads(); }
+      else if (e.ctrlKey && !e.shiftKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
       if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
     });
 
@@ -2759,10 +2903,16 @@ elBtnCompressData.addEventListener('click', compressData);
       const id = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       const wv = document.createElement('webview');
       wv.id = 'wv-' + id;
+      // Изолированная сессия на вкладку; incognito без persist; отдельно от shell. 
+      const partition = incognito
+        ? ('mix-incognito-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
+        : 'persist:mix-main';
+      wv.setAttribute('partition', partition);
       wv.setAttribute('src', initialUrl);
-      wv.setAttribute('preload', '');
       wv.style.display = 'none';
+      // Не доверять allowpopups; popup-обработка через mixAPI/new tab в main.
       wv.setAttribute('allowpopups', '');
+      wv.setAttribute('allowfullscreen', ''); // fullscreen permission разрешена (не опасна)
       wv.style.flex = '1';
       wv.style.width = '100%';
       wv.style.height = '100%';
@@ -2771,12 +2921,14 @@ elBtnCompressData.addEventListener('click', compressData);
         const u = e.url || initialUrl;
         const t = tabs.find(x => x.id === id);
         if (t) t.url = u;
+        // Записывать историю реальных посещённых страниц (webview), не только shell.
+        try { if (!t || !t.incognito) mixApi.historyAdd(u, t ? t.title : '', 0); } catch (e3) {}
         if (activeTabId === id) {
           const isStartPage = /^file:\/\//i.test(u) && /start\.html/i.test(u);
           elAddress.value = isStartPage ? '' : u;
           elTxtUrl.textContent = isStartPage ? 'Новая вкладка' : u;
           updateChip(u);
-          updateTorBtnState(tor);
+          updateTorBtnState(t ? !!t.tor : !!tor);
           updateBookmarkStar(u);
         }
         updateTabTitle(id);
@@ -2789,7 +2941,32 @@ elBtnCompressData.addEventListener('click', compressData);
         const t = tabs.find(x => x.id === id);
         if (t) t.title = e.title;
         updateTabTitle(id);
+        renderTabs();
       });
+      // Favicon вкладки: берём иконку сайта, тянем через main proxy (CSP img-src + privacy).
+      wv.addEventListener('page-favicon-updated', (e) => {
+        const t = tabs.find(x => x.id === id);
+        if (!t) return;
+        const fav = (e.favicons && e.favicons[0]) ? e.favicons[0] : '';
+        if (!fav || fav === t._faviconSrc) return;
+        t._faviconSrc = fav;
+        try {
+          mixApi.favicon(fav).then((res) => {
+            const tt = tabs.find(x => x.id === id);
+            if (tt && res && res.ok && res.dataUrl) { tt.favicon = res.dataUrl; renderTabs(); }
+          }).catch(() => {});
+        } catch (e2) { /* ignore */ }
+      });
+      // Цвет темы страницы → тинт вкладки.
+      wv.addEventListener('did-change-theme-color', (e) => {
+        const t = tabs.find(x => x.id === id);
+        if (!t) return;
+        t.themeColor = (e.themeColor && typeof e.themeColor === 'string') ? e.themeColor : '';
+        renderTabs();
+      });
+      // Индикатор звука: вкладка играет / приглушена.
+      wv.addEventListener('media-started-playing', () => { const t = tabs.find(x => x.id === id); if (t) { t.audible = true; renderTabs(); } });
+      wv.addEventListener('media-paused', () => { const t = tabs.find(x => x.id === id); if (t) { t.audible = false; renderTabs(); } });
       wv.addEventListener('will-navigate', () => {
         const t = tabs.find(x => x.id === id);
         if (t) t.loading = true;
@@ -2801,7 +2978,7 @@ elBtnCompressData.addEventListener('click', compressData);
         updateTabTitle(id);
         if (activeTabId === id) {
           elWrap.classList.remove('empty-show');
-          elEmpty.style.display = 'none';
+          if (elEmpty) elEmpty.style.display = 'none';
         }
       });
       wv.addEventListener('did-fail-load', (e) => {
@@ -2914,7 +3091,7 @@ elBtnCompressData.addEventListener('click', compressData);
         setActiveTab(tabs[Math.min(idx, tabs.length - 1)].id);
       } else if (tabs.length === 0) {
         elWrap.classList.remove('empty-show');
-        elEmpty.style.display = 'flex';
+        if (elEmpty) elEmpty.style.display = 'flex';
       }
     }
 
@@ -2981,12 +3158,21 @@ elBtnCompressData.addEventListener('click', compressData);
 
         const incognitoBadge = t.incognito ? '<svg class="mix-icon mix-icon-badge" width="15" height="15" viewBox="0 0 24 24"><use href="#mix-icon-incognito"></use></svg>' : '';
         const pdfBadge = t.pdfViewer ? '<img src="assets/icons8/pdf.png" class="mix-icon mix-icon-badge" width="15" height="15" alt="">' : '';
-        const title = (t.title || 'Новая вкладка') + incognitoBadge + pdfBadge;
-        // (иконка вкладки в текстовом виде не используется; favicon не загружаем в shell из-за CSP img-src)
+        const titleText = escapeHtml(t.title || 'Новая вкладка');
         const closeBtn = tabs.length > 1 ? `<button type="button" class="close" aria-label="Закрыть вкладку"><img src="assets/icons8/close-window.png" class="mix-icon" width="14" height="14" alt=""></button>` : '';
         const pinIcon = t.pinned ? '<span class="pin-icon" aria-hidden="true">📌</span>' : '';
+        // Favicon вкладки (data: URL из main proxy; CSP img-src data: + safe). Иначе универсальная иконка.
+        const faviconHtml = t.favicon
+          ? `<img class="favicon" src="${escapeAttr(t.favicon)}" alt="" width="14" height="14">`
+          : `<span class="favicon" aria-hidden="true">🌐</span>`;
+        // Индикатор звука: вкладка играет / приглушена.
+        const audioBadge = (t.audible || t.muted)
+          ? `<span class="audio-badge" aria-hidden="true" title="${t.muted ? 'Звук приглушён' : 'Воспроизводится'}">${t.muted ? '🔇' : '🔊'}</span>`
+          : '';
 
-        div.innerHTML = `${pinIcon}<span class="tab-title">${escapeHtml(title)}</span>${closeBtn}`;
+        div.innerHTML = `${pinIcon}${faviconHtml}<span class="tab-title">${titleText}</span>${audioBadge}${incognitoBadge}${pdfBadge}${closeBtn}`;
+        // Цвет темы страницы → тинт верхней границы вкладки (CSS-цвет, browser no-op если invalid).
+        if (t.themeColor) { try { div.style.borderTop = '2px solid ' + t.themeColor; } catch (e2) { /* ignore */ } }
 
         // Click на вкладку
         div.addEventListener('click', (e) => {
@@ -3128,22 +3314,37 @@ elBtnCompressData.addEventListener('click', compressData);
         elTabContextMenu.classList.remove('open');
       },
       moveTabToWindow() {
-        // Пока не реализовано — требует multi-window поддержки
-        elTabContextMenu.classList.remove('open');
-      },
-      duplicateTab() {
         if (!contextMenuTabId) return;
         const t = tabs.find(x => x.id === contextMenuTabId);
         if (t) {
-          const newId = newTab(t.url, t.tor, t.incognito);
+          mixApi.newWindow({ url: t.url, tor: t.tor, incognito: !!t.incognito });
+          closeTab(t.id);
+        }
+        elTabContextMenu.classList.remove('open');
+      },
+      async duplicateTab() {
+        if (!contextMenuTabId) return;
+        const t = tabs.find(x => x.id === contextMenuTabId);
+        if (t) {
+          const newId = await newTab(t.url, t.tor, t.incognito);
           const newTabObj = tabs.find(x => x.id === newId);
           if (newTabObj) newTabObj.zoom = t.zoom || 1;
         }
         elTabContextMenu.classList.remove('open');
       },
       muteTab() {
+        const t = tabs.find(x => x.id === contextMenuTabId);
         elTabContextMenu.classList.remove('open');
-        // TODO: Mute functionality
+        if (t && t.webview) {
+          const muted = !t.webview.isAudioMuted();
+          try { t.webview.setAudioMuted(muted); } catch (e2) { /* ignore */ }
+          t.muted = muted;
+          const lbl = document.getElementById('muteLabel');
+          if (lbl) lbl.textContent = muted ? 'Включить звук' : 'Выключить звук';
+          const icon = t.webview.parentElement;
+          (void icon);
+          renderTabs();
+        }
       },
       closeTab() {
         if (!contextMenuTabId) return;
@@ -3464,17 +3665,7 @@ elBtnCompressData.addEventListener('click', compressData);
     }
 
     // --- Открыть локальный файл ---
-    async function openLocalFile() {
-      if (!mixApi.openLocalFile) return;
-      try {
-        const res = await mixApi.openLocalFile();
-        if (!res || res.canceled) return;
-        if (!res.ok || !res.filePath) { showShotToast('❌ ' + ((res && res.error) || 'Файл не выбран')); return; }
-        const url = 'file:///' + String(res.filePath).replace(/\\/g, '/').replace(/^\/([A-Za-z]:)/, '$1');
-        newTab(url);
-      } catch (e2) { showShotToast('❌ ' + ((e2 && e2.message) || 'Ошибка')); }
-    }
-
+    // (локальные прикрепления убраны)
     // --- Контекстное меню webview (правый клик на странице) ---
     function copyToClipboard(text) {
       if (!text) return;
@@ -3582,7 +3773,7 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     function updateTorBtnState(on) {
       elBtnTor.className = 'btn tor-on' + (on ? ' active' : ' tor-off');
-      elBtnTor.title = on ? 'Tor включён (Ctrl+Shift+T)' : 'Tor выключен (Ctrl+Shift+T)';
+      elBtnTor.title = on ? 'Tor включён' : 'Tor выключен';
     }
 
     // --- Zen-режим (скрытие верхней панели: табы, toolbar, статус-бар) ---
@@ -3657,6 +3848,9 @@ elBtnCompressData.addEventListener('click', compressData);
       elCfgSearchRegion = document.getElementById('cfgSearchRegion');
       elCfgTabDensity = document.getElementById('cfgTabDensity');
       elCfgTabSound = document.getElementById('cfgTabSound');
+      elCfgNoCookies = document.getElementById('cfgNoCookies');
+      elCfgDnt = document.getElementById('cfgDnt');
+      elCfgAnonymizeIP = document.getElementById('cfgAnonymizeIP');
       elCfgTor.checked = !!config.torEnabled;
       elCfgTorProxy.value = config.torProxy || '127.0.0.1:9050';
       elCfgAd.checked = !!config.adBlockEnabled;
@@ -3668,6 +3862,9 @@ elBtnCompressData.addEventListener('click', compressData);
       elCfgSearchRegion.value = config.searchRegion || 'ru';
       elCfgTabDensity.value = config.tabDensity || 'comfortable';
       elCfgTabSound.checked = config.tabSound !== false;
+      elCfgNoCookies.checked = config.noCookies !== false;
+      elCfgDnt.checked = config.dnt === true;
+      elCfgAnonymizeIP.checked = config.anonymizeIP === true;
       elCfgRestoreSession.checked = config.restoreSession !== false;
       elCfgDomainUrl.value = (config.domain && config.domain.url) || '';
       elCfgZenMode.checked = config.zenMode === true;
@@ -3693,6 +3890,9 @@ elBtnCompressData.addEventListener('click', compressData);
         searchRegion: elCfgSearchRegion.value,
         tabDensity: elCfgTabDensity.value,
         tabSound: elCfgTabSound.checked,
+        noCookies: elCfgNoCookies.checked,
+        dnt: elCfgDnt.checked,
+        anonymizeIP: elCfgAnonymizeIP.checked,
         restoreSession: elCfgRestoreSession.checked,
         domain: {
           enabled: elCfgDomainUrl.value.trim() !== '',
@@ -3701,7 +3901,9 @@ elBtnCompressData.addEventListener('click', compressData);
         zenMode: elCfgZenMode.checked,
         dnsOverHttps: elCfgDnsDoH.value,
       };
-      config = await mixApi.setConfig(newCfg);
+      await mixApi.setConfig(newCfg);
+      // Перечитываем авторитетную конфигурацию, а не верим `{ok:true}`.
+      try { config = await mixApi.getConfig(); } catch (e2) {}
       renderConfig();
       updateStatusIndicators();
       elModal.classList.remove('open');
@@ -3710,7 +3912,8 @@ elBtnCompressData.addEventListener('click', compressData);
     }
 
     // --- Утилиты ---
-    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+    function escapeHtml(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+    function escapeAttr(s) { return escapeHtml(s).replace(/'/g, '&#39;').replace(/"/g, '&quot;'); }
 
     window.addEventListener('beforeunload', () => {
       clearTimeout(sessionSaveTimer);

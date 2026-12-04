@@ -1,4 +1,4 @@
-const http = require('node:http');
+const https = require('node:https');
 const qs = require('node:querystring');
 const config = require('./config');
 
@@ -13,8 +13,8 @@ function qExternal(api, q) {
     const h = EXTERNAL[api];
     if (!h) return reject(new Error('no such api'));
     const u = new URL('https://' + api + '.com/search');
-    u.search = qs.stringify({q: encodeURIComponent(q), format: 'json'});
-    const req = http.request({hostname: u.hostname, path: u.pathname + u.search, method: 'GET', headers: {'Accept': 'application/json'}}, (r) => {
+    u.search = qs.stringify({q: q, format: 'json'});
+    const req = https.request({hostname: u.hostname, path: u.pathname + u.search, method: 'GET', headers: {'Accept': 'application/json'}}, (r) => {
       let d = '';
       r.on('data', c => d += c);
       r.on('end', () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });

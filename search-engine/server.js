@@ -27,6 +27,12 @@ const { getRelatedSearches, getTrendingQueries, recordQuery } = require('./relat
 const { searchAnalytics, analyticsMiddleware } = require('./search-analytics');
 const { qExternal, norm } = require('./external-apis');
 
+const POPULAR_QUERIES = [
+  'наука и космос', 'технологии', 'музыка', 'путешествия', 'спорт', 'криптовалюта', 'новости',
+  'архитектура', 'фотография', 'психология', 'еда', 'кино', 'природа', 'горы и север', 'литература',
+  'искусство', 'история', 'игры', 'здоровье', 'экономика'
+];
+
 const app = express();
 app.set('trust proxy', true); // Доверяем X-Forwarded-For от nginx (анонимизация клиентов)
 app.use(helmet({
@@ -204,6 +210,7 @@ app.get('/search', (req, res) => {
 // API: поиск (с кэшированием)
 app.get('/api/search', async (req, res) => {
   try {
+    const t0 = Date.now();
     const { q, region, limit, offset, safe } = req.query;
     if (!q || q.trim().length === 0) {
       return res.json({
@@ -215,6 +222,7 @@ app.get('/api/search', async (req, res) => {
         instantAnswer: null,
         safe: safe || config.SAFE_SEARCH_DEFAULT,
         spellCheck: null,
+        searchTimeMs: Date.now() - t0,
       });
     }
 
@@ -272,6 +280,7 @@ app.get('/api/search', async (req, res) => {
     results.related = related;
 
     res.set('X-Cache', 'MISS');
+    results.searchTimeMs = Date.now() - t0;
     searchCache.set(results.query, results.region, lim, off, results.safe, results);
     diskCache.set(results.query, results.region, lim, off, results.safe, results);
 
@@ -285,12 +294,16 @@ app.get('/api/search', async (req, res) => {
 // API: поиск через внешние поисковые системы (Brave, DuckDuckGo, Яндекс)
 app.get('/api/search/external', async (req, res) => {
   try {
-    const { q, api } = req.query;
+    const { q, api, region, safeMode } = req.query;
     if (!q || q.trim().length === 0) return res.json({ query: '', results: [], total: 0, external: false });
+    const externalApis = require('./external-apis');
+    const EXTERNAL = externalApis.EXTERNAL || {};
     if (!api || !EXTERNAL[api]) return res.status(400).json({ error: 'Invalid API specified' });
 
-    const result = await searchExternalApi(q.trim(), { region: region || config.DEFAULT_REGION, safe: safeMode });
-    res.json(result);
+    const raw = await qExternal(api, q.trim());
+    const normalized = norm(raw, api);
+    const results = Array.isArray(normalized) ? normalized : (normalized ? [normalized] : []);
+    res.json({ query: q.trim(), results, total: results.length, external: true, region: region || config.DEFAULT_REGION, safeMode: safeMode || 'moderate', api });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'external search failed' });
@@ -331,6 +344,14 @@ app.get('/api/suggest', (req, res) => {
         suggestions.add(p.title.toLowerCase());
       }
       if (suggestions.size >= 12) break;
+    }
+
+    if (suggestions.size === 0) {
+      const q = String(q || '').trim().toLowerCase();
+      for (const pq of POPULAR_QUERIES) {
+        if (pq.includes(q)) suggestions.add(pq);
+        if (suggestions.size >= 6) break;
+      }
     }
 
     res.json(Array.from(suggestions).slice(0, 8));

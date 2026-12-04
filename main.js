@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents, net } = require('electron');
 const path = require('node:path');
 const https = require('node:https');
 const tls = require('node:tls');
@@ -221,7 +221,7 @@ const CONFIG_DEFAULTS = {
   trackerBlockEnabled: true,
   forceHttps: true,
   // Публичный прод-деплой MIX Browser (MIX Search на https://suruuk.ru)
-  homepage: '',
+  homepage: 'https://suruuk.ru',
   searchServerUrl: 'https://suruuk.ru',
   searchEnabled: true,
   searchSafeSearch: 'moderate',
@@ -243,7 +243,7 @@ function getAppUrl() {
 
 // Встроенная стартовая страница (светлая, работает офлайн, без поискового сервера)
 function getStartPageUrl() {
-  const server = String(get('searchServerUrl') || 'http://127.0.0.1:3456').trim().replace(/\/+$/, '');
+  const server = String(get('searchServerUrl') || 'https://suruuk.ru').trim().replace(/\/+$/, '');
   const url = pathToFileURL(path.join(__dirname, 'start.html'));
   url.searchParams.set('server', server);
   const domainCfg = get('domain');
@@ -257,7 +257,7 @@ function getHomepageUrl() {
   const custom = String(get('homepage') || '').trim();
   // Старый дефолт (поисковый сервер) больше не считается настройкой пользователя
   if (!custom || custom === 'http://127.0.0.1:3456/' || custom === 'http://127.0.0.1:3456') {
-    return getStartPageUrl();
+    return 'https://suruuk.ru'; // встроенная домашняя ссылка suruuk.ru, а не file:// start.html
   }
   return custom;
 }
@@ -286,6 +286,41 @@ function get(key, def) {
 }
 function set(key, value) {
   store.set(key, value);
+}
+
+// Сенситивные IPC (пароли/экспорт) разрешены только оболочке браузера,
+// а не произвольной странице внутри webview.
+function isTrustedShellSender(event) {
+  try {
+    const frameUrl = (event && event.senderFrame && event.senderFrame.url) || '';
+    if (!frameUrl) return false;
+    if (frameUrl.startsWith('file://')) return true;
+    const shellUrl = getShellUrl();
+    return !!shellUrl && (frameUrl === shellUrl || frameUrl.startsWith(shellUrl));
+  } catch {
+    return false;
+  }
+}
+
+// --- Модель разрешений per-site (вместо blanket-deny) ---
+// Безопасный default: всё запрещено; fullscreen разрешён всегда; права выдаются per origin+permission.
+function normalizeOrigin(origin) {
+  try { return new URL(origin).origin; } catch { return ''; }
+}
+function isPermissionGranted(origin, permission) {
+  if (permission === 'fullscreen') return true; // fullscreen не опасен для приватности
+  const o = normalizeOrigin(origin);
+  if (!o) return false;
+  const sp = get('sitePermissions', {}) || {};
+  return !!(sp[o] && sp[o][permission] === true);
+}
+function setSitePermission(origin, permission, granted) {
+  const o = normalizeOrigin(origin);
+  if (!o || !permission) return false;
+  const sp = { ...(get('sitePermissions', {}) || {}) };
+  sp[o] = { ...(sp[o] || {}), [permission]: !!granted };
+  set('sitePermissions', sp);
+  return true;
 }
 
 // Корректный URL для вкладки браузера (http/https/about/file) — отсекает мёртвые домены
@@ -366,9 +401,8 @@ async function extractCrx(crxBuf, destDir) {
   const tmpZip = path.join(destDir + '.zip');
   fs.writeFileSync(tmpZip, crxBuf.slice(8 + header.headerLength));
   const extract = require('extract-zip');
-  await new Promise((resolve, reject) => {
-    extract(tmpZip, { dir: destDir }, (err) => err ? reject(err) : resolve());
-  });
+  // extract-zip v2: Promise API, без callback.
+  await extract(tmpZip, { dir: destDir });
   fs.rmSync(tmpZip, { force: true });
 }
 
@@ -651,7 +685,7 @@ function createTabFromLink(win, url) {
 
   // Если есть активное окно — добавляем вкладку
   const ses = win.webContents.session;
-  setupWebRequestFilter(ses);
+  configureSession(ses);
 
   // Добавляем вкладку в Map окон
   const wcId = win.webContents.id;
@@ -670,22 +704,16 @@ function createTabFromLink(win, url) {
 function createWindow(options = {}) {
   const { url, tor = false, incognito = false } = options;
 
-  // Инкогнито — эфемерная сессия: без диска, без cookies, без истории
+  // Инкогнито — эфемерная сессия: без диска, без cookies, без истории.
+  // Обычные окна и вкладки используют одну общую сессию (как в настоящем браузере).
   const partition = incognito
     ? 'mix-incognito-' + Date.now() + Math.random()
-    : 'persist:mix-' + Date.now() + Math.random();
+    : 'persist:mix-main';
   const ses = session.fromPartition(partition, {
     cache: incognito ? false : true,
   });
 
-  setupWebRequestFilter(ses);
-
-  if (tor || get('torEnabled')) {
-    ses.setProxy({
-      proxyRules: `socks5://${get('torProxy')}`,
-      proxyBypassRules: '<local>',
-    });
-  }
+  configureSession(ses);
 
   const { width, height, maximized } = get('windowState');
 
@@ -696,6 +724,7 @@ function createWindow(options = {}) {
     y: options.y || undefined,
     maximized: maximized || options.maximized || false,
     show: false,
+    icon: path.join(__dirname, IS_WINDOWS ? 'assets/icon.ico' : 'assets/icon.png'),
     titleBarStyle: IS_WINDOWS || IS_LINUX ? 'default' : 'hidden',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -788,7 +817,7 @@ function createWindow(options = {}) {
     if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
       const currentUrl = win.webContents.getURL();
       // Считаем ссылку результатом поиска: на домене поиска ИЛИ та же ссылка, что и у текущей
-      const searchServer = get('searchServerUrl') || 'http://127.0.0.1:3456';
+      const searchServer = get('searchServerUrl') || 'https://suruuk.ru';
       const isSearchResult = url === currentUrl || url.startsWith(searchServer);
       if (isSearchResult) {
         // Навигируем текущую вкладку
@@ -829,8 +858,8 @@ function createWindow(options = {}) {
 
   win.webContents.on('render-process-gone', (e, details) => {
     console.log('[WARN] Render process died:', details.reason);
-    // Пытаемся восстановить окно
-    if (details.reason === 'clean-exit' && !win.isDestroyed()) {
+    // Пытаемся восстановить окно при аварийном завершении рендерера, а не clean-exit.
+    if ((details.reason === 'crashed' || details.reason === 'killed') && !win.isDestroyed()) {
       try {
         win.loadURL(getHomepageUrl());
       } catch {}
@@ -867,6 +896,7 @@ function setupWebRequestFilter(ses) {
     ...(get('adBlockEnabled') ? AD_BLOCK_LIST : []),
     ...(get('trackerBlockEnabled') ? TRACKER_BLOCK_LIST : []),
   ];
+  if (!blockList.length) return;
 
   ses.webRequest.onBeforeRequest(
     {
@@ -876,6 +906,107 @@ function setupWebRequestFilter(ses) {
       callback({ cancel: true });
     }
   );
+}
+
+// --- Единая настройка сессии: блокировки, Tor, приватность, загрузки ---
+const configuredSessions = new WeakSet();
+const knownSessions = new Set();
+
+function applyProxy(ses) {
+  if (!ses) return;
+  try {
+    if (get('torEnabled')) {
+      ses.setProxy({ proxyRules: `socks5://${get('torProxy')}`, proxyBypassRules: '<local>' }).catch(() => {});
+    } else {
+      ses.setProxy({ mode: 'direct' }).catch(() => {});
+    }
+  } catch { /* ignore */ }
+}
+
+function installPrivacyHeaders(ses) {
+  try {
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+      const headers = { ...(details.requestHeaders || {}) };
+      if (get('dnt')) {
+        headers['DNT'] = '1';
+        headers['Sec-GPC'] = '1';
+      }
+      if (get('noCookies')) {
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() === 'cookie') delete headers[key];
+        }
+      }
+      callback({ requestHeaders: headers });
+    });
+    ses.webRequest.onHeadersReceived((details, callback) => {
+      const headers = { ...(details.responseHeaders || {}) };
+      if (get('noCookies')) {
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() === 'set-cookie') delete headers[key];
+        }
+      }
+      callback({ responseHeaders: headers });
+    });
+  } catch { /* ignore */ }
+}
+
+function broadcastToShells(channel, payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    try {
+      if (!win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+        win.webContents.send(channel, payload);
+      }
+    } catch { /* ignore */ }
+  }
+}
+
+function attachDownloadHandler(ses) {
+  try {
+    ses.on('will-download', (event, item) => {
+      let entry;
+      try {
+        entry = downloads.addDownload(item.getURL(), item.getFilename(), item.getTotalBytes());
+        downloads.updateProgress(entry.id, 0, 'downloading');
+      } catch { return; }
+      const total = item.getTotalBytes();
+      item.on('updated', (e, state) => {
+        if (state !== 'progressing') return;
+        const received = item.getReceivedBytes();
+        const percent = total > 0 ? Math.round((received / total) * 100) : 0;
+        downloads.updateProgress(entry.id, percent, 'downloading');
+        broadcastToShells('downloads:updated', downloads.getActiveDownloads());
+      });
+      item.once('done', (e, state) => {
+        const ok = state === 'completed';
+        downloads.updateProgress(entry.id, ok ? 100 : 0, ok ? 'complete' : 'error');
+        try { downloads.setSavePath(entry.id, item.getSavePath()); } catch { /* ignore */ }
+        broadcastToShells('downloads:updated', {
+          active: downloads.getActiveDownloads(),
+          completed: downloads.getCompletedDownloads(),
+          done: { id: entry.id, filename: item.getFilename(), state },
+        });
+      });
+    });
+  } catch { /* ignore */ }
+}
+
+function configureSession(ses) {
+  if (!ses) return;
+  if (!configuredSessions.has(ses)) {
+    configuredSessions.add(ses);
+    knownSessions.add(ses);
+    setupWebRequestFilter(ses);
+    installPrivacyHeaders(ses);
+    attachDownloadHandler(ses);
+  }
+  applyProxy(ses);
+}
+
+// Переприменить настройки ко всем известным сессиям (например, после смены Tor/приватности).
+function reapplySessionSettings() {
+  for (const ses of knownSessions) {
+    try { configureSession(ses); } catch { /* ignore */ }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -907,6 +1038,45 @@ if (!gotTheLock) {
   app.whenReady().then(() => {
     // Расширения — загрузка из userData (defaultSession)
     loadExtensionsForSession(session.defaultSession).catch(() => {});
+    // Ad/tracker blocking, Tor, приватность и загрузки — на всех сессиях.
+    try { configureSession(session.defaultSession); } catch (e2) {}
+    // Защита webview / webContents (гостевые страницы).
+    try {
+      app.on('web-contents-created', (event, contents) => {
+        try { configureSession(contents.session); } catch (e2) {}
+        try {
+          contents.setWindowOpenHandler(({ url }) => {
+            if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
+              createTabFromLink(BrowserWindow.fromWebContents(contents) || BrowserWindow.getAllWindows()[0], url);
+            }
+            return { action: 'deny' };
+          });
+        } catch (e2) {}
+        try {
+          // Модель разрешений per-site: default deny; fullscreen всегда; права per origin+permission.
+          contents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
+            let origin = '';
+            try {
+              origin = (details && details.requestingOrigin) || '';
+              if (!origin && wc && typeof wc.getURL === 'function') origin = new URL(wc.getURL()).origin;
+            } catch { /* ignore */ }
+            try { callback(isPermissionGranted(origin, permission)); } catch { callback(false); }
+          });
+          contents.session.setPermissionCheckHandler((wc, permission, requestingOrigin) => isPermissionGranted(requestingOrigin, permission));
+        } catch (e2) {}
+        // Webview: запрещаем опасные атрибуты.
+        contents.on('will-attach-webview', (e, webPreferences, params) => {
+          try { delete webPreferences.preload; } catch (e2) {}
+          webPreferences.nodeIntegration = false;
+          webPreferences.contextIsolation = true;
+          webPreferences.sandbox = true;
+          webPreferences.webSecurity = true;
+          webPreferences.allowRunningInsecureContent = false;
+          webPreferences.javascript = true;
+          if (params) { delete params.preload; params.allowpopups = 'false'; }
+        });
+      });
+    } catch (e2) {}
     if (IS_WINDOWS) {
       app.setAppUserModelId('com.mix.browser');
     }
@@ -982,6 +1152,12 @@ ipcMain.handle('browser:get-config', () => ({
   tabSound: get('tabSound'),
   zenMode: get('zenMode'),
   dnsOverHttps: get('dnsOverHttps'),
+  restoreSession: get('restoreSession'),
+  noCookies: get('noCookies'),
+  dnt: get('dnt'),
+  anonymizeIP: get('anonymizeIP'),
+  domain: get('domain'),
+  extensions: get('extensions'),
   platform: process.platform,
 }));
 
@@ -1001,10 +1177,17 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.zenMode !== undefined) set('zenMode', !!config.zenMode);
   if (config.dnsOverHttps !== undefined) { set('dnsOverHttps', config.dnsOverHttps); applyDnsOverHttps(); }
   if (config.firstRun !== undefined) set('firstRun', !!config.firstRun);
+  if (config.restoreSession !== undefined) set('restoreSession', !!config.restoreSession);
+  if (config.tabSound !== undefined) set('tabSound', !!config.tabSound);
+  if (config.noCookies !== undefined) set('noCookies', !!config.noCookies);
+  if (config.dnt !== undefined) set('dnt', !!config.dnt);
+  if (config.anonymizeIP !== undefined) set('anonymizeIP', !!config.anonymizeIP);
   if (config.domain !== undefined) {
     const d = config.domain || {};
     set('domain', { enabled: !!d.enabled, url: String(d.url || '').trim() });
   }
+  // Применить Tor/приватность/блокировки к уже открытым сессиям.
+  try { reapplySessionSettings(); } catch (e2) {}
   return { ok: true };
 });
 
@@ -1052,14 +1235,7 @@ ipcMain.handle('browser:clear-data', async (e, opts) => {
 
 ipcMain.handle('browser:new-window', (e, { url, tor, incognito }) => {
   try {
-    if (url) {
-      const win = BrowserWindow.getAllWindows()[0];
-      if (win) {
-        // Открываем в новой вкладке текущего окня приложения, а не в новом окне
-        win.webContents.send('open-new-tab', url);
-        return;
-      }
-    }
+    // Новое окно = новое окно; не подменяем open-new-tab в текущем окне.
     createWindow({ url, tor, incognito: !!incognito });
   } catch (e2) {
     console.error('[MAIN] Ошибка создания окна:', e2.message);
@@ -1069,27 +1245,16 @@ ipcMain.handle('browser:new-window', (e, { url, tor, incognito }) => {
 ipcMain.handle('browser:open-external', (e, url) => {
   if (!app.isReady() || BrowserWindow.getAllWindows().length === 0) return;
   try {
+    const u = new URL(url);
+    // Allowlist: только http/https — блокируем file:, data:, javascript:, mailto: и т.п.
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
     shell.openExternal(url);
   } catch (e2) {
     console.error('[MAIN] Ошибка открытия внешнего URL:', e2.message);
   }
 });
 
-ipcMain.handle('browser:open-local-file', async (e) => {
-  const win = BrowserWindow.fromWebContents(e.sender);
-  try {
-    const result = await dialog.showOpenDialog(win, {
-      title: 'Открыть файл',
-      properties: ['openFile'],
-      filters: [{ name: 'Документы', extensions: ['html', 'htm', 'pdf', 'txt'] }],
-    });
-    if (result.canceled || result.filePaths.length === 0) return { ok: false, canceled: true };
-    return { ok: true, filePath: result.filePaths[0] };
-  } catch (e2) {
-    return { ok: false, error: e2.message };
-  }
-});
-
+// (локальные прикрепления убраны)
 // Скриншот страницы/области: capturePage + сохранение в userData/screenshots + клипборд
 ipcMain.handle('browser:screenshot', async (e, { id, rect }) => {
   try {
@@ -1413,11 +1578,29 @@ function ieParseBookmarksHtml(text) {
   return rootDl.length ? parseDl(rootDl) : [];
 }
 
-ipcMain.handle('browser:export-data', (e, { kind, format, savePath }) => ieExportData(kind, format, e, savePath));
-ipcMain.handle('browser:import-data', (e, { kind, filePath }) => ieImportData(kind, e, filePath));
+ipcMain.handle('browser:export-data', (e, { kind, format, savePath }) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return ieExportData(kind, format, e, savePath);
+});
+ipcMain.handle('browser:import-data', (e, { kind, filePath }) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return ieImportData(kind, e, filePath);
+});
 ipcMain.handle('browser:history-remove-entry', (e, { url }) => {
   if (typeof url === 'string') browserHistory.removeEntry(url);
   return true;
+});
+
+// Добавить посещение из renderer (webview), а не только shell.
+ipcMain.handle('browser:history-add', (e, { url, title, duration } = {}) => {
+  try {
+    if (typeof url === 'string' && isBrowserUrl(url)) {
+      browserHistory.addVisit(url, typeof title === 'string' ? title : '', typeof duration === 'number' ? duration : 0);
+      trackVisit(url, typeof title === 'string' ? title : '');
+      return true;
+    }
+  } catch (e2) {}
+  return false;
 });
 
 ipcMain.handle('browser:tor-status', () => {
@@ -1459,7 +1642,7 @@ ipcMain.handle('browser:app-version', () => ({ version: app.getVersion(), isPack
 const { checkForUpdates, downloadUpdate, installUpdate } = require('./scripts/auto-updater');
 
 ipcMain.handle('update:check', () => checkForUpdates());
-ipcMain.handle('update:download', () => downloadUpdate());
+ipcMain.handle('update:download', (e, url) => downloadUpdate(url));
 ipcMain.handle('update:install', () => installUpdate());
 
 // --- Privacy (renderer-side panel; IPC contract) ---
@@ -1539,7 +1722,9 @@ ipcMain.handle('mobile:filesystem-read-file', async (event, filePath) => {
   }
 });
 
-ipcMain.handle('browser:save-window-state', (e, { id, state }) => {
+ipcMain.handle('browser:save-window-state', (e, arg) => {
+  // Поддерживать {id,state} и raw state.
+  const state = arg && arg.state !== undefined ? arg.state : arg;
   set('windowState', state);
   return { ok: true };
 });
@@ -1555,12 +1740,14 @@ ipcMain.handle('browser:passwords-list', () => {
 
 // Get password (requires authentication)
 ipcMain.handle('browser:password-get', (e, { origin, username }) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   const password = passwordManager.getPassword(origin, username);
   return { success: !!password, password };
 });
 
 // Save password
 ipcMain.handle('browser:password-set', (e, { origin, username, password }) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   if (!origin || !username || !password) {
     return { success: false, error: 'Invalid data' };
   }
@@ -1569,6 +1756,7 @@ ipcMain.handle('browser:password-set', (e, { origin, username, password }) => {
 
 // Delete password
 ipcMain.handle('browser:password-delete', (e, { origin, username }) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   passwordManager.deletePassword(origin, username);
   return { success: true };
 });
@@ -1579,7 +1767,8 @@ ipcMain.handle('browser:password-generate', (e, { length }) => {
 });
 
 // Clear all passwords (with confirmation)
-ipcMain.handle('browser:passwords-clear', async () => {
+ipcMain.handle('browser:passwords-clear', async (e) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   const result = await dialog.showMessageBox({
     type: 'warning',
     title: 'Clear Passwords',
@@ -1633,13 +1822,15 @@ ipcMain.handle('browser:history-clear', async () => {
 const historyTrackingMap = new Map();
 function trackVisit(url, title) {
   const key = url;
+  const now = Date.now();
   if (historyTrackingMap.has(key)) {
-    const { startTime, title } = historyTrackingMap.get(key);
-    const duration = Date.now() - startTime;
+    const prev = historyTrackingMap.get(key);
+    const duration = now - prev.startTime;
     if (duration > 1000) { // Only count if > 1 second
-      browserHistory.addVisit(url, title, duration);
+      browserHistory.addVisit(url, prev.title || title, duration);
     }
   }
+  historyTrackingMap.set(key, { startTime: now, title });
 }
 
 // ============================================================================
@@ -1684,8 +1875,50 @@ ipcMain.handle('browser:bookmarks-toggle', (e, { id }) => {
 });
 
 // ============================================================================
+// IPC: Permissions (per-site policy)
+// ============================================================================
+// Сенситивные IPC только оболочке (`isTrustedShellSender`); webview-страницы не могут сами выдать права.
+ipcMain.handle('browser:permission-get', (e, { origin, permission } = {}) => ({
+  granted: isPermissionGranted(origin, permission),
+}));
+ipcMain.handle('browser:permission-set', (e, { origin, permission, granted } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return { ok: setSitePermission(origin, permission, !!granted) };
+});
+ipcMain.handle('browser:permission-list', (e, { origin } = {}) => {
+  const sp = get('sitePermissions', {}) || {};
+  if (origin) { const o = normalizeOrigin(origin); return { origin: o, permissions: sp[o] || {} }; }
+  return { sitePermissions: sp };
+});
+ipcMain.handle('browser:permission-clear', (e, { origin } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const sp = { ...(get('sitePermissions', {}) || {}) };
+  if (origin) { delete sp[normalizeOrigin(origin)]; set('sitePermissions', sp); }
+  else { set('sitePermissions', {}); }
+  return { ok: true };
+});
+
+// ============================================================================
 // IPC: Downloads
 // ============================================================================
+
+// Favicon proxy: тянем иконку сайта в main (обход CSP img-src + не светим запрос в shell),
+// проверяем схему/content-type/размер, возвращаем data: URL.
+ipcMain.handle('browser:favicon', async (e, { url } = {}) => {
+  try {
+    if (!url || !/^https?:\/\//i.test(url)) return { ok: false };
+    if (typeof net === 'undefined' || !net || typeof net.fetch !== 'function') return { ok: false };
+    const res = await net.fetch(url, { redirect: 'follow' });
+    if (!res || !res.ok) return { ok: false };
+    const ct = ((res.headers && res.headers.get('content-type')) || '').split(';')[0].trim().toLowerCase();
+    if (!ct.startsWith('image/')) return { ok: false };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0 || buf.length > 512 * 1024) return { ok: false };
+    return { ok: true, dataUrl: `data:${ct || 'image/x-icon'};base64,${buf.toString('base64')}` };
+  } catch {
+    return { ok: false };
+  }
+});
 
 // List downloads
 ipcMain.handle('browser:downloads-list', () => {
@@ -1710,6 +1943,32 @@ ipcMain.handle('browser:downloads-update', (e, { id, percent, status }) => {
 ipcMain.handle('browser:downloads-remove', (e, { id }) => {
   downloads.removeDownload(id);
   return { success: true };
+});
+
+// Open downloaded file with system handler
+ipcMain.handle('browser:downloads-open', async (e, { id }) => {
+  const dl = downloads.getDownload(id);
+  if (!dl || !dl.savePath) return { ok: false, error: 'no-file' };
+  if (!fs.existsSync(dl.savePath)) return { ok: false, error: 'file-not-found' };
+  try {
+    const err = await shell.openPath(dl.savePath);
+    return err ? { ok: false, error: err } : { ok: true };
+  } catch (e2) {
+    return { ok: false, error: e2 && e2.message ? e2.message : 'open-failed' };
+  }
+});
+
+// Reveal downloaded file in its folder
+ipcMain.handle('browser:downloads-show-in-folder', (e, { id }) => {
+  const dl = downloads.getDownload(id);
+  if (!dl || !dl.savePath) return { ok: false, error: 'no-file' };
+  if (!fs.existsSync(dl.savePath)) return { ok: false, error: 'file-not-found' };
+  try {
+    shell.showItemInFolder(dl.savePath);
+    return { ok: true };
+  } catch (e2) {
+    return { ok: false, error: e2 && e2.message ? e2.message : 'reveal-failed' };
+  }
 });
 
 // Clear completed downloads
@@ -1768,9 +2027,14 @@ ipcMain.handle('browser:session-clear', () => {
 // Навигация по истории (для клика на историческую запись)
 ipcMain.handle('browser:load-history-url', (e, { url }) => {
   if (!url || !isBrowserUrl(url)) return { success: false };
+  // Открываем во вкладке браузера, а не заменяем shell UI.
   const win = BrowserWindow.getAllWindows()[0];
   if (!win) return { success: false };
-  win.webContents.loadURL(url);
+  if (/^(https?:|about:)/i.test(url)) {
+    try { win.webContents.send('open-new-tab', url); } catch {}
+  } else {
+    try { win.webContents.send('open-new-tab', url); } catch {}
+  }
   return { success: true };
 });
 
@@ -1783,8 +2047,32 @@ ipcMain.handle('browser:crypto-encrypt', (e, { value }) => {
   return encryptValue(value);
 });
 ipcMain.handle('browser:crypto-decrypt', (e, { encrypted }) => {
+  if (!isTrustedShellSender(e)) return null;
   return decryptValue(encrypted);
 });
 
-// Протокол для локальных ресурсов (если потребуется в будущем)
-protocol.registerSchemesAsPrivileged([{ scheme: 'mix', privileges: { standard: true } }]);
+// Копирование в системный буфер (без выдачи разрешений webview-страницам).
+ipcMain.handle('browser:clipboard-write', (e, text) => {
+  try {
+    if (typeof text === 'string' && text.length <= 8192) {
+      clipboard.writeText(text);
+      return { ok: true };
+    }
+  } catch { /* ignore */ }
+  return { ok: false };
+});
+
+// Протокол mix:// для локальных ресурсов.
+protocol.registerSchemesAsPrivileged([{ scheme: 'mix', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: false, stream: false } }]);
+app.whenReady().then(() => {
+  try {
+    protocol.handle('mix', (request) => {
+      const { pathname } = new URL(request.url);
+      const clean = pathname.replace(/^\/+/, '');
+      const baseDir = __dirname;
+      const filePath = path.normalize(path.join(baseDir, clean));
+      if (!filePath.startsWith(baseDir)) return new Response('forbidden', { status: 403 });
+      return new Response(fs.readFileSync(filePath), { headers: { 'Content-Type': 'text/plain' } });
+    });
+  } catch (e2) { console.error('[MAIN] mix protocol handler:', e2 && e2.message); }
+});

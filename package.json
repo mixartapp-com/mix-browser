@@ -1,10 +1,13 @@
 {
   "name": "mix-browser",
   "productName": "MIX Browser",
-  "version": "1.2.2",
+  "version": "1.2.17",
   "description": "Кроссплатформенный приватный браузер с собственным поисковым движком (Brave Search + DuckDuckGo + Яндекс 스타일) и Tor-шифрованием. Windows, Linux, Android, iOS.",
   "main": "main.js",
-  "author": "MIX Team",
+  "author": {
+    "name": "MIX Team",
+    "email": "team@suruuk.ru"
+  },
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -38,7 +41,8 @@
     "cheerio": "^1.0.0-rc.12",
     "cors": "^2.8.5",
     "helmet": "^7.1.0",
-    "natural": "^6.1.0"
+    "natural": "^6.1.0",
+    "extract-zip": "^2.0.1"
   },
   "devDependencies": {
     "electron": "^28.2.0",
@@ -67,7 +71,7 @@
       "assets/**"
     ],
     "extraMetadata": {
-      "version": "1.2.2"
+      "version": "1.2.17"
     },
     "nsis": {
       "oneClick": false,
@@ -105,8 +109,7 @@
             "arm64"
           ]
         },
-        "deb",
-        "rpm"
+        "deb"
       ],
       "icon": "assets/icon.png",
       "category": "Network",
@@ -117,10 +120,9 @@
       ],
       "desktop": {
         "Name": "MIX Browser",
-        "Comment": "Приватный браузер с собственным поиском и Tor-шифрованием",
-        "Exec": "mix-browser %U",
-        "MimeType": "text/html;x-scheme-handler/http;x-scheme-handler/https;"
-      }
+        "Comment": "Приватный браузер с собственным поиском и Tor-шифрованием"
+      },
+      "maintainer": "MIX Team <team@suruuk.ru>"
     },
     "mac": {
       "target": [
@@ -138,7 +140,7 @@
     "server": {
       "androidScheme": "https",
       "cleartext": false,
-      "hostname": "mix-browser.local"
+      "hostname": "suruuk.ru"
     },
     "plugins": {
       "SplashScreen": {
@@ -149,5 +151,6 @@
         "spinnerColor": "#38bdf8"
       }
     }
-  }
+  },
+  "homepage": "https://suruuk.ru"
 }
