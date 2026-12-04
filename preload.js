@@ -84,6 +84,8 @@ contextBridge.exposeInMainWorld('mixAPI', {
   downloadsAdd: (url, filename, size) => ipcRenderer.invoke('browser:downloads-add', { url, filename, size }),
   downloadsUpdate: (id, percent, status) => ipcRenderer.invoke('browser:downloads-update', { id, percent, status }),
   downloadsRemove: (id) => ipcRenderer.invoke('browser:downloads-remove', { id }),
+  downloadsOpen: (id) => ipcRenderer.invoke('browser:downloads-open', { id }),
+  downloadsShowInFolder: (id) => ipcRenderer.invoke('browser:downloads-show-in-folder', { id }),
   downloadsClear: () => ipcRenderer.invoke('browser:downloads-clear'),
 
   // === История поиска (Search History) ===

@@ -958,6 +958,7 @@ function attachDownloadHandler(ses) {
       item.once('done', (e, state) => {
         const ok = state === 'completed';
         downloads.updateProgress(entry.id, ok ? 100 : 0, ok ? 'complete' : 'error');
+        try { downloads.setSavePath(entry.id, item.getSavePath()); } catch { /* ignore */ }
         broadcastToShells('downloads:updated', {
           active: downloads.getActiveDownloads(),
           completed: downloads.getCompletedDownloads(),
@@ -1871,6 +1872,32 @@ ipcMain.handle('browser:downloads-update', (e, { id, percent, status }) => {
 ipcMain.handle('browser:downloads-remove', (e, { id }) => {
   downloads.removeDownload(id);
   return { success: true };
+});
+
+// Open downloaded file with system handler
+ipcMain.handle('browser:downloads-open', async (e, { id }) => {
+  const dl = downloads.getDownload(id);
+  if (!dl || !dl.savePath) return { ok: false, error: 'no-file' };
+  if (!fs.existsSync(dl.savePath)) return { ok: false, error: 'file-not-found' };
+  try {
+    const err = await shell.openPath(dl.savePath);
+    return err ? { ok: false, error: err } : { ok: true };
+  } catch (e2) {
+    return { ok: false, error: e2 && e2.message ? e2.message : 'open-failed' };
+  }
+});
+
+// Reveal downloaded file in its folder
+ipcMain.handle('browser:downloads-show-in-folder', (e, { id }) => {
+  const dl = downloads.getDownload(id);
+  if (!dl || !dl.savePath) return { ok: false, error: 'no-file' };
+  if (!fs.existsSync(dl.savePath)) return { ok: false, error: 'file-not-found' };
+  try {
+    shell.showItemInFolder(dl.savePath);
+    return { ok: true };
+  } catch (e2) {
+    return { ok: false, error: e2 && e2.message ? e2.message : 'reveal-failed' };
+  }
 });
 
 // Clear completed downloads

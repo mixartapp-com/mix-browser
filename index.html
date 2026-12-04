@@ -2703,6 +2703,8 @@ elBtnCompressData.addEventListener('click', compressData);
                 <div class="size">${formatSize(d.size)}</div>
                 <div class="status">Завершено</div>
               </div>
+              <button type="button" class="open-btn" title="Открыть файл" onclick="window.mixAPI.downloadsOpen('${d.id}')">📂</button>
+              <button type="button" class="reveal-btn" title="Показать в папке" onclick="window.mixAPI.downloadsShowInFolder('${d.id}')">📁</button>
               <button class="remove-btn" onclick="window.mixAPI.downloadsRemove('${d.id}')">×</button>
             </div>
           `).join('');

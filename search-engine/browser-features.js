@@ -542,6 +542,7 @@ class DownloadManager {
       completedAt: null,
       sizeBytes: size || 0,
       totalBytes: null,
+      savePath: null,
     };
     this.downloads.push(download);
     this._save();
@@ -564,8 +565,18 @@ class DownloadManager {
     if (dl) {
       dl.progress = Math.min(100, percent);
       if (status) dl.status = status;
+      if (dl.status === 'complete' && !dl.completedAt) dl.completedAt = Date.now();
       this._save();
     }
+  }
+
+  setSavePath(id, savePath) {
+    const dl = this.downloads.find(d => d.id === id);
+    if (dl) { dl.savePath = savePath || null; this._save(); }
+  }
+
+  getDownload(id) {
+    return this.downloads.find(d => d.id === id) || null;
   }
 
   removeDownload(id) {
