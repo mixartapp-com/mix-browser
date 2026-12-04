@@ -1187,6 +1187,19 @@
         <button class="btn-ghost" onclick="loadPasswords()">Обновить</button>
       </div>
     </div>
+    <details class="feature-content" id="masterPw" style="margin:8px;border:1px solid var(--border,#333);border-radius:8px;padding:8px;">
+      <summary style="cursor:pointer;">🔒 Master-пароль (блокировка менеджера)</summary>
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+        <input type="password" id="masterPwInput" placeholder="Master-пароль" autocomplete="new-password" aria-label="Master-пароль">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn-ghost" id="btnMasterSet">Задать master</button>
+          <button type="button" class="btn-ghost" id="btnMasterUnlock">Разблокировать</button>
+          <button type="button" class="btn-ghost" id="btnMasterLock">Заблокировать</button>
+          <button type="button" class="btn-ghost" id="btnMasterClear">Снять master</button>
+        </div>
+        <div id="masterPwStatus" class="ie-status" aria-live="polite"></div>
+      </div>
+    </details>
     <div class="feature-content" id="passwordsContent"></div>
   </div>
 
@@ -2023,6 +2036,15 @@
       if (btnHistory) btnHistory.addEventListener('click', toggleHistory);
       if (btnBookmarks) btnBookmarks.addEventListener('click', toggleBookmarks);
       if (btnDownloads) btnDownloads.addEventListener('click', toggleDownloads);
+      // Master-пароль
+      const mpSet = document.getElementById('btnMasterSet');
+      const mpUnlock = document.getElementById('btnMasterUnlock');
+      const mpLock = document.getElementById('btnMasterLock');
+      const mpClear = document.getElementById('btnMasterClear');
+      if (mpSet) mpSet.addEventListener('click', async () => { const v = masterPwValue(); if (!v) return; try { await mixApi.passwordMasterSet(v); } catch (e2) { /* ignore */ } await afterMaster(); });
+      if (mpUnlock) mpUnlock.addEventListener('click', async () => { try { await mixApi.passwordUnlock(masterPwValue()); } catch (e2) { /* ignore */ } await afterMaster(); });
+      if (mpLock) mpLock.addEventListener('click', async () => { try { await mixApi.passwordLock(); } catch (e2) { /* ignore */ } await afterMaster(); });
+      if (mpClear) mpClear.addEventListener('click', async () => { try { await mixApi.passwordMasterClear(); } catch (e2) { /* ignore */ } await afterMaster(); });
     }
 
     async function init() {
@@ -2302,8 +2324,22 @@ elBtnCompressData.addEventListener('click', compressData);
     async function togglePasswords() {
       closeAllPanels();
       elPasswordsPanel.classList.add('open');
+      await renderMasterState();
       await loadPasswords();
     }
+
+    // --- Master-пароль: статус + действия (без window.prompt — Electron его не поддерживает) ---
+    async function renderMasterState() {
+      const statusEl = document.getElementById('masterPwStatus');
+      if (!statusEl || !mixApi.passwordLockStatus) return;
+      let st; try { st = await mixApi.passwordLockStatus(); } catch { st = null; }
+      const has = !!(st && st.hasMasterPassword);
+      const unlocked = !!(st && st.unlocked);
+      statusEl.textContent = !has ? 'Master не задан. Всё доступно.' : (unlocked ? 'Master задан. Разблокировано.' : 'Master задан. Заблокировано.');
+    }
+    function masterPwValue() { const el = document.getElementById('masterPwInput'); return el ? el.value : ''; }
+    function clearMasterPwInput() { const el = document.getElementById('masterPwInput'); if (el) el.value = ''; }
+    async function afterMaster() { clearMasterPwInput(); await renderMasterState(); await loadPasswords(); }
 
     async function loadPasswords() {
       try {
