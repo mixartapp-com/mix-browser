@@ -2392,7 +2392,7 @@ elBtnCompressData.addEventListener('click', compressData);
           return;
         }
         elHistoryContent.innerHTML = history.map(h => `
-          <div class="history-item" data-url="${escapeHtml(h.url)}" onclick="window.mixAPI.loadHistoryUrl('${escapeHtml(h.url)}')">
+          <div class="history-item" data-url="${escapeAttr(h.url)}">
             <span class="icon">🌐</span>
             <div class="info">
               <div class="title">${escapeHtml(h.title)}</div>
@@ -2411,11 +2411,17 @@ elBtnCompressData.addEventListener('click', compressData);
           });
         });
         elHistoryContent.querySelectorAll('.history-item').forEach((item) => {
+          // Без инлайн-onclick: клик → открыть вкладку; данные из data-* (атрибут-безопасные).
+          item.addEventListener('click', (e) => {
+            if (e.target && e.target.closest && e.target.closest('.del')) return;
+            const url = item.getAttribute('data-url') || '';
+            if (url) { try { window.mixAPI.loadHistoryUrl(url); } catch (e2) { /* ignore */ } }
+          });
           item.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();
             const titleEl = item.querySelector('.title');
-            renderHistoryMenu(e.clientX, e.clientY, { url: item.dataset.url, title: titleEl ? titleEl.textContent : '' });
+            renderHistoryMenu(e.clientX, e.clientY, { url: item.getAttribute('data-url') || '', title: titleEl ? titleEl.textContent : '' });
           });
         });
         elHistorySearch.addEventListener('input', () => { if (elHistoryPanel.classList.contains('open')) loadHistory(); });
