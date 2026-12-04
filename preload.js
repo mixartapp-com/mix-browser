@@ -91,6 +91,12 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Favicon proxy (main fetch → data: URL, обход CSP img-src) ===
   favicon: (url) => ipcRenderer.invoke('browser:favicon', { url }),
 
+  // === Разрешения per-site ===
+  permissionGet: (origin, permission) => ipcRenderer.invoke('browser:permission-get', { origin, permission }),
+  permissionSet: (origin, permission, granted) => ipcRenderer.invoke('browser:permission-set', { origin, permission, granted }),
+  permissionList: (origin) => ipcRenderer.invoke('browser:permission-list', { origin }),
+  permissionClear: (origin) => ipcRenderer.invoke('browser:permission-clear', { origin }),
+
   // === История поиска (Search History) ===
   searchHistoryGet: (query) => ipcRenderer.invoke('browser:search-history-get', { query }),
   searchHistoryAdd: (query, resultCount, source) => ipcRenderer.invoke('browser:search-history-add', { query, resultCount, source }),

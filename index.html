@@ -2912,6 +2912,7 @@ elBtnCompressData.addEventListener('click', compressData);
       wv.style.display = 'none';
       // Не доверять allowpopups; popup-обработка через mixAPI/new tab в main.
       wv.setAttribute('allowpopups', '');
+      wv.setAttribute('allowfullscreen', ''); // fullscreen permission разрешена (не опасна)
       wv.style.flex = '1';
       wv.style.width = '100%';
       wv.style.height = '100%';

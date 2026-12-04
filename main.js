@@ -302,6 +302,27 @@ function isTrustedShellSender(event) {
   }
 }
 
+// --- Модель разрешений per-site (вместо blanket-deny) ---
+// Безопасный default: всё запрещено; fullscreen разрешён всегда; права выдаются per origin+permission.
+function normalizeOrigin(origin) {
+  try { return new URL(origin).origin; } catch { return ''; }
+}
+function isPermissionGranted(origin, permission) {
+  if (permission === 'fullscreen') return true; // fullscreen не опасен для приватности
+  const o = normalizeOrigin(origin);
+  if (!o) return false;
+  const sp = get('sitePermissions', {}) || {};
+  return !!(sp[o] && sp[o][permission] === true);
+}
+function setSitePermission(origin, permission, granted) {
+  const o = normalizeOrigin(origin);
+  if (!o || !permission) return false;
+  const sp = { ...(get('sitePermissions', {}) || {}) };
+  sp[o] = { ...(sp[o] || {}), [permission]: !!granted };
+  set('sitePermissions', sp);
+  return true;
+}
+
 // Корректный URL для вкладки браузера (http/https/about/file) — отсекает мёртвые домены
 function isBrowserUrl(url) {
   if (typeof url !== 'string') return false;
@@ -1032,8 +1053,16 @@ if (!gotTheLock) {
           });
         } catch (e2) {}
         try {
-          contents.session.setPermissionRequestHandler((wc, permission, callback) => { callback(false); });
-          contents.session.setPermissionCheckHandler(() => false);
+          // Модель разрешений per-site: default deny; fullscreen всегда; права per origin+permission.
+          contents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
+            let origin = '';
+            try {
+              origin = (details && details.requestingOrigin) || '';
+              if (!origin && wc && typeof wc.getURL === 'function') origin = new URL(wc.getURL()).origin;
+            } catch { /* ignore */ }
+            try { callback(isPermissionGranted(origin, permission)); } catch { callback(false); }
+          });
+          contents.session.setPermissionCheckHandler((wc, permission, requestingOrigin) => isPermissionGranted(requestingOrigin, permission));
         } catch (e2) {}
         // Webview: запрещаем опасные атрибуты.
         contents.on('will-attach-webview', (e, webPreferences, params) => {
@@ -1843,6 +1872,30 @@ ipcMain.handle('browser:bookmarks-move', (e, { id, folderId }) => {
 ipcMain.handle('browser:bookmarks-toggle', (e, { id }) => {
   bookmarks.toggleFolder(id);
   return { success: true };
+});
+
+// ============================================================================
+// IPC: Permissions (per-site policy)
+// ============================================================================
+// Сенситивные IPC только оболочке (`isTrustedShellSender`); webview-страницы не могут сами выдать права.
+ipcMain.handle('browser:permission-get', (e, { origin, permission } = {}) => ({
+  granted: isPermissionGranted(origin, permission),
+}));
+ipcMain.handle('browser:permission-set', (e, { origin, permission, granted } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return { ok: setSitePermission(origin, permission, !!granted) };
+});
+ipcMain.handle('browser:permission-list', (e, { origin } = {}) => {
+  const sp = get('sitePermissions', {}) || {};
+  if (origin) { const o = normalizeOrigin(origin); return { origin: o, permissions: sp[o] || {} }; }
+  return { sitePermissions: sp };
+});
+ipcMain.handle('browser:permission-clear', (e, { origin } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const sp = { ...(get('sitePermissions', {}) || {}) };
+  if (origin) { delete sp[normalizeOrigin(origin)]; set('sitePermissions', sp); }
+  else { set('sitePermissions', {}); }
+  return { ok: true };
 });
 
 // ============================================================================
