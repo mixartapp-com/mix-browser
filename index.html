@@ -1181,9 +1181,10 @@
       <h3>Пароли</h3>
       <button type="button" class="panel-close" data-close="passwordsPanel" aria-label="Закрыть панель">×</button>
       <div style="display:flex;gap:8px;">
+        <button class="btn-ghost" onclick="autofillPassword()">🔑 Заполнить</button>
         <button class="btn-ghost" onclick="generateSecurePassword()">Сгенерировать</button>
         <button class="btn-ghost" onclick="window.mixAPI.passwordsClear()">Очистить</button>
-        <button class="btn-ghost" onclick="window.mixAPI.passwordsList()">Обновить</button>
+        <button class="btn-ghost" onclick="loadPasswords()">Обновить</button>
       </div>
     </div>
     <div class="feature-content" id="passwordsContent"></div>
@@ -2351,6 +2352,39 @@ elBtnCompressData.addEventListener('click', compressData);
         showShotToast('❌ Не удалось получить пароль');
       }
     }
+
+    // Безопасный on-demand autofill: НЕ тихий; только по клику; сопоставление origin;
+    // webview не имеет mixAPI; заполнение из оболочки через wv.executeJavaScript; не читаем значения обратно.
+    async function autofillPassword() {
+      const t = curTab();
+      if (!t || !t.webview) { showShotToast('❌ Нет активной вкладки'); return; }
+      let origin = '';
+      try { origin = new URL((t.webview.getURL ? t.webview.getURL() : '') || t.url || '').origin; } catch { /* ignore */ }
+      if (!origin) { showShotToast('❌ Не удалось определить сайт'); return; }
+      try {
+        const list = await mixApi.passwordsList();
+        const match = (Array.isArray(list) ? list : []).filter((p) => p && p.origin === origin);
+        if (!match.length) { showShotToast('🔑 Нет сохранённого пароля для ' + origin); return; }
+        const p = match[0];
+        const res = await mixApi.passwordGet(p.origin, p.username);
+        if (!res || !res.success || !res.password) { showShotToast('❌ Не удалось получить пароль'); return; }
+        const user = JSON.stringify(p.username || '');
+        const pass = JSON.stringify(res.password);
+        const script = `(function(user, pass){
+          const pw = document.querySelector('input[type="password"]');
+          let userEl = null;
+          if (pw && pw.form) userEl = pw.form.querySelector('input[type="text"],input[type="email"],input[type="username"],input[name*="user" i],input[name*="email" i],input[name*="login" i],input[name*="account" i]');
+          if (!userEl) userEl = document.querySelector('input[type="text"],input[type="email"],input[type="username"],input[name*="user" i],input[name*="email" i],input[name*="login" i]');
+          function setVal(el, v){ if(!el) return; try { const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set; setter.call(el, v); } catch(e){ try{el.value=v;}catch(_){} } el.dispatchEvent(new Event('input',{bubbles:true})); el.dispatchEvent(new Event('change',{bubbles:true})); }
+          if (userEl) setVal(userEl, user);
+          if (pw) setVal(pw, pass);
+          return { filledUser: !!userEl, filledPass: !!pw };
+        })(${user}, ${pass});`;
+        const out = await t.webview.executeJavaScript(script);
+        showShotToast(out && out.filledPass ? '🔑 Заполнено' : '⚠️ Поле пароля не найдено', origin);
+      } catch (e2) { showShotToast('❌ Не удалось заполнить'); }
+    }
+    window.autofillPassword = autofillPassword;
 
     function generateSecurePassword() {
       // Используем crypto.randomBytes для генерации
