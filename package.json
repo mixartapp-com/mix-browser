@@ -68,7 +68,8 @@
       "package.json",
       "search-engine/**",
       "scripts/**",
-      "assets/**"
+      "assets/**",
+      "start.js"
     ],
     "extraMetadata": {
       "version": "1.2.17"
