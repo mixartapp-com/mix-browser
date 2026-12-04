@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents, net } = require('electron');
+const nodeCrypto = require('node:crypto');
 const path = require('node:path');
 const https = require('node:https');
 const tls = require('node:tls');
@@ -1740,14 +1741,47 @@ ipcMain.handle('browser:save-window-state', (e, arg) => {
 // IPC: Password Manager
 // ============================================================================
 
+// ============================================================================
+// Master password (опциональная разблокировка менеджера паролей)
+// ============================================================================
+let _passwordsUnlocked = false;
+function hasMasterPassword() { return !!get('passwordMaster', null); }
+function isPasswordsUnlocked() { return !hasMasterPassword() || _passwordsUnlocked; }
+function hashMasterPassword(pw, saltHex) {
+  return nodeCrypto.scryptSync(String(pw), Buffer.from(saltHex, 'hex'), 32).toString('hex');
+}
+function setMasterPassword(pw) {
+  if (!pw || typeof pw !== 'string') return false;
+  const salt = nodeCrypto.randomBytes(16).toString('hex');
+  set('passwordMaster', { salt, hash: hashMasterPassword(pw, salt) });
+  _passwordsUnlocked = true;
+  return true;
+}
+function clearMasterPassword() { set('passwordMaster', null); _passwordsUnlocked = true; return true; }
+function unlockPasswords(pw) {
+  const m = get('passwordMaster', null);
+  if (!m) { _passwordsUnlocked = true; return true; }
+  try {
+    const a = Buffer.from(hashMasterPassword(pw, m.salt), 'hex');
+    const b = Buffer.from(m.hash, 'hex');
+    const ok = a.length === b.length && nodeCrypto.timingSafeEqual(a, b);
+    if (ok) _passwordsUnlocked = true;
+    return ok;
+  } catch { return false; }
+}
+function lockPasswords() { _passwordsUnlocked = false; }
+
 // Get all saved passwords (metadata only, encrypted values not exposed)
-ipcMain.handle('browser:passwords-list', () => {
+ipcMain.handle('browser:passwords-list', (e) => {
+  if (!isTrustedShellSender(e)) return [];
+  if (!isPasswordsUnlocked()) return [];
   return passwordManager.listPasswords();
 });
 
 // Get password (requires authentication)
 ipcMain.handle('browser:password-get', (e, { origin, username }) => {
   if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
   const password = passwordManager.getPassword(origin, username);
   return { success: !!password, password };
 });
@@ -1755,6 +1789,7 @@ ipcMain.handle('browser:password-get', (e, { origin, username }) => {
 // Save password
 ipcMain.handle('browser:password-set', (e, { origin, username, password }) => {
   if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
   if (!origin || !username || !password) {
     return { success: false, error: 'Invalid data' };
   }
@@ -1764,6 +1799,7 @@ ipcMain.handle('browser:password-set', (e, { origin, username, password }) => {
 // Delete password
 ipcMain.handle('browser:password-delete', (e, { origin, username }) => {
   if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
   passwordManager.deletePassword(origin, username);
   return { success: true };
 });
@@ -1776,6 +1812,7 @@ ipcMain.handle('browser:password-generate', (e, { length }) => {
 // Clear all passwords (with confirmation)
 ipcMain.handle('browser:passwords-clear', async (e) => {
   if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
   const result = await dialog.showMessageBox({
     type: 'warning',
     title: 'Clear Passwords',
@@ -1789,6 +1826,30 @@ ipcMain.handle('browser:passwords-clear', async (e) => {
   }
   return { success: false };
 });
+
+// ============================================================================
+// IPC: Master password (lock/unlock password manager)
+// ============================================================================
+ipcMain.handle('browser:password-master-set', (e, { password } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return { ok: setMasterPassword(password) };
+});
+ipcMain.handle('browser:password-master-clear', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return { ok: clearMasterPassword() };
+});
+ipcMain.handle('browser:password-unlock', (e, { password } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return { ok: unlockPasswords(password) };
+});
+ipcMain.handle('browser:password-lock', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  lockPasswords(); return { ok: true };
+});
+ipcMain.handle('browser:password-lock-status', (e) => ({
+  hasMasterPassword: hasMasterPassword(),
+  unlocked: isPasswordsUnlocked(),
+}));
 
 // ============================================================================
 // IPC: History

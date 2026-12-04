@@ -61,6 +61,13 @@ contextBridge.exposeInMainWorld('mixAPI', {
   passwordGenerate: (length) => ipcRenderer.invoke('browser:password-generate', { length }),
   passwordsClear: () => ipcRenderer.invoke('browser:passwords-clear'),
 
+  // === Master password (lock/unlock password manager) ===
+  passwordMasterSet: (password) => ipcRenderer.invoke('browser:password-master-set', { password }),
+  passwordMasterClear: () => ipcRenderer.invoke('browser:password-master-clear'),
+  passwordUnlock: (password) => ipcRenderer.invoke('browser:password-unlock', { password }),
+  passwordLock: () => ipcRenderer.invoke('browser:password-lock'),
+  passwordLockStatus: () => ipcRenderer.invoke('browser:password-lock-status'),
+
   // === Очистка данных (Clear browsing data) ===
   clearData: (opts) => ipcRenderer.invoke('browser:clear-data', opts),
 
