@@ -530,3 +530,10 @@
 
   init();
 })();
+
+// Service Worker registration (PWA offline cache) — external script для CSP script-src 'self'.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

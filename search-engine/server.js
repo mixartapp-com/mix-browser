@@ -78,6 +78,7 @@ app.use((req, res, next) => {
     "object-src 'none'",
     "media-src 'none'",
     "manifest-src 'self'",
+    "worker-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
