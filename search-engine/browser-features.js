@@ -24,8 +24,31 @@ const featuresConfig = {
   MAX_PASSWORDS: 500,
 };
 
-const ENCRYPTION_KEY = process.env.MIX_ENCRYPTION_KEY ||
-  crypto.createHash('sha256').update('mix-browser-password-manager-v1').digest();
+// Ключ шифрования: уникальный для установки, хранится в userdata с правами 0600.
+// Переменная окружения MIX_ENCRYPTION_KEY позволяет задать ключ явно (портативные сборки).
+const LEGACY_KEY = crypto.createHash('sha256').update('mix-browser-password-manager-v1').digest();
+
+function loadOrCreateKey() {
+  if (process.env.MIX_ENCRYPTION_KEY) {
+    return crypto.createHash('sha256').update(String(process.env.MIX_ENCRYPTION_KEY)).digest();
+  }
+  const keyFile = path.join(featuresConfig.USER_DATA_DIR, '.pwdkey');
+  try {
+    fs.mkdirSync(featuresConfig.USER_DATA_DIR, { recursive: true });
+    if (fs.existsSync(keyFile)) {
+      const hex = fs.readFileSync(keyFile, 'utf8').trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) return Buffer.from(hex, 'hex');
+    }
+    const key = crypto.randomBytes(32);
+    fs.writeFileSync(keyFile, key.toString('hex'), { mode: 0o600 });
+    try { fs.chmodSync(keyFile, 0o600); } catch { /* windows */ }
+    return key;
+  } catch {
+    return LEGACY_KEY;
+  }
+}
+
+const ENCRYPTION_KEY = loadOrCreateKey();
 
 // --- Утилиты ---
 
@@ -44,18 +67,31 @@ function writeJson(file, data) {
 }
 
 function encryptValue(value) {
-  const iv = crypto.randomBytes(16);
-  const cipher = crypto.createCipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', ENCRYPTION_KEY, iv);
   const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
-  return { iv: iv.toString('base64'), encrypted: encrypted.toString('base64') };
+  return {
+    v: 2,
+    alg: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    encrypted: encrypted.toString('base64'),
+  };
 }
 
 function decryptValue(encryptedObj) {
+  if (!encryptedObj || typeof encryptedObj !== 'object') return null;
   try {
+    if (encryptedObj.v === 2 && encryptedObj.tag) {
+      const iv = Buffer.from(encryptedObj.iv, 'base64');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', ENCRYPTION_KEY, iv);
+      decipher.setAuthTag(Buffer.from(encryptedObj.tag, 'base64'));
+      return Buffer.concat([decipher.update(encryptedObj.encrypted, 'base64'), decipher.final()]).toString('utf8');
+    }
+    // legacy v1: AES-256-CBC со статическим ключом (миграция при следующем сохранении).
     const iv = Buffer.from(encryptedObj.iv, 'base64');
-    const decipher = crypto.createDecipheriv('aes-256-cbc', ENCRYPTION_KEY, iv);
-    const decrypted = Buffer.concat([decipher.update(encryptedObj.encrypted, 'base64'), decipher.final()]);
-    return decrypted.toString('utf8');
+    const decipher = crypto.createDecipheriv('aes-256-cbc', LEGACY_KEY, iv);
+    return Buffer.concat([decipher.update(encryptedObj.encrypted, 'base64'), decipher.final()]).toString('utf8');
   } catch {
     return null;
   }

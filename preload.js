@@ -37,6 +37,22 @@ contextBridge.exposeInMainWorld('mixAPI', {
     return () => ipcRenderer.removeListener('open-new-tab', handler);
   },
 
+  // === Обновления ===
+  checkForUpdates: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: (url) => ipcRenderer.invoke('update:download', url),
+  onUpdateAvailable: (cb) => {
+    const handler = (_e, info) => cb(info);
+    ipcRenderer.on('update:available', handler);
+    return () => ipcRenderer.removeListener('update:available', handler);
+  },
+
+  // === Событие: прогресс/завершение загрузки ===
+  onDownloadsUpdated: (cb) => {
+    const handler = (_e, payload) => cb(payload);
+    ipcRenderer.on('downloads:updated', handler);
+    return () => ipcRenderer.removeListener('downloads:updated', handler);
+  },
+
   // === Пароли (Password Manager) ===
   passwordsList: () => ipcRenderer.invoke('browser:passwords-list'),
   passwordGet: (origin, username) => ipcRenderer.invoke('browser:password-get', { origin, username }),
@@ -83,6 +99,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Криптография ===
   cryptoEncrypt: (value) => ipcRenderer.invoke('browser:crypto-encrypt', { value }),
   cryptoDecrypt: (encrypted) => ipcRenderer.invoke('browser:crypto-decrypt', { encrypted }),
+  copyText: (text) => ipcRenderer.invoke('browser:clipboard-write', text),
 
   // === Импорт/экспорт данных (закладки, история, пароли) ===
   exportData: (kind, format, opts) => ipcRenderer.invoke('browser:export-data', { kind, format, savePath: opts && opts.savePath }),

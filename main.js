@@ -288,6 +288,20 @@ function set(key, value) {
   store.set(key, value);
 }
 
+// Сенситивные IPC (пароли/экспорт) разрешены только оболочке браузера,
+// а не произвольной странице внутри webview.
+function isTrustedShellSender(event) {
+  try {
+    const frameUrl = (event && event.senderFrame && event.senderFrame.url) || '';
+    if (!frameUrl) return false;
+    if (frameUrl.startsWith('file://')) return true;
+    const shellUrl = getShellUrl();
+    return !!shellUrl && (frameUrl === shellUrl || frameUrl.startsWith(shellUrl));
+  } catch {
+    return false;
+  }
+}
+
 // Корректный URL для вкладки браузера (http/https/about/file) — отсекает мёртвые домены
 function isBrowserUrl(url) {
   if (typeof url !== 'string') return false;
@@ -650,7 +664,7 @@ function createTabFromLink(win, url) {
 
   // Если есть активное окно — добавляем вкладку
   const ses = win.webContents.session;
-  setupWebRequestFilter(ses);
+  configureSession(ses);
 
   // Добавляем вкладку в Map окон
   const wcId = win.webContents.id;
@@ -669,22 +683,16 @@ function createTabFromLink(win, url) {
 function createWindow(options = {}) {
   const { url, tor = false, incognito = false } = options;
 
-  // Инкогнито — эфемерная сессия: без диска, без cookies, без истории
+  // Инкогнито — эфемерная сессия: без диска, без cookies, без истории.
+  // Обычные окна и вкладки используют одну общую сессию (как в настоящем браузере).
   const partition = incognito
     ? 'mix-incognito-' + Date.now() + Math.random()
-    : 'persist:mix-' + Date.now() + Math.random();
+    : 'persist:mix-main';
   const ses = session.fromPartition(partition, {
     cache: incognito ? false : true,
   });
 
-  setupWebRequestFilter(ses);
-
-  if (tor || get('torEnabled')) {
-    ses.setProxy({
-      proxyRules: `socks5://${get('torProxy')}`,
-      proxyBypassRules: '<local>',
-    });
-  }
+  configureSession(ses);
 
   const { width, height, maximized } = get('windowState');
 
@@ -867,6 +875,7 @@ function setupWebRequestFilter(ses) {
     ...(get('adBlockEnabled') ? AD_BLOCK_LIST : []),
     ...(get('trackerBlockEnabled') ? TRACKER_BLOCK_LIST : []),
   ];
+  if (!blockList.length) return;
 
   ses.webRequest.onBeforeRequest(
     {
@@ -876,6 +885,106 @@ function setupWebRequestFilter(ses) {
       callback({ cancel: true });
     }
   );
+}
+
+// --- Единая настройка сессии: блокировки, Tor, приватность, загрузки ---
+const configuredSessions = new WeakSet();
+const knownSessions = new Set();
+
+function applyProxy(ses) {
+  if (!ses) return;
+  try {
+    if (get('torEnabled')) {
+      ses.setProxy({ proxyRules: `socks5://${get('torProxy')}`, proxyBypassRules: '<local>' }).catch(() => {});
+    } else {
+      ses.setProxy({ mode: 'direct' }).catch(() => {});
+    }
+  } catch { /* ignore */ }
+}
+
+function installPrivacyHeaders(ses) {
+  try {
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+      const headers = { ...(details.requestHeaders || {}) };
+      if (get('dnt')) {
+        headers['DNT'] = '1';
+        headers['Sec-GPC'] = '1';
+      }
+      if (get('noCookies')) {
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() === 'cookie') delete headers[key];
+        }
+      }
+      callback({ requestHeaders: headers });
+    });
+    ses.webRequest.onHeadersReceived((details, callback) => {
+      const headers = { ...(details.responseHeaders || {}) };
+      if (get('noCookies')) {
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() === 'set-cookie') delete headers[key];
+        }
+      }
+      callback({ responseHeaders: headers });
+    });
+  } catch { /* ignore */ }
+}
+
+function broadcastToShells(channel, payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    try {
+      if (!win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+        win.webContents.send(channel, payload);
+      }
+    } catch { /* ignore */ }
+  }
+}
+
+function attachDownloadHandler(ses) {
+  try {
+    ses.on('will-download', (event, item) => {
+      let entry;
+      try {
+        entry = downloads.addDownload(item.getURL(), item.getFilename(), item.getTotalBytes());
+        downloads.updateProgress(entry.id, 0, 'downloading');
+      } catch { return; }
+      const total = item.getTotalBytes();
+      item.on('updated', (e, state) => {
+        if (state !== 'progressing') return;
+        const received = item.getReceivedBytes();
+        const percent = total > 0 ? Math.round((received / total) * 100) : 0;
+        downloads.updateProgress(entry.id, percent, 'downloading');
+        broadcastToShells('downloads:updated', downloads.getActiveDownloads());
+      });
+      item.once('done', (e, state) => {
+        const ok = state === 'completed';
+        downloads.updateProgress(entry.id, ok ? 100 : 0, ok ? 'complete' : 'error');
+        broadcastToShells('downloads:updated', {
+          active: downloads.getActiveDownloads(),
+          completed: downloads.getCompletedDownloads(),
+          done: { id: entry.id, filename: item.getFilename(), state },
+        });
+      });
+    });
+  } catch { /* ignore */ }
+}
+
+function configureSession(ses) {
+  if (!ses) return;
+  if (!configuredSessions.has(ses)) {
+    configuredSessions.add(ses);
+    knownSessions.add(ses);
+    setupWebRequestFilter(ses);
+    installPrivacyHeaders(ses);
+    attachDownloadHandler(ses);
+  }
+  applyProxy(ses);
+}
+
+// Переприменить настройки ко всем известным сессиям (например, после смены Tor/приватности).
+function reapplySessionSettings() {
+  for (const ses of knownSessions) {
+    try { configureSession(ses); } catch { /* ignore */ }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -907,12 +1016,12 @@ if (!gotTheLock) {
   app.whenReady().then(() => {
     // Расширения — загрузка из userData (defaultSession)
     loadExtensionsForSession(session.defaultSession).catch(() => {});
-    // Ad/tracker blocking также на defaultSession и гостевых сессиях webview.
-    try { setupWebRequestFilter(session.defaultSession); } catch (e2) {}
+    // Ad/tracker blocking, Tor, приватность и загрузки — на всех сессиях.
+    try { configureSession(session.defaultSession); } catch (e2) {}
     // Защита webview / webContents (гостевые страницы).
     try {
       app.on('web-contents-created', (event, contents) => {
-        try { setupWebRequestFilter(contents.session); } catch (e2) {}
+        try { configureSession(contents.session); } catch (e2) {}
         try {
           contents.setWindowOpenHandler(({ url }) => {
             if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
@@ -1047,6 +1156,8 @@ ipcMain.handle('browser:set-config', (e, config) => {
     const d = config.domain || {};
     set('domain', { enabled: !!d.enabled, url: String(d.url || '').trim() });
   }
+  // Применить Tor/приватность/блокировки к уже открытым сессиям.
+  try { reapplySessionSettings(); } catch (e2) {}
   return { ok: true };
 });
 
@@ -1104,6 +1215,9 @@ ipcMain.handle('browser:new-window', (e, { url, tor, incognito }) => {
 ipcMain.handle('browser:open-external', (e, url) => {
   if (!app.isReady() || BrowserWindow.getAllWindows().length === 0) return;
   try {
+    const u = new URL(url);
+    // Allowlist: только http/https — блокируем file:, data:, javascript:, mailto: и т.п.
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
     shell.openExternal(url);
   } catch (e2) {
     console.error('[MAIN] Ошибка открытия внешнего URL:', e2.message);
@@ -1434,8 +1548,14 @@ function ieParseBookmarksHtml(text) {
   return rootDl.length ? parseDl(rootDl) : [];
 }
 
-ipcMain.handle('browser:export-data', (e, { kind, format, savePath }) => ieExportData(kind, format, e, savePath));
-ipcMain.handle('browser:import-data', (e, { kind, filePath }) => ieImportData(kind, e, filePath));
+ipcMain.handle('browser:export-data', (e, { kind, format, savePath }) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return ieExportData(kind, format, e, savePath);
+});
+ipcMain.handle('browser:import-data', (e, { kind, filePath }) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return ieImportData(kind, e, filePath);
+});
 ipcMain.handle('browser:history-remove-entry', (e, { url }) => {
   if (typeof url === 'string') browserHistory.removeEntry(url);
   return true;
@@ -1492,7 +1612,7 @@ ipcMain.handle('browser:app-version', () => ({ version: app.getVersion(), isPack
 const { checkForUpdates, downloadUpdate, installUpdate } = require('./scripts/auto-updater');
 
 ipcMain.handle('update:check', () => checkForUpdates());
-ipcMain.handle('update:download', () => downloadUpdate());
+ipcMain.handle('update:download', (e, url) => downloadUpdate(url));
 ipcMain.handle('update:install', () => installUpdate());
 
 // --- Privacy (renderer-side panel; IPC contract) ---
@@ -1590,12 +1710,14 @@ ipcMain.handle('browser:passwords-list', () => {
 
 // Get password (requires authentication)
 ipcMain.handle('browser:password-get', (e, { origin, username }) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   const password = passwordManager.getPassword(origin, username);
   return { success: !!password, password };
 });
 
 // Save password
 ipcMain.handle('browser:password-set', (e, { origin, username, password }) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   if (!origin || !username || !password) {
     return { success: false, error: 'Invalid data' };
   }
@@ -1604,6 +1726,7 @@ ipcMain.handle('browser:password-set', (e, { origin, username, password }) => {
 
 // Delete password
 ipcMain.handle('browser:password-delete', (e, { origin, username }) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   passwordManager.deletePassword(origin, username);
   return { success: true };
 });
@@ -1614,7 +1737,8 @@ ipcMain.handle('browser:password-generate', (e, { length }) => {
 });
 
 // Clear all passwords (with confirmation)
-ipcMain.handle('browser:passwords-clear', async () => {
+ipcMain.handle('browser:passwords-clear', async (e) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   const result = await dialog.showMessageBox({
     type: 'warning',
     title: 'Clear Passwords',
@@ -1825,7 +1949,19 @@ ipcMain.handle('browser:crypto-encrypt', (e, { value }) => {
   return encryptValue(value);
 });
 ipcMain.handle('browser:crypto-decrypt', (e, { encrypted }) => {
+  if (!isTrustedShellSender(e)) return null;
   return decryptValue(encrypted);
+});
+
+// Копирование в системный буфер (без выдачи разрешений webview-страницам).
+ipcMain.handle('browser:clipboard-write', (e, text) => {
+  try {
+    if (typeof text === 'string' && text.length <= 8192) {
+      clipboard.writeText(text);
+      return { ok: true };
+    }
+  } catch { /* ignore */ }
+  return { ok: false };
 });
 
 // Протокол mix:// для локальных ресурсов.

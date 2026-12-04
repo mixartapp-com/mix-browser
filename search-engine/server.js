@@ -210,6 +210,7 @@ app.get('/search', (req, res) => {
 // API: поиск (с кэшированием)
 app.get('/api/search', async (req, res) => {
   try {
+    const t0 = Date.now();
     const { q, region, limit, offset, safe } = req.query;
     if (!q || q.trim().length === 0) {
       return res.json({
@@ -221,6 +222,7 @@ app.get('/api/search', async (req, res) => {
         instantAnswer: null,
         safe: safe || config.SAFE_SEARCH_DEFAULT,
         spellCheck: null,
+        searchTimeMs: Date.now() - t0,
       });
     }
 
@@ -278,6 +280,7 @@ app.get('/api/search', async (req, res) => {
     results.related = related;
 
     res.set('X-Cache', 'MISS');
+    results.searchTimeMs = Date.now() - t0;
     searchCache.set(results.query, results.region, lim, off, results.safe, results);
     diskCache.set(results.query, results.region, lim, off, results.safe, results);
 

@@ -1299,6 +1299,19 @@
         <label>Звук (предупреждение)</label>
         <div class="toggle"><input type="checkbox" id="cfgTabSound" checked/><div class="slider"></div></div>
       </div>
+      <div class="section-title">Приватность</div>
+      <div class="setting">
+        <label>Блокировать сторонние куки (noCookies)</label>
+        <div class="toggle"><input type="checkbox" id="cfgNoCookies"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Do Not Track (dnt) — сигнализировать сайтам об отказе от отслеживания</label>
+        <div class="toggle"><input type="checkbox" id="cfgDnt"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Анонимизировать IP (anonymizeIP)</label>
+        <div class="toggle"><input type="checkbox" id="cfgAnonymizeIP"/><div class="slider"></div></div>
+      </div>
       <div class="section-title">Общее</div>
       <div class="setting">
         <label>Zen-режим (скрыть табы, toolbar, статус-бар — F8 переключает)</label>
@@ -1361,6 +1374,7 @@
         <div class="ie-status" id="ieExtStatus" aria-live="polite"></div>
       </div>
       <div class="modal-actions">
+        <button class="btn-ghost" id="btnCheckUpdates">Проверить обновления</button>
         <button class="btn-ghost" id="btnCloseSettings">Закрыть</button>
         <button class="btn-primary" id="btnSaveSettings">Сохранить</button>
       </div>
@@ -1960,9 +1974,7 @@
       if (r.action === 'bookmark' || r.action === 'history') {
         if (r.url) newTab(r.url, false);
       } else if (r.action === 'password') {
-        mixApi.passwordGet(r.origin, r.username).then((res) => {
-          if (res && res.success && res.password) showShotToast('🔑 ' + r.origin + (r.username ? ' (' + r.username + ')' : ''));
-        }).catch(() => {});
+        revealPassword(r.origin, r.username);
       }
     }
     elBtnUserDataSearch.addEventListener('click', openUserDataSearch);
@@ -2013,6 +2025,18 @@
         if (tabs.length === 0) { openOnStart.push(url); return; }
         newTab(url);
       });
+
+      // Загрузки из webview: обновление панели и уведомление о завершении.
+      if (mixApi.onDownloadsUpdated) {        mixApi.onDownloadsUpdated((payload) => {
+          try {
+            if (payload && payload.done) {
+              const ok = payload.done.state === 'completed';
+              showShotToast(ok ? '✅ Загрузка завершена' : '❌ Ошибка загрузки', payload.done.filename || '');
+            }
+            if (elDownloadsPanel && elDownloadsPanel.classList.contains('open')) loadDownloads().catch(() => {});
+          } catch (e2) { /* ignore */ }
+        });
+      }
 
       config = await mixApi.getConfig();
       renderConfig();
@@ -2166,6 +2190,28 @@ elBtnCompressData.addEventListener('click', compressData);
         elBtnSettings.focus();
       });
       document.getElementById('btnSaveSettings').addEventListener('click', saveSettings);
+      document.getElementById('btnCheckUpdates').addEventListener('click', async () => {
+        const btn = document.getElementById('btnCheckUpdates');
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Проверяем…';
+        try {
+          const info = await mixApi.checkForUpdates();
+          if (info && info.available) {
+            showShotToast('⬆️ Доступна версия ' + info.latest, 'Открываем страницу загрузки');
+            await mixApi.downloadUpdate(info.url);
+          } else if (info && info.current) {
+            showShotToast('✅ У вас последняя версия', 'v' + info.current);
+          } else {
+            showShotToast('⚠️ Не удалось проверить обновления', 'Проверьте соединение');
+          }
+        } catch (e2) {
+          showShotToast('⚠️ Не удалось проверить обновления');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      });
 
       // Закрытие модалки по клику вне
       elModal.addEventListener('click', (e) => { if (e.target === elModal) { elModal.classList.remove('open'); elBtnSettings.focus(); } });
@@ -2264,18 +2310,45 @@ elBtnCompressData.addEventListener('click', compressData);
           return;
         }
         elPasswordsContent.innerHTML = passwords.map(p => `
-          <div class="password-item" onclick="window.mixAPI.passwordGet('${p.origin}','${p.username}')">
+          <div class="password-item" data-origin="${escapeAttr(p.origin)}" data-username="${escapeAttr(p.username)}">
             <span class="icon">🔒</span>
             <div class="info">
               <div class="site-name">${escapeHtml(p.siteName)}</div>
               <div class="username">${escapeHtml(p.username)}</div>
             </div>
             <span class="strength ${p.strength}">${p.strength === 'strong' ? 'Сильный' : p.strength === 'medium' ? 'Средний' : 'Слабый'}</span>
-            <button class="remove-btn" onclick="event.stopPropagation();window.mixAPI.passwordDelete('${p.origin}','${p.username}')">×</button>
+            <button class="remove-btn" data-remove="1">×</button>
           </div>
         `).join('');
+        elPasswordsContent.querySelectorAll('.password-item').forEach((row) => {
+          const origin = row.getAttribute('data-origin') || '';
+          const username = row.getAttribute('data-username') || '';
+          row.addEventListener('click', () => revealPassword(origin, username));
+          const btn = row.querySelector('.remove-btn');
+          if (btn) {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              window.mixAPI.passwordDelete(origin, username).then(() => loadPasswords()).catch(() => {});
+            });
+          }
+        });
       } catch (e) {
         elPasswordsContent.innerHTML = '<div class="feature-content empty-state"><h3>Ошибка</h3><p>Попробуйте позже</p></div>';
+      }
+    }
+
+    // Показ пароля: копируем в буфер обмена, не выводя его на экран целиком.
+    async function revealPassword(origin, username) {
+      try {
+        const res = await window.mixAPI.passwordGet(origin, username);
+        if (!res || !res.success || !res.password) {
+          showShotToast('❌ Пароль не найден', origin || '');
+          return;
+        }
+        const copy = await window.mixAPI.copyText(res.password);
+        showShotToast(copy && copy.ok ? '🔑 Пароль скопирован в буфер' : '🔑 Пароль: ' + res.password, origin || '');
+      } catch (e2) {
+        showShotToast('❌ Не удалось получить пароль');
       }
     }
 
@@ -2825,7 +2898,7 @@ elBtnCompressData.addEventListener('click', compressData);
       // Изолированная сессия на вкладку; incognito без persist; отдельно от shell. 
       const partition = incognito
         ? ('mix-incognito-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
-        : ('persist:mix-tab-' + id);
+        : 'persist:mix-main';
       wv.setAttribute('partition', partition);
       wv.setAttribute('src', initialUrl);
       wv.style.display = 'none';
@@ -3731,6 +3804,9 @@ elBtnCompressData.addEventListener('click', compressData);
       elCfgSearchRegion = document.getElementById('cfgSearchRegion');
       elCfgTabDensity = document.getElementById('cfgTabDensity');
       elCfgTabSound = document.getElementById('cfgTabSound');
+      elCfgNoCookies = document.getElementById('cfgNoCookies');
+      elCfgDnt = document.getElementById('cfgDnt');
+      elCfgAnonymizeIP = document.getElementById('cfgAnonymizeIP');
       elCfgTor.checked = !!config.torEnabled;
       elCfgTorProxy.value = config.torProxy || '127.0.0.1:9050';
       elCfgAd.checked = !!config.adBlockEnabled;
@@ -3742,6 +3818,9 @@ elBtnCompressData.addEventListener('click', compressData);
       elCfgSearchRegion.value = config.searchRegion || 'ru';
       elCfgTabDensity.value = config.tabDensity || 'comfortable';
       elCfgTabSound.checked = config.tabSound !== false;
+      elCfgNoCookies.checked = config.noCookies !== false;
+      elCfgDnt.checked = config.dnt === true;
+      elCfgAnonymizeIP.checked = config.anonymizeIP === true;
       elCfgRestoreSession.checked = config.restoreSession !== false;
       elCfgDomainUrl.value = (config.domain && config.domain.url) || '';
       elCfgZenMode.checked = config.zenMode === true;
@@ -3767,6 +3846,9 @@ elBtnCompressData.addEventListener('click', compressData);
         searchRegion: elCfgSearchRegion.value,
         tabDensity: elCfgTabDensity.value,
         tabSound: elCfgTabSound.checked,
+        noCookies: elCfgNoCookies.checked,
+        dnt: elCfgDnt.checked,
+        anonymizeIP: elCfgAnonymizeIP.checked,
         restoreSession: elCfgRestoreSession.checked,
         domain: {
           enabled: elCfgDomainUrl.value.trim() !== '',
