@@ -11,20 +11,35 @@ test('updater: semantic version comparison', () => {
 });
 
 test('updater: picks the platform installer from release assets', () => {
-  const release = {
-    assets: [
-      { name: 'latest.yml', browser_download_url: 'https://example/latest.yml' },
+  const byPlatform = {
+    win32: [
       { name: 'MIX Browser 1.2.32.exe', browser_download_url: 'https://example/portable.exe', size: 10 },
       { name: 'MIX Browser Setup 1.2.32.exe', browser_download_url: 'https://example/setup.exe', size: 20 },
     ],
+    darwin: [
+      { name: 'MIX Browser 1.2.32.zip', browser_download_url: 'https://example/app.zip', size: 10 },
+      { name: 'MIX Browser 1.2.32.dmg', browser_download_url: 'https://example/app.dmg', size: 20 },
+    ],
+    linux: [
+      { name: 'mix-browser_1.2.32.deb', browser_download_url: 'https://example/app.deb', size: 10 },
+      { name: 'MIX-Browser-1.2.32.AppImage', browser_download_url: 'https://example/app.AppImage', size: 20 },
+    ],
+  };
+  const release = {
+    assets: [
+      { name: 'latest.yml', browser_download_url: 'https://example/latest.yml' },
+      ...(byPlatform[process.platform] || byPlatform.win32),
+    ],
   };
   const asset = updater.pickAsset(release);
-  assert.ok(asset);
+  assert.ok(asset, 'expected an asset for platform ' + process.platform);
   if (process.platform === 'win32') {
     assert.equal(asset.name, 'MIX Browser Setup 1.2.32.exe');
     assert.equal(asset.size, 20);
+  } else if (process.platform === 'darwin') {
+    assert.match(asset.name, /\.dmg$/i);
   } else {
-    assert.match(asset.name, /\.(dmg|zip|AppImage|deb|rpm)$/i);
+    assert.match(asset.name, /\.AppImage$/i);
   }
 });
 
