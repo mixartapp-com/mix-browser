@@ -1,10 +1,16 @@
-// Экспериментальный preload для гостевых webview: включает OAuth-совместимость.
-// Загружается ТОЛЬКО когда в настройках включён «OAuth-совместимость».
-// Работает в sandbox/contextIsolation; патчит main-world через webFrame.
+// Гостевой preload (sandbox, без привилегированных API): document-start shim,
+// чтобы встроенный Chromium выглядел согласованно с подменённым Chrome UA
+// сессии. Без него Google/Яндекс/VK и др. провайдеры режут вход ошибкой
+// «This browser or app may not be secure» (нет window.chrome, в
+// userAgentData нет бренда Google Chrome).
+// Значения не выдумываем: бренд добавляется с версией настоящего Chromium,
+// getHighEntropyValues делегирует настоящему UA-CH и только дополняет бренд.
 const { webFrame } = require('electron');
 
 const SHIM = `(function () {
   try {
+    if (window.__mixAuthShim) return;
+    window.__mixAuthShim = true;
     var c = window.chrome || (window.chrome = {});
     if (!c.runtime) c.runtime = {};
     if (!c.app) c.app = {
@@ -21,9 +27,15 @@ const SHIM = `(function () {
       var brands = uad.brands.map(function (b) { return { brand: b.brand, version: b.version }; });
       if (!brands.some(function (b) { return b.brand === 'Google Chrome'; })) {
         var chromium = brands.find(function (b) { return b.brand === 'Chromium'; });
-        brands.push({ brand: 'Google Chrome', version: (chromium && chromium.version) || '0' });
+        if (chromium) brands.push({ brand: 'Google Chrome', version: chromium.version });
       }
       var real = uad;
+      var withChromeBrand = function (list) {
+        if (!Array.isArray(list)) return list;
+        if (list.some(function (b) { return b.brand === 'Google Chrome'; })) return list;
+        var ch = list.find(function (b) { return b.brand === 'Chromium'; });
+        return ch ? list.concat([{ brand: 'Google Chrome', version: ch.version }]) : list;
+      };
       Object.defineProperty(Navigator.prototype, 'userAgentData', {
         configurable: true,
         get: function () {
@@ -31,7 +43,17 @@ const SHIM = `(function () {
             brands: brands,
             mobile: real.mobile,
             platform: real.platform,
-            getHighEntropyValues: function (hints) { return real.getHighEntropyValues(hints); }
+            getHighEntropyValues: function (hints) {
+              // Делегируем настоящему UA-CH, но дополняем бренд Chrome и там:
+              // иначе brands (low-entropy) и high-entropy разойдутся.
+              return real.getHighEntropyValues(hints).then(function (v) {
+                try {
+                  if (v && Array.isArray(v.brands)) v.brands = withChromeBrand(v.brands);
+                  if (v && Array.isArray(v.fullVersionList)) v.fullVersionList = withChromeBrand(v.fullVersionList);
+                } catch (e) { /* ignore */ }
+                return v;
+              });
+            }
           };
         }
       });

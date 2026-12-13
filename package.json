@@ -1,7 +1,7 @@
 {
   "name": "mix-browser",
   "productName": "MIX Browser",
-  "version": "1.2.105",
+  "version": "1.2.107",
   "description": "Кроссплатформенный приватный браузер с собственным поисковым движком (Brave Search + DuckDuckGo + Яндекс 스타일) и Tor-шифрованием. Windows, Linux, Android, iOS.",
   "main": "main.js",
   "author": {
@@ -14,7 +14,7 @@
     "dev": "electron .",
     "test": "node --test --test-concurrency=1",
     "e2e": "electron scripts/e2e/smoke.e2e.js",
-    "test:unit": "node --test tests/profiles.test.js tests/auto-updater.test.js tests/shell-static.test.js tests/url-cleaner.test.js tests/profile-sync.test.js tests/socks-agent.test.js tests/passwords.test.js tests/ua.test.js tests/media-external.test.js tests/internet-search.test.js tests/ai-provider.test.js tests/instant-answers.test.js tests/cookie-policy.test.js tests/vault.test.js tests/crash-report.test.js tests/bm25.test.js tests/crawler.test.js tests/fts-index.test.js tests/lang-pack.test.js tests/totp.test.js tests/clear-on-exit.test.js tests/proxy-config.test.js tests/lang-packs-builtin.test.js tests/search-filters.test.js tests/history-groups.test.js tests/referrer-policy.test.js tests/reading-list.test.js tests/config-store.test.js",
+    "test:unit": "node --test tests/profiles.test.js tests/auto-updater.test.js tests/shell-static.test.js tests/url-cleaner.test.js tests/profile-sync.test.js tests/socks-agent.test.js tests/passwords.test.js tests/ua.test.js tests/media-external.test.js tests/internet-search.test.js tests/ai-provider.test.js tests/instant-answers.test.js tests/cookie-policy.test.js tests/vault.test.js tests/crash-report.test.js tests/bm25.test.js tests/crawler.test.js tests/fts-index.test.js tests/lang-pack.test.js tests/totp.test.js tests/clear-on-exit.test.js tests/proxy-config.test.js tests/lang-packs-builtin.test.js tests/search-filters.test.js tests/history-groups.test.js tests/referrer-policy.test.js tests/reading-list.test.js tests/config-store.test.js tests/auth-policy.test.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
@@ -30,8 +30,8 @@
     "mobile:init": "npx cap init",
     "mobile:add:android": "npx cap add android",
     "mobile:add:ios": "npx cap add ios",
-    "mobile:copy": "npx cap copy",
-    "mobile:sync": "npx cap sync",
+    "mobile:copy": "node scripts/mobile-web.js && npx cap copy",
+    "mobile:sync": "node scripts/mobile-web.js && npx cap sync",
     "mobile:open:android": "npx cap open android",
     "mobile:open:ios": "npx cap open ios",
     "deploy:public:win": "scripts\\deploy-public.bat",
@@ -52,7 +52,12 @@
     "@capacitor/core": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
     "electron": "^45.6.1",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "css-what": "^8.1.0",
+    "glob@^7.0.0": "^14.0.9"
   },
   "build": {
     "appId": "com.mix.browser",
@@ -80,7 +85,7 @@
       "start.js"
     ],
     "extraMetadata": {
-      "version": "1.2.105"
+      "version": "1.2.107"
     },
     "nsis": {
       "oneClick": false,
@@ -148,7 +153,7 @@
   "capacitor": {
     "appId": "com.mix.browser",
     "appName": "MIX Browser",
-    "webDir": ".",
+    "webDir": "www",
     "bundledWebRuntime": false,
     "server": {
       "androidScheme": "https",

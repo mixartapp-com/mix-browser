@@ -12,13 +12,14 @@ const Store = require('./scripts/config-store');
 const profiles = require('./scripts/profiles');
 const { stripTrackingParams, createBlockMatcher } = require('./scripts/url-cleaner');
 const profileSync = require('./scripts/profile-sync');
-const { isThirdParty } = require('./scripts/cookie-policy');
+const { isThirdParty, siteKey: cookieSiteKey } = require('./scripts/cookie-policy');
 const crashReport = require('./scripts/crash-report');
 const { validatePack } = require('./scripts/lang-pack');
 const clearOnExitMod = require('./scripts/clear-on-exit');
 const proxyConfigMod = require('./scripts/proxy-config');
 const { PRIVACY_PRESETS, normalizePrivacyProfile, normalizeReferrerPolicy, applyReferrerPolicy } = require('./scripts/referrer-policy');
 const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/ua');
+const { isAuthUrl } = require('./scripts/auth-policy');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
 // profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
@@ -269,8 +270,11 @@ const CONFIG_DEFAULTS = {
   stripTrackingParams: true,
   // Маскируем устаревший Chromium Electron современным Chrome UA.
   spoofUserAgent: true,
-  // Эксперимент: ранняя подмена window.chrome/userAgentData для OAuth-входа.
-  oauthCompat: false,
+  // Чистый вход: document-start preload (window.chrome/userAgentData) всегда,
+  // а на auth-хостах дополнительно отключаются спуф/блокировки/срезка кук
+  // (scripts/auth-policy.js). Иначе провайдеры блокируют вход ошибкой
+  // «This browser or app may not be secure».
+  oauthCompat: true,
   forceHttps: true,
   httpsInterstitial: false,
   clearOnExit: false,
@@ -398,6 +402,17 @@ function get(key, def) {
 function set(key, value) {
   store.set(key, value);
 }
+
+// Одноразовая миграция «чистого входа»: раньше oauthCompat был выключен по
+// умолчанию, а сохранение настроек записывало false в store. Форсим true
+// один раз, чтобы существующие пользователи получили фикс авторизации без
+// ручных действий; явное выключение после миграции сохраняется.
+try {
+  if (!store.get('oauthCompatMigratedV2')) {
+    set('oauthCompat', true);
+    set('oauthCompatMigratedV2', true);
+  }
+} catch { /* ignore */ }
 
 // --- Отчёты о падениях ---
 function crashReportsDir() {
@@ -1044,6 +1059,77 @@ function createTabFromLink(win, url) {
   return true;
 }
 
+// OAuth-попап как настоящее отдельное окно (а не вкладка): провайдеры/GIS и
+// сайты ждут именно popup-семантику (opener, закрытие после редиректа).
+// Сессия та же, что у открывшей вкладки, — куки входа общие; preload только
+// guest-preload.js (document-start shim), без привилегий оболочки.
+function openAuthPopup(openerContents, url) {
+  try {
+    if (!openerContents || openerContents.isDestroyed()) return null;
+    const hostWin = BrowserWindow.fromWebContents(openerContents) || BrowserWindow.getAllWindows()[0] || null;
+    const openerUrl = (() => { try { return openerContents.getURL() || ''; } catch { return ''; } })();
+    const openerSite = cookieSiteKey(openerUrl);
+    const bounds = hostWin && !hostWin.isDestroyed() ? hostWin.getBounds() : null;
+    const pop = new BrowserWindow({
+      width: 520,
+      height: 640,
+      ...(bounds ? {
+        x: bounds.x + Math.max(0, Math.floor((bounds.width - 520) / 2)),
+        y: bounds.y + Math.max(0, Math.floor((bounds.height - 640) / 2)),
+      } : {}),
+      parent: hostWin || undefined,
+      modal: false,
+      title: get('lang') === 'en' ? 'Sign in' : 'Вход',
+      autoHideMenuBar: true,
+      webPreferences: {
+        session: openerContents.session,
+        ...(get('oauthCompat') !== false ? { preload: path.join(__dirname, 'guest-preload.js') } : {}),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false,
+      },
+    });
+    let finished = false;
+    const refreshOpener = () => {
+      try {
+        if (openerContents.isDestroyed()) return;
+        if (!isAuthUrl(openerContents.getURL())) openerContents.reload();
+      } catch { /* ignore */ }
+    };
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { if (!pop.isDestroyed()) pop.close(); } catch { /* ignore */ }
+      refreshOpener();
+    };
+    pop.webContents.on('did-navigate', (_e, navUrl) => {
+      try {
+        if (!navUrl || isAuthUrl(navUrl)) return;
+        // Вернулись на сайт приложения (тот же eTLD+1) — OAuth завершён:
+        // закрываем попап и обновляем открывшую вкладку.
+        if (openerSite && cookieSiteKey(navUrl) === openerSite) setTimeout(finish, 350);
+      } catch { /* ignore */ }
+    });
+    pop.webContents.setWindowOpenHandler(({ url: nestedUrl }) => {
+      try {
+        if (nestedUrl && /^https?:\/\//i.test(nestedUrl)) {
+          if (isAuthUrl(nestedUrl)) setTimeout(() => { try { pop.webContents.loadURL(nestedUrl); } catch { /* ignore */ } }, 0);
+          else openAuthPopup(openerContents, nestedUrl);
+        }
+      } catch { /* ignore */ }
+      return { action: 'deny' };
+    });
+    pop.on('closed', refreshOpener);
+    pop.loadURL(url).catch(() => {});
+    return pop;
+  } catch (e2) {
+    console.error('[MAIN] Ошибка OAuth-попапа:', e2 && e2.message);
+    return null;
+  }
+}
+
 function createWindow(options = {}) {
   const { url, tor = false, incognito = false } = options;
 
@@ -1250,6 +1336,9 @@ registerWcvIpc({
   isTrustedShellSender,
   configureSession: (ses) => configureSession(ses),
   getPartition: () => profiles.partitionFor(ACTIVE_PROFILE.id),
+  // Document-start shim для гостя (window.chrome/userAgentData): без него
+  // Google и др. провайдеры режут вход в WCV-вкладках.
+  guestPreload: () => (get('oauthCompat') !== false ? path.join(__dirname, 'guest-preload.js') : undefined),
 });
 
 // Последнее применённое состояние фильтра на сессию: чтобы смена настроек
@@ -1276,6 +1365,9 @@ function setupWebRequestFilter(ses) {
   const matchesBlock = createBlockMatcher(blockList);
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
     try {
+      // Чистый вход: запросы страниц входа и их сабресурсов не блокируем и
+      // не переписываем — иначе OAuth-редиректы ломаются.
+      if (isAuthUrl(details.url) || isAuthUrl(topUrlFor(details))) return callback({});
       if (blockList.length && matchesBlock(details.url)) return callback({ cancel: true });
       if (stripEnabled && details.resourceType === 'mainFrame' && String(details.method || 'GET').toUpperCase() === 'GET') {
         const cleaned = stripTrackingParams(details.url);
@@ -1342,7 +1434,11 @@ function installPrivacyHeaders(ses) {
   try {
     ses.webRequest.onBeforeSendHeaders((details, callback) => {
       const headers = { ...(details.requestHeaders || {}) };
-      if (get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
+      // Чистый вход: на auth-хостах и на страницах, открытых из auth, куки,
+      // Referrer и DNT не трогаем (OAuth живёт на кросс-сайтовых редиректах).
+      // sec-ch-ua ниже всё равно приводится к UA сессии — это нужно для согласованности.
+      const cleanAuth = isAuthUrl(details.url) || isAuthUrl(topUrlFor(details));
+      if (!cleanAuth && get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'cookie') delete headers[key];
         }
@@ -1354,12 +1450,12 @@ function installPrivacyHeaders(ses) {
         }
         Object.assign(headers, chromeClientHints());
       }
-      if (get('dnt')) {
+      if (!cleanAuth && get('dnt')) {
         headers['DNT'] = '1';
         headers['Sec-GPC'] = '1';
       }
       const refPolicy = normalizeReferrerPolicy(get('referrerPolicy'));
-      if (refPolicy !== 'default') {
+      if (!cleanAuth && refPolicy !== 'default') {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'referer') {
             const next = applyReferrerPolicy(headers[key], topUrlFor(details), details.url, refPolicy);
@@ -1368,7 +1464,7 @@ function installPrivacyHeaders(ses) {
           }
         }
       }
-      if (get('noCookies')) {
+      if (!cleanAuth && get('noCookies')) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'cookie') delete headers[key];
         }
@@ -1377,12 +1473,13 @@ function installPrivacyHeaders(ses) {
     });
     ses.webRequest.onHeadersReceived((details, callback) => {
       const headers = { ...(details.responseHeaders || {}) };
-      if (get('noCookies')) {
+      const cleanAuthResp = isAuthUrl(details.url) || isAuthUrl(topUrlFor(details));
+      if (!cleanAuthResp && get('noCookies')) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'set-cookie') delete headers[key];
         }
       }
-      if (get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
+      if (!cleanAuthResp && get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'set-cookie') delete headers[key];
         }
@@ -1572,7 +1669,12 @@ if (!gotTheLock) {
         try {
           contents.setWindowOpenHandler(({ url }) => {
             if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
-              createTabFromLink(BrowserWindow.fromWebContents(contents) || BrowserWindow.getAllWindows()[0], url);
+              // OAuth-вход — настоящим попапом в отдельном окне, иначе логин
+              // «Sign in with …» не замыкается на открывшую страницу.
+              let openerIsAuth = false;
+              try { openerIsAuth = isAuthUrl(contents.getURL()); } catch { /* ignore */ }
+              if (isAuthUrl(url) || openerIsAuth) openAuthPopup(contents, url);
+              else createTabFromLink(BrowserWindow.fromWebContents(contents) || BrowserWindow.getAllWindows()[0], url);
             }
             return { action: 'deny' };
           });
@@ -1590,9 +1692,10 @@ if (!gotTheLock) {
         // Webview: запрещаем опасные атрибуты.
         contents.on('will-attach-webview', (e, webPreferences, params) => {
           try {
-            // Экспериментальная OAuth-совместимость: наш собственный sandbox-preload
-            // (никаких привилегированных API гостю не отдаёт). Иначе preload вырезан.
-            if (get('oauthCompat') === true) webPreferences.preload = path.join(__dirname, 'guest-preload.js');
+            // Document-start shim для гостя (наш sandbox-preload без
+            // привилегированных API): window.chrome + бренд Google Chrome в
+            // userAgentData, согласованно с UA сессии. Иначе preload вырезан.
+            if (get('oauthCompat') !== false) webPreferences.preload = path.join(__dirname, 'guest-preload.js');
             else delete webPreferences.preload;
           } catch (e2) { /* ignore */ }
           webPreferences.nodeIntegration = false;
@@ -1601,7 +1704,9 @@ if (!gotTheLock) {
           webPreferences.webSecurity = true;
           webPreferences.allowRunningInsecureContent = false;
           webPreferences.javascript = true;
-          if (params) { delete params.preload; params.allowpopups = 'false'; }
+          // allowpopups не форсим в false: попапы модерирует
+          // setWindowOpenHandler выше (OAuth — в отдельное окно, прочее — вкладка).
+          if (params) { delete params.preload; }
         });
       });
     } catch (e2) {}

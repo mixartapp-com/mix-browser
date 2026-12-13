@@ -3,7 +3,7 @@
 function registerWcvIpc(deps) {
   const {
     ipcMain, BrowserWindow, session, WebContentsView,
-    isTrustedShellSender, configureSession, getPartition,
+    isTrustedShellSender, configureSession, getPartition, guestPreload,
   } = deps;
 
   const tabs = new Map();
@@ -37,9 +37,14 @@ function registerWcvIpc(deps) {
       const part = partition || (incognito ? 'mix-incognito-' + Date.now() : getPartition());
       const ses = session.fromPartition(part, { cache: !incognito });
       try { configureSession(ses); } catch { /* ignore */ }
+      // guestPreload: путь или функция «путь|undefined» (зависит от настройки
+      // в момент создания вкладки). Document-start shim нужен не только
+      // <webview>: без window.chrome/userAgentData вход через Google режется.
+      const preloadPath = typeof guestPreload === 'function' ? guestPreload() : guestPreload;
       const view = new WebContentsView({
         webPreferences: {
           session: ses,
+          ...(preloadPath ? { preload: preloadPath } : {}),
           sandbox: true,
           contextIsolation: true,
           nodeIntegration: false,

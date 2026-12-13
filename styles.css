@@ -545,6 +545,19 @@
     }
     .page-error[hidden] { display: none; }
     .page-error h2 { font-size: 20px; }
+
+    /* Подсказка над страницей входа: в потоке layout (между тулбаром и
+       контентом), чтобы нативные WebContentsView уступали ей место, а не
+       рисовались поверх. */
+    .auth-hint {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 14px; font-size: 13px; line-height: 1.45;
+      background: var(--panel-solid, var(--bg-2)); color: var(--text);
+      border-bottom: 1px solid var(--border);
+    }
+    .auth-hint[hidden] { display: none; }
+    .auth-hint span { flex: 1 1 320px; }
+    .auth-hint .btn, .auth-hint .btn-primary { white-space: nowrap; }
     .page-error p { max-width: 560px; color: var(--text-muted); font-size: 13px; word-break: break-word; white-space: pre-line; }
 
     /* ===== ВСТРЕЧАЮЩЕЕ ОКНО (первый запуск) ===== */

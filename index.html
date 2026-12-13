@@ -159,6 +159,13 @@
     <!-- Панель закладок (переключается кнопкой ★) -->
     <div class="bookmarks-bar" id="bookmarksBar" hidden></div>
 
+    <!-- Подсказка над страницей входа (показывается на auth-хостах) -->
+    <div class="auth-hint" id="authHint" hidden role="note">
+      <span>Страница входа в аккаунт. Если провайдер пишет «This browser or app may not be secure», откройте её в системном браузере.</span>
+      <button type="button" class="btn btn-primary" id="authHintExternal">Открыть в системном браузере</button>
+      <button type="button" class="btn-ghost" id="authHintClose" aria-label="Закрыть подсказку">✕</button>
+    </div>
+
     <!-- Контент -->
     <div class="webview-wrap" id="webviewWrap">
       <div class="empty">
@@ -577,7 +584,7 @@
         <div class="toggle"><input type="checkbox" id="cfgNoCookies"/><div class="slider"></div></div>
       </div>
       <div class="setting">
-        <label>Блокировать сторонние куки<small>Может ломать вход через OAuth</small></label>
+        <label>Блокировать сторонние куки<small>Не применяется на страницах входа/OAuth</small></label>
         <div class="toggle"><input type="checkbox" id="cfgBlock3pCookies"/><div class="slider"></div></div>
       </div>
       <div class="setting">
@@ -589,7 +596,7 @@
         <div class="toggle"><input type="checkbox" id="cfgSpoofUA"/><div class="slider"></div></div>
       </div>
       <div class="setting">
-        <label>OAuth-совместимость (эксперимент)<small>Ранняя подмена window.chrome и userAgentData, чтобы вход через Google/GitHub/Yandex реже блокировался. Применяется к новым вкладкам.</small></label>
+        <label>Чистый вход (OAuth-совместимость)<small>Document-start window.chrome/userAgentData для всех вкладок, а на страницах входа Google/Яндекс/VK/Mail.ru и др. — без фингерпринт-подмен, блокировок и срезки кук; OAuth-попапы открываются отдельным окном. Убирает ошибку «This browser or app may not be secure». Применяется к новым вкладкам.</small></label>
         <div class="toggle"><input type="checkbox" id="cfgOauthCompat"/><div class="slider"></div></div>
       </div>
       <div class="setting">

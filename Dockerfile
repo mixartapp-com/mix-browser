@@ -1,11 +1,11 @@
 # MIX Search Engine — Docker Image
-# Базовый образ: Node.js 20 LTS (Alpine для минимального размера)
+# Базовый образ: Node.js 24 LTS (Alpine для минимального размера)
 FROM node:24-alpine
 
 # Метаданные
 LABEL maintainer="MIX Team"
 LABEL description="MIX Search Engine — приватный поисковый движок"
-LABEL version="1.2.2"
+LABEL version="1.2.107"
 
 # Рабочая директория
 WORKDIR /app

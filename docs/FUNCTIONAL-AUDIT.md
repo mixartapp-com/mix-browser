@@ -804,6 +804,22 @@ AES-256-GCM со случайным IV и auth tag; ключ через OS safeS
 - [x] Проверки: unit **117/117**, поисковый набор **42/42**, E2E **19/19**, pack на builder 26 валиден по схеме.
 - [x] Сервис suruuk.ru передеплоен с новыми зависимостями (Docker), релиз v1.2.105 опубликован с подписанными ассетами; latest.yml на релизе выровнен под точечные имена GitHub (совместимость со старым апдейтером 1.2.104 без толерантного матчинга).
 
+## Партия 86 (чистый вход / OAuth) — выполнено в 1.2.106
+
+- [x] Диагноз «This browser or app may not be secure»: фингерпринт-спуф применялся и к страницам входа; document-start preload работал только в `<webview>` и только при включённой экспериментальной настройке (по умолчанию выкл; WCV-вкладки — основной путь — preload не получали вовсе); поздняя подмена `userAgentData` на dom-ready с выдуманными значениями расходилась с UA/`sec-ch-ua`; OAuth-попапы превращались во вкладки и не замыкались на opener.
+- [x] `scripts/auth-policy.js`: распознавание IdP-хостов (Google, Яндекс, VK, Mail.ru, Microsoft, Apple …) и auth-URL; на них main не блокирует/не переписывает запросы, не срезает куки и не ставит DNT/Sec-GPC/Referrer-правки; renderer не применяет FINGERPRINT_SCRIPT и косметику (плюс самозащита скрипта по `location`).
+- [x] `guest-preload.js` подключён всегда (настройка по умолчанию вкл + одноразовая миграция `oauthCompatMigratedV2` для сохранённых `false`) и в WCV, и в `<webview>`, и в OAuth-попапы; `getHighEntropyValues` теперь дополняет бренд Chrome и в high-entropy списке.
+- [x] OAuth-попапы — настоящее `BrowserWindow` (общая сессия, попап закрывается при возврате на сайт приложения, opener перезагружается); запасной путь — подсказка над страницей входа «Открыть в системном браузере».
+- [x] Проверки: `tests/auth-policy.test.js`, полный unit-набор, E2E-smoke.
+
+## Партия 87 (обновление зависимостей, сборки и сервиса) — выполнено в 1.2.107
+
+- [x] Зависимости: все прямые пакеты уже на latest (electron 45.7.0, electron-builder 26.18.0, express 5.3.0, helmet 9.0.0, natural 8.2.6, cheerio 1.2.0, capacitor 9.2.0); `npm update` поднял транзитивные патчи. Аудит: 17 → 8. Оверрайды: `css-what@^8.1.0` (чинит цепочку cheerio; css-select 7 через оверрайд вешал тесты — не применяется) и `glob@^7.0.0@^14.0.9` (цепочка electron-builder/asar). Остаток: minimatch/tar — dev-only транзитивные electron-builder/capacitor, уже на последних патчах, фикса upstream нет; extract-zip high — фикса нет, закрыт кодовыми гардами при распаковке CRX (партия 85).
+- [x] CI: GitHub Actions checkout v4→v7, setup-node v4→v7, upload-artifact v4→v7, cache v4→v6, softprops v2→v3; Node 22→24 во всех джобах.
+- [x] Мобильная сборка: добавлен отсутствовавший `typescript` (dev), `import type` в capacitor.config.ts (иначе Node 25 падает на named-export), `webDir: 'www'` + `scripts/mobile-web.js` (Capacitor 9 не принимает `webDir: '.'`); `cap sync android` зелёный, iOS — macOS-only (pod install).
+- [x] Сервис suruuk.ru передеплойнен: бэкап данных в `/root/mix-search-data-20261213-134245`, образ пересобран из новых lockfile/кода, контейнер `mix-search-engine` healthy, `/api/stats` 200 локально и на публичном домене, данные (diskCache) сохранены. Dockerfile: подпись Node 24 LTS, label version 1.2.107.
+- [x] Проверки: unit **121/121**, E2E **19/19**, локальный smoke поискового сервера (200 на `/api/stats`).
+
 ## Предлагаемый порядок работ
 
 | Партия | Состав | Зачем |

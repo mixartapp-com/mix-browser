@@ -2881,9 +2881,32 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!elHistMenu.contains(e.target)) closeHistMenu();
     });
 
+    // Страница входа/OAuth (зеркало scripts/auth-policy.js, укороченно):
+    // фингерпринт-спуф и косметику на таких страницах не применяем, а над
+    // ними показываем подсказку «Открыть в системном браузере».
+    function isAuthTabUrl(rawUrl) {
+      try {
+        const u = new URL(String(rawUrl || ''));
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+        const h = u.hostname.toLowerCase();
+        if (/(^|\.)accounts\.google\.|(^|\.)passport\.yandex\.|(^|\.)(id|oauth)\.vk\.com$|(^|\.)(account|login|auth|id)\.mail\.ru$|(^|\.)login\.microsoftonline\.com$|(^|\.)login\.live\.com$|(^|\.)appleid\.apple\.com$|(^|\.)(login|log-in|signin|sign-in|auth|oauth|oauth2|accounts|account|passport|sso)\./.test(h)) return true;
+        return /\/(login|log-in|signin|sign-in|oauth2?|authorize|auth)(\/|$)/i.test(u.pathname || '');
+      } catch (e2) { return false; }
+    }
+
     // --- Fingerprinting protection (Canvas, AudioContext, WebGL, navigator spoofing) ---
+    // На страницах входа/OAuth НЕ применяем: подменённые canvas/audio/WebGL и
+    // navigator — главный триггер «This browser or app may not be secure» у
+    // Google/Яндекс/VK/Mail.ru. Там работает только document-start shim из
+    // guest-preload.js (window.chrome + бренд Chrome), согласованный с UA.
     const FINGERPRINT_SCRIPT = `(function () {
       'use strict';
+      try {
+        var __h = location.hostname || '';
+        var __p = location.pathname || '';
+        if (/(^|\\.)accounts\\.google\\.|(^|\\.)passport\\.yandex\\.|(^|\\.)(id|oauth)\\.vk\\.com$|(^|\\.)(account|login|auth|id)\\.mail\\.ru$|(^|\\.)login\\.microsoftonline\\.com$|(^|\\.)login\\.live\\.com$|(^|\\.)appleid\\.apple\\.com$|(^|\\.)(login|log-in|signin|sign-in|auth|oauth|oauth2|accounts|account|passport|sso|id)\\./i.test(__h)
+          || /\\/(login|log-in|signin|sign-in|oauth2?|authorize|auth)(\\/|$)/i.test(__p)) return;
+      } catch (e2) { /* ignore */ }
       if (window.__mixFpSpoofed) return;
       window.__mixFpSpoofed = true;
       const setter = (obj, name, value) => {
@@ -2935,31 +2958,16 @@ elBtnCompressData.addEventListener('click', compressData);
         spoof(WebGL2RenderingContext.prototype);
       } catch (e2) { /* ignore */ }
       // --- Navigator: константные значения ---
+      // userAgentData и platform НЕ подменяем здесь: их согласованно добавляет
+      // document-start guest-preload.js (бренд Google Chrome от настоящего
+      // Chromium). Поздняя подмена на dom-ready и выдуманные
+      // platformVersion/architecture расходились с UA/заголовками и палили
+      // встроенный браузер перед провайдерами входа.
       try {
         setter(Navigator.prototype, 'webdriver', false);
         setter(Navigator.prototype, 'vendor', 'Google Inc.');
-        setter(Navigator.prototype, 'platform', 'Win32');
         setter(Navigator.prototype, 'hardwareConcurrency', 8);
         setter(Navigator.prototype, 'deviceMemory', 8);
-        // userAgentData должен соответствовать подменённому User-Agent.
-        var v = String(__CHROME_MAJOR__);
-        var brands = [{ brand: 'Chromium', version: v }, { brand: 'Google Chrome', version: v }, { brand: 'Not_A Brand', version: '24' }];
-        var realUad = navigator.userAgentData;
-        var uaPlatform = (realUad && realUad.platform) || 'Windows';
-        var uaMobile = !!(realUad && realUad.mobile);
-        setter(Navigator.prototype, 'userAgentData', {
-          brands: brands,
-          mobile: uaMobile,
-          platform: uaPlatform,
-          getHighEntropyValues: function () {
-            return Promise.resolve({
-              brands: brands, mobile: uaMobile, platform: uaPlatform,
-              platformVersion: '10.0.0', architecture: 'x86', bitness: '64', model: '',
-              uaFullVersion: v + '.0.0.0', wow64: false,
-              fullVersionList: brands.map(function (b) { return { brand: b.brand, version: b.version + '.0.0.0' }; }),
-            });
-          },
-        });
       } catch (e2) { /* ignore */ }
     })();`;
 
@@ -3040,6 +3048,35 @@ elBtnCompressData.addEventListener('click', compressData);
     function hidePageError(t) {
       if (t) t._errorShown = false;
       if (elPageError) elPageError.hidden = true;
+    }
+
+    // --- Подсказка над страницей входа: запасной путь через системный браузер ---
+    // Провайдеры могут всё равно резать embedded Chromium (политика Google
+    // запрещает OAuth во встраиваемых браузерах) — тогда вход открывается в
+    // настоящем системном браузере пользователя, где он гарантированно работает.
+    const elAuthHint = document.getElementById('authHint');
+    const elAuthHintExternal = document.getElementById('authHintExternal');
+    const elAuthHintClose = document.getElementById('authHintClose');
+    function updateAuthHint() {
+      if (!elAuthHint) return;
+      const t = tabs.find((x) => x.id === activeTabId);
+      const show = !!t && !t._authHintDismissed && isAuthTabUrl(t.url);
+      elAuthHint.hidden = !show;
+      if (show) { try { layoutWebviews(); } catch (e2) { /* ignore */ } }
+    }
+    if (elAuthHintExternal) {
+      elAuthHintExternal.addEventListener('click', () => {
+        const t = tabs.find((x) => x.id === activeTabId);
+        if (t && t.url) { try { mixApi.openExternal(t.url); } catch (e2) { /* ignore */ } }
+      });
+    }
+    if (elAuthHintClose) {
+      elAuthHintClose.addEventListener('click', () => {
+        const t = tabs.find((x) => x.id === activeTabId);
+        if (t) t._authHintDismissed = true;
+        if (elAuthHint) elAuthHint.hidden = true;
+        try { layoutWebviews(); } catch (e2) { /* ignore */ }
+      });
     }
 
     if (elPageErrorRetry) {
@@ -3262,6 +3299,7 @@ elBtnCompressData.addEventListener('click', compressData);
           updateChip(u);
           updateTorBtnState(!!config.torEnabled);
           updateBookmarkStar(u);
+          updateAuthHint();
         }
         updateTabTitle(id);
         // Переход на PDF — открываем во вкладке просмотрщика
@@ -3434,10 +3472,13 @@ elBtnCompressData.addEventListener('click', compressData);
         // Повторная синхронизация после показа окна/анимации раскладки.
         setTimeout(layoutWebviews, 400);
         updateTabTitle(id);
-        // Защита от фингерпринтинга (Canvas, AudioContext, WebGL, navigator)
+        // Защита от фингерпринтинга (Canvas, AudioContext, WebGL, navigator).
+        // На страницах входа — никогда: это триггер блокировки провайдерами.
+        if (!isAuthTabUrl(t ? t.url : '')) {
         try { wv.executeJavaScript(FINGERPRINT_SCRIPT.replace(/__CHROME_MAJOR__/g, String(config.chromeMajor || 134))); } catch (e2) { /* ignore */ }
+        }
         // Косметическая фильтрация рекламных контейнеров (если блокировка включена).
-        if (config.adBlockEnabled !== false && typeof wv.insertCSS === 'function') {
+        if (!isAuthTabUrl(t ? t.url : '') && config.adBlockEnabled !== false && typeof wv.insertCSS === 'function') {
           try { wv.insertCSS(COSMETIC_CSS); } catch (e2) { /* ignore */ }
         }
       });
@@ -3580,6 +3621,7 @@ elBtnCompressData.addEventListener('click', compressData);
         try { t.webview.zoomFactor = t.zoom || 1; } catch {}
         updateZoomIndicator();
       }
+      updateAuthHint();
       saveSessionState();
     }
 
