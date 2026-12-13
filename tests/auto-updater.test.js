@@ -51,6 +51,21 @@ test('updater: reads sha512 for the matching asset from latest.yml', () => {
   assert.equal(updater.findSha512(yml, 'missing.exe'), null);
 });
 
+test('updater: findSha512 tolerates dash/dot/space name variants', () => {
+  const dashed = [
+    'files:',
+    '  - url: MIX-Browser-Setup-1.2.104.exe',
+    '    sha512: ZZZZYYYYXXXX==',
+    'path: MIX-Browser-Setup-1.2.104.exe',
+    'sha512: ZZZZYYYYXXXX==',
+  ].join('\n');
+  // GitHub API отдаёт имя с точками, builder пишет yml с дефисами — сумма должна находиться.
+  assert.equal(updater.findSha512(dashed, 'MIX.Browser.Setup.1.2.104.exe'), 'ZZZZYYYYXXXX==');
+  assert.equal(updater.findSha512(dashed, 'MIX Browser Setup 1.2.104.exe'), 'ZZZZYYYYXXXX==');
+  assert.equal(updater.findSha512(dashed, 'MIX-Browser-Setup-1.2.104.exe'), 'ZZZZYYYYXXXX==');
+  assert.equal(updater.findSha512(dashed, 'other.exe'), null);
+});
+
 test('updater: streamed sha512 matches crypto', async () => {
   const fs = require('node:fs');
   const os = require('node:os');

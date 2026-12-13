@@ -59,11 +59,22 @@ function escapeRegExp(s) {
 }
 
 // Достаём sha512 нужного файла из latest.yml.
+// Имена нормализуем (пробелы/точки/дефисы эквивалентны): electron-builder
+// пишет в yml имена через дефисы, GitHub API отдаёт ассеты с точками.
+function normAssetName(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
 function findSha512(ymlText, assetName) {
   if (!ymlText || !assetName) return null;
-  const re = new RegExp('url:\\s*' + escapeRegExp(assetName) + '\\s*\\r?\\n\\s*sha512:\\s*([A-Za-z0-9+/=]+)');
-  const m = String(ymlText).match(re);
-  return m ? m[1] : null;
+  const target = normAssetName(assetName);
+  if (!target) return null;
+  const re = /url:\s*(.+?)\s*\r?\n\s*sha512:\s*([A-Za-z0-9+/=]+)/g;
+  let m;
+  while ((m = re.exec(String(ymlText))) !== null) {
+    if (normAssetName(m[1]) === target) return m[2];
+  }
+  return null;
 }
 
 // Простой GET текста с редиректами (для latest.yml с контрольными суммами).
