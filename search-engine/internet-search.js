@@ -69,6 +69,7 @@ const INTERNET_SEARCH_CONFIG = {
     'yandex-api': 3.0,
     'seznam': 1.1,
     'google': 1.5,
+    'bing': 1.3,
   },
   RATE_LIMIT: { WINDOW_MS: 60000, MAX_REQUESTS: 25 },
   CACHE_TTL_MS: 5 * 60 * 1000,
@@ -613,6 +614,53 @@ async function searchGoogle(query) {
   return results;
 }
 
+// --- 5b. Bing Search (скрейпинг) ---
+// Bing прячет ссылки в редирект /ck/a?...&u=a1<base64url>.
+function unwrapBingUrl(raw) {
+  try {
+    // В HTML ссылки приходят с &amp; — иначе параметр u не находится.
+    const cleaned = String(raw || '').replace(/&amp;/g, '&');
+    const u = new URL(cleaned, 'https://www.bing.com');
+    if (/(^|\.)bing\.com$/i.test(u.hostname) && u.pathname.startsWith('/ck/a')) {
+      const b64 = u.searchParams.get('u');
+      if (b64 && b64.startsWith('a1')) {
+        const s = b64.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = Buffer.from(s + '='.repeat((4 - (s.length % 4)) % 4), 'base64').toString('utf8');
+        if (/^https?:\/\//i.test(decoded)) return decoded;
+      }
+    }
+    return raw;
+  } catch { return raw; }
+}
+
+async function searchBing(query) {
+  const results = [];
+  if (!isSourceHealthy('bing')) return results;
+  try {
+    const url = `https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=ru`;
+    const res = await secureRequest(url, { source: 'bing' });
+    const html = res.body;
+    const blockRegex = /<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
+    let block; let count = 0;
+    while ((block = blockRegex.exec(html)) !== null && count < 8) {
+      const chunk = block[1];
+      const link = chunk.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+      if (!link) continue;
+      const safeUrl = sanitizeUrl(unwrapBingUrl(link[1]));
+      if (!safeUrl) continue;
+      const title = sanitizeText(link[2].replace(/<[^>]*>/g, ''));
+      if (title.length < 3) continue;
+      const descMatch = chunk.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+      const description = extractSnippet(descMatch ? descMatch[1] : '', 180);
+      results.push({ url: safeUrl, title, description: description || title, domain: new URL(safeUrl).hostname, source: 'bing', sourceWeight: INTERNET_SEARCH_CONFIG.SOURCE_WEIGHTS['bing'] });
+      count++;
+    }
+  } catch (e) {
+    if (!e.message.includes('429')) console.error('[Search] Bing:', e.message);
+  }
+  return results;
+}
+
 // --- 6. Seznam Search (скрейпинг) ---
 async function searchSeznam(query) {
   const results = [];
@@ -693,6 +741,7 @@ async function searchInternet(query, options = {}) {
     searchYandexAPI(externalQuery),
     searchYandex(externalQuery),
     searchGoogle(externalQuery),
+    searchBing(externalQuery),
   ];
   // Wikipedia EN для английских и смешанных запросов
   if (lang !== 'ru' || (/[a-z]/.test(cleanQuery))) {
@@ -763,6 +812,7 @@ module.exports = {
   getSearchHealth,
   getSourceHealth,
   INTERNET_SEARCH_CONFIG,
+  unwrapBingUrl,
   extractSnippet,
   parseQuery,
   detectLanguage,

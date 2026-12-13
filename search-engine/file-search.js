@@ -85,6 +85,7 @@ function tokenizeText(text) {
  * @returns {object} Результат поиска
  */
 async function searchFiles(query, options = {}) {
+  const t0 = Date.now();
   const { region = config.DEFAULT_REGION, limit = 20, offset = 0, safe = config.SAFE_SEARCH_DEFAULT || 'moderate' } = options;
 
   if (!query || query.trim().length < 2) {
@@ -141,7 +142,7 @@ async function searchFiles(query, options = {}) {
     limit,
     safe,
     external: false,
-    searchTimeMs: Date.now(),
+    searchTimeMs: Date.now() - t0,
   };
 }
 

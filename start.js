@@ -1,6 +1,8 @@
 (function () {
   'use strict';
   var params = new URLSearchParams(location.search);
+  var LANG = params.get('lang') === 'en' ? 'en' : 'ru';
+  if (window.MIX_I18N) { try { window.MIX_I18N.apply(LANG); } catch (e) { /* ignore */ } }
   var SERVER = (params.get('server') || localStorage.getItem('mix.start.server') || 'https://suruuk.ru').replace(/\/+$/, '');
   var KEY_LINKS = 'mix.start.links';
   var KEY_THEME = 'mix.start.theme';
@@ -93,13 +95,8 @@
       fav.style.background = item.color || 'linear-gradient(135deg,#14b8a6,#2563eb)';
       fav.textContent = initialOf(item.name);
 
-      var img = document.createElement('img');
-      img.alt = '';
-      img.loading = 'lazy';
-      img.referrerPolicy = 'no-referrer';
-      img.src = 'https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(hostOf(item.url));
-      img.addEventListener('load', function () { fav.textContent = ''; fav.appendChild(img); });
-      img.addEventListener('error', function () { if (img.parentNode) img.parentNode.removeChild(img); });
+      // Фавиконки не тянем из внешнего сервиса (утечка доменов в Google):
+      // плитка показывает локальный буквенный аватар.
 
       var name = document.createElement('span');
       name.className = 'name';
@@ -216,17 +213,39 @@
   setInterval(tick, 15000);
 
   // Тема
-  function applyTheme(t) {
+  function applyTheme(t, persist) {
     document.documentElement.setAttribute('data-theme', t);
     themeIcon.innerHTML = t === 'dark'
       ? '<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"></path>'
       : '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"></path>';
     themeBtn.setAttribute('aria-label', t === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему');
-    try { localStorage.setItem(KEY_THEME, t); } catch (e) { /* ignore */ }
+    if (persist !== false) { try { localStorage.setItem(KEY_THEME, t); } catch (e) { /* ignore */ } }
   }
+
+  // Атмосфера по местному времени: утро / день / вечер / ночь.
+  function phaseForHour(h) {
+    if (h >= 5 && h < 11) return 'morning';
+    if (h >= 11 && h < 17) return 'day';
+    if (h >= 17 && h < 21) return 'evening';
+    return 'night';
+  }
+  function applyAtmosphere(now) {
+    var d = now || new Date();
+    var phase = phaseForHour(d.getHours());
+    document.documentElement.setAttribute('data-time', phase);
+    var saved = null;
+    try { saved = localStorage.getItem(KEY_THEME); } catch (e) { saved = null; }
+    // Если тему не выбирали вручную, ночью включаем тёмную, днём светлую.
+    if (!saved) applyTheme(phase === 'night' ? 'dark' : 'light', false);
+    return phase;
+  }
+  window.MIXStart = { phaseForHour: phaseForHour, applyAtmosphere: applyAtmosphere };
+
   var savedTheme = null;
   try { savedTheme = localStorage.getItem(KEY_THEME); } catch (e) { savedTheme = null; }
-  applyTheme(savedTheme === 'dark' ? 'dark' : 'light');
+  applyAtmosphere();
+  if (savedTheme) applyTheme(savedTheme === 'dark' ? 'dark' : 'light', false);
+  setInterval(applyAtmosphere, 60000);
   themeBtn.addEventListener('click', function () {
     applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
@@ -248,7 +267,32 @@
       chipsBox.appendChild(b);
     });
   }
+  async function loadTrending() {
+    var box = document.getElementById('trending');
+    var chips = document.getElementById('trendingChips');
+    if (!box || !chips) return;
+    try {
+      var res = await fetch(SERVER + '/api/search/trending?limit=8', { mode: 'cors', cache: 'no-cache' });
+      if (!res.ok) return;
+      var data = await res.json();
+      var list = Array.isArray(data) ? data : ((data && (data.queries || data.trending)) || []);
+      list = list.map(function (x) { return typeof x === 'string' ? x : ((x && (x.query || x.term)) || ''); }).filter(Boolean).slice(0, 8);
+      if (!list.length) return;
+      chips.textContent = '';
+      list.forEach(function (q) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        b.textContent = q;
+        b.addEventListener('click', function () { input.value = q; runSearch(q); });
+        chips.appendChild(b);
+      });
+      box.hidden = false;
+    } catch (e) { /* офлайн — просто не показываем */ }
+  }
+
   renderChips();
   renderLinks();
+  loadTrending();
   input.focus();
 })();

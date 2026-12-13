@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070b10" />
+  <title>MIX Search Admin</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <div class="header-inner">
+        <a class="logo" href="/"><span class="logo-mark">MIX</span><span class="logo-text">Admin</span></a>
+      </div>
+    </header>
+    <main class="main">
+      <section class="start-view">
+        <div class="start-card">
+          <h1>Управление краулером</h1>
+          <p class="subtitle">Нужен admin-токен сервера (data/.admin-token или MIX_ADMIN_TOKEN).</p>
+          <input type="password" id="adminToken" class="admin-token" placeholder="Admin token" autocomplete="off" />
+          <div class="admin-actions">
+            <button type="button" id="btnCrawlStart" class="btn-search">Запустить</button>
+            <button type="button" id="btnCrawlStop" class="btn-search">Остановить</button>
+            <button type="button" id="btnCrawlStats" class="btn-search">Статистика</button>
+          </div>
+          <pre id="adminOutput" class="admin-output" aria-live="polite"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="admin.js"></script>
+</body>
+</html>

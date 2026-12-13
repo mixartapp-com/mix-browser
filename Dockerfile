@@ -1,6 +1,6 @@
 # MIX Search Engine — Docker Image
 # Базовый образ: Node.js 20 LTS (Alpine для минимального размера)
-FROM node:20-alpine
+FROM node:24-alpine
 
 # Метаданные
 LABEL maintainer="MIX Team"

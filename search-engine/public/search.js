@@ -31,6 +31,15 @@
   const elAiEntities = document.getElementById('aiEntities');
   const elAiEntityChips = document.getElementById('aiEntityChips');
   const elBtnClearResults = document.getElementById('btnClearResults');
+  const elSearchTabs = document.getElementById('searchTabs');
+  const elVerticalFilters = document.getElementById('verticalFilters');
+  const elVfLabel = document.getElementById('vfLabel');
+  const elVfSelect = document.getElementById('vfSelect');
+  const elMainFilters = document.getElementById('mainFilters');
+  const elFltPeriod = document.getElementById('fltPeriod');
+  const elFltType = document.getElementById('fltType');
+  const elFltSite = document.getElementById('fltSite');
+  const elFltReset = document.getElementById('fltReset');
 
   let currentQuery = '';
   let currentRegion = 'ru';
@@ -41,6 +50,9 @@
   let suggestTimer = null;
   let lastQueryResults = [];
   let sourceInfo = { loadedFrom: 'local', freshness: 0 };
+  let currentTab = 'all';
+  const currentFilters = { format: '', source: '', period: '' };
+  const mainFilters = { period: '', filetype: '', site: '' };
 
   const CURATED_SUGGESTIONS = [
     'наука и космос', 'технологии', 'музыка', 'путешествия', 'спорт', 'криптовалюта', 'новости',
@@ -64,6 +76,12 @@
 
     const params = new URLSearchParams(window.location.search);
     const q = params.get('q');
+    const urlPeriod = params.get('period'); if (urlPeriod) mainFilters.period = urlPeriod;
+    const urlFiletype = params.get('filetype'); if (urlFiletype) mainFilters.filetype = urlFiletype;
+    const urlSite = params.get('site'); if (urlSite) mainFilters.site = urlSite;
+    if (elFltPeriod && mainFilters.period) elFltPeriod.value = mainFilters.period;
+    if (elFltType && mainFilters.filetype) elFltType.value = mainFilters.filetype;
+    if (elFltSite && mainFilters.site) elFltSite.value = mainFilters.site;
     if (q) {
       elInput.value = q;
       currentQuery = q;
@@ -104,6 +122,56 @@
     elSelSafe.addEventListener('change', () => {
       if (currentQuery) runSearch(currentQuery, 0);
     });
+
+    if (elSearchTabs) {
+      elSearchTabs.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tab]');
+        if (!btn) return;
+        const tab = btn.getAttribute('data-tab');
+        if (tab === currentTab || !currentQuery) return;
+        currentTab = tab;
+        elSearchTabs.querySelectorAll('.search-tab').forEach((b) => b.classList.toggle('active', b === btn));
+        currentOffset = 0;
+        lastQueryResults = [];
+        setupVerticalFilters(tab);
+        runSearch(currentQuery, 0);
+      });
+    }
+    if (elVfSelect) {
+      elVfSelect.addEventListener('change', () => {
+        const v = elVfSelect.value;
+        if (currentTab === 'images') currentFilters.format = v;
+        else if (currentTab === 'videos') currentFilters.source = v;
+        else if (currentTab === 'news') currentFilters.period = v;
+        if (currentQuery) runSearch(currentQuery, 0);
+      });
+    }
+
+    // Фильтры основной выдачи (период / тип файла / сайт).
+    if (elFltPeriod) elFltPeriod.addEventListener('change', () => { syncMainFilterState(); if (currentQuery) runSearch(currentQuery, 0); });
+    if (elFltType) elFltType.addEventListener('change', () => { syncMainFilterState(); if (currentQuery) runSearch(currentQuery, 0); });
+    if (elFltSite) elFltSite.addEventListener('change', () => { syncMainFilterState(); if (currentQuery) runSearch(currentQuery, 0); });
+    if (elFltReset) elFltReset.addEventListener('click', () => {
+      if (elFltPeriod) elFltPeriod.value = '';
+      if (elFltType) elFltType.value = '';
+      if (elFltSite) elFltSite.value = '';
+      syncMainFilterState();
+      if (currentQuery) runSearch(currentQuery, 0);
+    });
+    setupVerticalFilters(currentTab);
+
+    // Уточнение выдачи по домену из карточки результата.
+    if (elResultsList) {
+      elResultsList.addEventListener('click', (e) => {
+        const site = e.target.closest('[data-site]');
+        if (!site) return;
+        const domain = site.getAttribute('data-site');
+        if (!domain) return;
+        const q = 'site:' + domain + (currentQuery ? ' ' + currentQuery : '');
+        elInput.value = q;
+        navigateTo(q);
+      });
+    }
 
     document.addEventListener('click', () => {
       elSettingsPanel.style.display = 'none';
@@ -189,11 +257,22 @@
       const bang = window.__bangs?.find(b => b.bang === q);
       if (bang) { showBangRedirect(q, bang.url_template); isLoading = false; return; }
 
-      const url = API + '/search?q=' + encodeURIComponent(q) +
+      const vertical = currentTab !== 'all';
+      let extra = '';
+      if (!vertical) extra += mainFilterParams();
+      if (vertical) {
+        if (currentTab === 'images' && currentFilters.format) extra += '&format=' + encodeURIComponent(currentFilters.format);
+        if (currentTab === 'videos' && currentFilters.source) extra += '&source=' + encodeURIComponent(currentFilters.source);
+        if (currentTab === 'news' && currentFilters.period) {
+          const ms = { day: 86400000, week: 7 * 86400000, month: 30 * 86400000, year: 365 * 86400000 }[currentFilters.period] || 0;
+          if (ms) extra += '&dateFrom=' + (Date.now() - ms);
+        }
+      }
+      const url = API + (vertical ? '/search/' + currentTab : '/search') + '?q=' + encodeURIComponent(q) +
         '&region=' + encodeURIComponent(currentRegion) +
         '&limit=' + currentLimit +
         '&offset=' + offset +
-        '&safe=' + elSelSafe.value;
+        '&safe=' + elSelSafe.value + extra;
 
       const res = await fetch(url, { mode: 'cors', cache: 'no-cache' });
       if (!res.ok) {
@@ -203,8 +282,12 @@
 
       if (data.bang) { showBangRedirect(q, data.url); isLoading = false; return; }
 
-      // Если это был последний запрос — обновляем полностью
-      if (!isInfinite) {
+      if (vertical) {
+        // Вертикальные выдачи (картинки/видео/новости) имеют общий формат.
+        lastQueryResults = data.results || [];
+        renderVerticalResults(currentTab, data);
+      } else if (!isInfinite) {
+        // Если это был последний запрос — обновляем полностью
         lastQueryResults = data.results || [];
         renderResults(data);
         loadRelatedQuestions(q);
@@ -271,6 +354,16 @@
     if (data.reduced) {
       elSearchMeta.textContent += ` · Сокращённый вывод: ${data.results.length} из ${currentTotal}`;
     }
+    // Какие поисковые системы дали результаты.
+    const counts = {};
+    (data.results || []).forEach((r) => { if (r && r.source) counts[r.source] = (counts[r.source] || 0) + 1; });
+    const engineNames = {
+      google: 'Google', bing: 'Bing', brave: 'Brave', yandex: 'Yandex', 'yandex-api': 'Yandex',
+      duckduckgo: 'DuckDuckGo', 'duckduckgo-api': 'DuckDuckGo', wikipedia: 'Wikipedia',
+      seznam: 'Seznam', local: 'MIX',
+    };
+    const engineStr = Object.keys(counts).map((k) => (engineNames[k] || k) + ' ' + counts[k]).join(' · ');
+    if (engineStr) elSearchMeta.textContent += ' · ' + engineStr;
 
     if (data.aiAnswer && data.aiAnswer.text) {
       renderAIAnswer(data.aiAnswer);
@@ -283,6 +376,9 @@
       if (data.instantAnswer.source) {
         elIASource.href = data.instantAnswer.source;
         elIASource.textContent = new URL(data.instantAnswer.source).hostname;
+        elIASource.style.display = '';
+      } else {
+        elIASource.style.display = 'none';
       }
       elInstantAnswer.style.display = 'block';
     } else {
@@ -294,6 +390,104 @@
 
     // Related Questions
     loadRelatedQuestions(currentQuery);
+  }
+
+  function hostOf(u) {
+    try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return String(u || ''); }
+  }
+
+  // Фильтры под активной вертикалью (формат / источник / период).
+  async function setupVerticalFilters(kind) {
+    if (elMainFilters) elMainFilters.hidden = kind !== 'all';
+    if (!elVerticalFilters || !elVfSelect) return;
+    if (kind === 'all') { elVerticalFilters.hidden = true; return; }
+    elVerticalFilters.hidden = false;
+    let label = 'Фильтр';
+    const options = [];
+    if (kind === 'images') {
+      label = 'Формат';
+      options.push({ value: '', label: 'Все форматы' });
+      try {
+        const r = await fetch(API + '/search/image-formats');
+        const list = r.ok ? await r.json() : [];
+        for (const f of list || []) options.push({ value: f.format, label: String(f.format || '?').toUpperCase() + ' (' + (f.count || 0) + ')' });
+      } catch { /* ignore */ }
+      elVfSelect.value = currentFilters.format;
+    } else if (kind === 'videos') {
+      label = 'Источник';
+      options.push({ value: '', label: 'Все источники' });
+      try {
+        const r = await fetch(API + '/search/video-sources');
+        const list = r.ok ? await r.json() : [];
+        for (const v of list || []) options.push({ value: v.type, label: String(v.type || '?') + ' (' + (v.count || 0) + ')' });
+      } catch { /* ignore */ }
+    } else {
+      label = 'Период';
+      options.push(
+        { value: '', label: 'За всё время' },
+        { value: 'day', label: 'За сутки' },
+        { value: 'week', label: 'За неделю' },
+        { value: 'month', label: 'За месяц' },
+        { value: 'year', label: 'За год' }
+      );
+    }
+    if (elVfLabel) elVfLabel.textContent = label;
+    elVfSelect.innerHTML = '';
+    for (const o of options) {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      elVfSelect.appendChild(opt);
+    }
+    elVfSelect.value = kind === 'images' ? currentFilters.format : kind === 'videos' ? currentFilters.source : currentFilters.period;
+  }
+
+  function renderVerticalResults(kind, data) {
+    currentTotal = data.total || 0;
+    const labels = { images: 'Картинки', videos: 'Видео', news: 'Новости' };
+    elSearchSummary.textContent = (labels[kind] || '') + ' по запросу «' + currentQuery + '»';
+    elSearchMeta.textContent = 'Найдено: ' + currentTotal + ' · Время: ' + (data.searchTimeMs || 0) + 'мс';
+    elAiAnswer.style.display = 'none';
+    elInstantAnswer.style.display = 'none';
+    elRelatedQuestions.style.display = 'none';
+    elBtnClearResults.style.display = 'block';
+    elResultsView.style.display = 'block';
+    elStartView.style.display = 'none';
+
+    const items = data.results || [];
+    if (!items.length) {
+      elResultsList.innerHTML = '<div class="empty-state"><h2>Ничего не найдено</h2><p>Попробуйте другой запрос или вкладку «Все».</p></div>';
+      renderPagination();
+      return;
+    }
+
+    if (kind === 'images') {
+      elResultsList.innerHTML = '<div class="media-grid">' + items.map((img) => {
+        const page = img.pageUrl || img.url;
+        const title = img.pageTitle || '';
+        return '<a class="media-card" href="' + escapeHtml(page) + '" target="_blank" rel="noopener">' +
+          '<img src="' + escapeHtml(img.url) + '" alt="' + escapeHtml(title) + '" loading="lazy" referrerpolicy="no-referrer" />' +
+          '<span class="media-caption">' + escapeHtml(title || hostOf(page)) + '</span></a>';
+      }).join('') + '</div>';
+    } else if (kind === 'videos') {
+      elResultsList.innerHTML = items.map((v) => {
+        const thumb = v.thumbnail
+          ? '<a class="media-thumb" href="' + escapeHtml(v.url) + '" target="_blank" rel="noopener"><img src="' + escapeHtml(v.thumbnail) + '" alt="" loading="lazy" referrerpolicy="no-referrer" /></a>'
+          : '<span class="media-thumb media-thumb-empty" aria-hidden="true">▶</span>';
+        return '<div class="media-row">' + thumb +
+          '<div class="media-body"><a class="media-title" href="' + escapeHtml(v.url) + '" target="_blank" rel="noopener">' +
+          escapeHtml(v.pageTitle || v.title || v.url) + '</a><div class="media-sub">' +
+          escapeHtml(hostOf(v.url)) + (v.type ? ' · ' + escapeHtml(v.type) : '') + '</div></div></div>';
+      }).join('');
+    } else {
+      elResultsList.innerHTML = items.map((n) => {
+        return '<div class="result"><div class="result-title"><a href="' + escapeHtml(n.url) + '" target="_blank" class="result-link">' +
+          escapeHtml(n.title || n.url) + '</a></div><div class="result-site"><span class="result-domain">' +
+          escapeHtml(n.source || hostOf(n.url)) + '</span></div>' +
+          (n.description ? '<div class="result-snippet">' + escapeHtml(n.description) + '</div>' : '') + '</div>';
+      }).join('');
+    }
+    renderPagination();
   }
 
   function appendResults(data) {
@@ -338,6 +532,8 @@
       } else {
         elAiEntities.style.display = 'none';
       }
+    } else {
+      elAiEntities.style.display = 'none';
     }
   }
 
@@ -395,10 +591,25 @@
     if (r.domain) tags.push(`<span class="result-tag">${escapeHtml(r.domain)}</span>`);
     if (r.freshness !== undefined && r.freshness > 0) tags.push(`<span class="result-tag" title="Свежесть контента: ${Math.round(r.freshness*100)}%">Свежесть ${Math.round(r.freshness*100)}%</span>`);
 
+    let host = '';
+    let urlPath = '';
+    try {
+      const u = new URL(r.url);
+      host = u.hostname.replace(/^www\./, '');
+      urlPath = u.pathname === '/' ? '' : u.pathname + u.search;
+    } catch { host = r.domain || ''; }
+    const initial = (host || '?').charAt(0).toUpperCase();
+    let hue = 0;
+    for (let i = 0; i < host.length; i++) hue = (hue * 31 + host.charCodeAt(i)) % 360;
+
     return `
       <div class="result">
+        <div class="result-site">
+          <span class="result-fav" style="background:hsl(${hue} 55% 42%)">${escapeHtml(initial)}</span>
+          <button type="button" class="result-domain" data-site="${escapeAttr(host)}" title="Искать только на этом сайте">${escapeHtml(host)}</button>
+          ${urlPath ? `<span class="result-path">${escapeHtml(urlPath)}</span>` : ''}
+        </div>
         <div class="result-title"><a href="${escapeHtml(r.url)}" target="_blank" class="result-link">${escapeHtml(r.title)}</a></div>
-        <div class="result-url">${escapeHtml(r.url)}</div>
         ${r.description ? `<div class="result-snippet">${escapeHtml(r.description)}</div>` : ''}
         ${tags.length ? `<div class="result-meta">${tags.join('')}</div>` : ''}
       </div>
@@ -492,13 +703,28 @@
   elInput.addEventListener('input', onInput);
 
   // --- Helpers ---
+  function syncMainFilterState() {
+    if (elFltPeriod) mainFilters.period = elFltPeriod.value;
+    if (elFltType) mainFilters.filetype = elFltType.value;
+    if (elFltSite) mainFilters.site = elFltSite.value.trim();
+  }
+
+  function mainFilterParams() {
+    syncMainFilterState();
+    let s = '';
+    if (mainFilters.period) s += '&period=' + encodeURIComponent(mainFilters.period);
+    if (mainFilters.filetype) s += '&filetype=' + encodeURIComponent(mainFilters.filetype);
+    if (mainFilters.site) s += '&site=' + encodeURIComponent(mainFilters.site);
+    return s;
+  }
+
   function navigateTo(input) {
     if (!input) return;
     let url = input.trim();
     if (!url) return;
     if (!/^https?:\/\//i.test(url)) {
       if (/^www\./i.test(url)) url = 'https://' + url;
-      else if (isSearchQuery(url)) url = BASE + '/?q=' + encodeURIComponent(url);
+      else if (isSearchQuery(url)) url = BASE + '/?q=' + encodeURIComponent(url) + mainFilterParams();
       else url = 'https://' + url;
     }
     if (isSearchPage(url)) {
@@ -520,6 +746,10 @@
   }
 
   function isSearchQuery(s) { return !s.includes('.') || s.includes(' '); }
+
+  function escapeAttr(s) {
+    return escapeHtml(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
 
   function escapeHtml(s) {
     if (s == null) return '';

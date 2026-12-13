@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents, net } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents, net, crashReporter, WebContentsView } = require('electron');
 const nodeCrypto = require('node:crypto');
 const path = require('node:path');
 const https = require('node:https');
@@ -8,11 +8,35 @@ const zlib = require('node:zlib');
 const { pathToFileURL } = require('node:url');
 const { fork } = require('node:child_process');
 const Store = require('electron-store');
+const profiles = require('./scripts/profiles');
+const { stripTrackingParams, createBlockMatcher } = require('./scripts/url-cleaner');
+const profileSync = require('./scripts/profile-sync');
+const { isThirdParty } = require('./scripts/cookie-policy');
+const crashReport = require('./scripts/crash-report');
+const { validatePack } = require('./scripts/lang-pack');
+const clearOnExitMod = require('./scripts/clear-on-exit');
+const proxyConfigMod = require('./scripts/proxy-config');
+const { PRIVACY_PRESETS, normalizePrivacyProfile, normalizeReferrerPolicy, applyReferrerPolicy } = require('./scripts/referrer-policy');
+const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/ua');
+
+// --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
+// profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
+const PROFILE_BASE = profiles.baseDir(app);
+const PROFILE_STATE = profiles.load(PROFILE_BASE);
+const ACTIVE_PROFILE = profiles.activeProfile(PROFILE_STATE);
+const PROFILE_PATHS = profiles.pathsFor(PROFILE_BASE, ACTIVE_PROFILE.id);
+try {
+  if (app.getPath('userData') !== PROFILE_PATHS.userData) app.setPath('userData', PROFILE_PATHS.userData);
+} catch (e2) { console.error('[MAIN] Ошибка каталога профиля:', e2 && e2.message); }
+process.env.MIX_USER_DATA_DIR = PROFILE_PATHS.featuresData;
+
 const { setupAutoUpdater } = require('./scripts/auto-updater');
 const { securityConfig } = require('./search-engine/security.config');
 const {
-  passwordManager, browserHistory, bookmarks, downloads,
+  passwordManager, noteManager, otpManager, browserHistory, bookmarks, downloads, readingList,
   searchHistory, sessionManager, encryptValue, decryptValue,
+  getKey: getDataKey, vaultExists, readVault, writeVault, removeVault,
+  wrapDataKey, unwrapDataKey, setVaultKey, clearVaultKey, storeOsKey, removeOsKey,
 } = require('./search-engine/browser-features');
 
 // --- Production console isolation ---
@@ -25,6 +49,19 @@ if (IS_PRODUCTION) {
   const userData = app.getPath('userData');
   const logDir = path.join(userData, 'logs');
   fs.mkdirSync(logDir, { recursive: true });
+  // Ротация логов: держим 10 свежих файлов и удаляем старше 14 дней.
+  try {
+    const entries = fs.readdirSync(logDir)
+      .filter((f) => /^mix-console-.*\.log$/.test(f))
+      .map((f) => ({ f, t: fs.statSync(path.join(logDir, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
+    entries.forEach((entry, i) => {
+      if (i >= 10 || entry.t < cutoff) {
+        try { fs.rmSync(path.join(logDir, entry.f), { force: true }); } catch { /* ignore */ }
+      }
+    });
+  } catch { /* ignore */ }
   const logFile = path.join(logDir, `mix-console-${process.pid}.log`);
 
   const logLine = (level, args) => {
@@ -131,6 +168,10 @@ function startSearchServer() {
         ...process.env,
         MIX_SEARCH_HOST: '127.0.0.1',
         MIX_SEARCH_PORT: '3456',
+        MIX_TOR_PROXY: torProxyEnv(),
+        MIX_AI_ENDPOINT: String(get('aiEndpoint') || ''),
+        MIX_AI_KEY: String(get('aiApiKey') || ''),
+        MIX_AI_MODEL: String(get('aiModel') || 'gpt-4o-mini'),
         MIX_HTTPS_PORT: '3457',
         MIX_ENABLE_HTTPS: 'false',
         MIX_DATA_DIR: path.join(app.getPath('userData'), 'search-data'),
@@ -165,6 +206,10 @@ function startSearchServer() {
         ...process.env,
         MIX_SEARCH_HOST: '127.0.0.1',
         MIX_SEARCH_PORT: '3456',
+        MIX_TOR_PROXY: torProxyEnv(),
+        MIX_AI_ENDPOINT: String(get('aiEndpoint') || ''),
+        MIX_AI_KEY: String(get('aiApiKey') || ''),
+        MIX_AI_MODEL: String(get('aiModel') || 'gpt-4o-mini'),
         MIX_HTTPS_PORT: '3457',
         MIX_ENABLE_HTTPS: 'false',
         MIX_DATA_DIR: path.join(app.getPath('userData'), 'search-data'),
@@ -220,17 +265,68 @@ const CONFIG_DEFAULTS = {
   torProxy: IS_WINDOWS ? '127.0.0.1:9050' : '127.0.0.1:9050',
   adBlockEnabled: true,
   trackerBlockEnabled: true,
+  stripTrackingParams: true,
+  // Маскируем устаревший Chromium Electron современным Chrome UA.
+  spoofUserAgent: true,
+  // Эксперимент: ранняя подмена window.chrome/userAgentData для OAuth-входа.
+  oauthCompat: false,
   forceHttps: true,
+  httpsInterstitial: false,
+  clearOnExit: false,
+  // Категории очистки при выходе; null в store = legacy «всё» (см. clear-on-exit.js).
+  clearOnExitCategories: { cookies: true, cache: true, siteData: true, history: true, searchHistory: true, session: true },
+  // Прокси: mode выводится из torEnabled, пока явно не задан (proxyMode=null в store).
+  // Пароль прокси не синхронизируется и в renderer не отдаётся (только hasProxyPassword).
+  proxyProtocol: 'http',
+  proxyHost: '',
+  proxyPort: 8080,
+  proxyBypass: '<local>',
+  proxyUser: '',
+  proxyPassword: null,
+  downloadDir: '',
+  askDownloadPath: false,
+  noCookies: false,
+  blockThirdPartyCookies: false,
+  dnt: true,
+  // Профиль приватности: standard/strict — пресеты (scripts/referrer-policy.js), custom — ручные переключатели.
+  privacyProfile: 'standard',
+  referrerPolicy: 'default',
+  anonymizeIP: true,
   // Публичный прод-деплой MIX Browser (MIX Search на https://suruuk.ru)
   homepage: 'https://suruuk.ru',
   searchServerUrl: 'https://suruuk.ru',
   searchEnabled: true,
+  searchSuggest: true,
+  // Перевод страниц выключен, пока пользователь не укажет сервер LibreTranslate.
+  translateEndpoint: '',
+  translateApiKey: '',
+  translateTarget: 'ru',
+  aiEndpoint: '',
+  aiApiKey: '',
+  aiModel: 'gpt-4o-mini',
   searchSafeSearch: 'moderate',
   searchRegion: 'ru',
   tabDensity: 'comfortable',
   tabSound: true,
-  restoreSession: true,
-  domain: { enabled: true, url: 'https://suruuk.ru' },
+  // По умолчанию при запуске открывается новая вкладка; последнюю сессию
+  // восстанавливаем только если пользователь включил это в настройках.
+  restoreSession: false,
+  memorySaver: true,
+  showBookmarksBar: false,
+  dockPanels: false,
+  newTabMode: 'start',
+
+  syncDir: '',
+  crashReportUrl: '',
+  webdavUrl: '',
+  webdavUser: '',
+  webdavPassword: null,
+  theme: 'dark',
+  lang: 'ru',
+  verticalTabs: false,
+  // Доменная оболочка выключена по умолчанию: публичный поисковый сайт
+  // (suruuk.ru) не является UI браузера и не должен грузиться в privileged shell.
+  domain: { enabled: false, url: '' },
   zenMode: false,
   dnsOverHttps: 'none',
   extensions: [],
@@ -247,18 +343,24 @@ function getStartPageUrl() {
   const server = String(get('searchServerUrl') || 'https://suruuk.ru').trim().replace(/\/+$/, '');
   const url = pathToFileURL(path.join(__dirname, 'start.html'));
   url.searchParams.set('server', server);
+  url.searchParams.set('lang', get('lang') === 'en' ? 'en' : 'ru');
   const domainCfg = get('domain');
   const domain = (domainCfg && domainCfg.enabled) ? String(domainCfg.url || '').trim().replace(/\/+$/, '') : '';
   if (domain) url.searchParams.set('domain', domain);
   return url.href;
 }
 
-// Домашняя страница: пользовательская, иначе встроенная start.html
+// Домашняя страница: пользовательская, иначе встроенная ссылка suruuk.ru
 function getHomepageUrl() {
   const custom = String(get('homepage') || '').trim();
-  // Старый дефолт (поисковый сервер) больше не считается настройкой пользователя
-  if (!custom || custom === 'http://127.0.0.1:3456/' || custom === 'http://127.0.0.1:3456') {
-    return 'https://suruuk.ru'; // встроенная домашняя ссылка suruuk.ru, а не file:// start.html
+  // Старый дефолт (поисковый сервер) и локальная файловая start.html больше не считаются
+  // настройкой пользователя: домашняя страница = встроенная ссылка https://suruuk.ru.
+  const isLegacy = !custom
+    || custom === 'http://127.0.0.1:3456/' || custom === 'http://127.0.0.1:3456'
+    || (/^file:\/\//i.test(custom) && /start\.html/i.test(custom));
+  if (isLegacy) {
+    if (custom) { try { set('homepage', 'https://suruuk.ru'); } catch { /* ignore */ } }
+    return 'https://suruuk.ru';
   }
   return custom;
 }
@@ -272,11 +374,18 @@ function getShellUrl() {
   if (envDomain) candidates.push(envDomain);
   // Доменную оболочку используем только если url задан И domain.enabled !== false
   if (domainCfg && domainCfg.url && domainCfg.enabled !== false) candidates.push(domainCfg.url);
+  const searchBase = String(get('searchServerUrl') || '').trim().replace(/\/+$/, '');
   for (const raw of candidates) {
     if (!raw) continue;
     try {
       const u = new URL(String(raw).trim());
-      if (u.protocol === 'https:' && u.hostname) return u.href;
+      if (u.protocol !== 'https:' || !u.hostname) continue;
+      // Поисковый сайт / домашняя страница не могут быть оболочкой браузера.
+      if (searchBase && u.href.replace(/\/+$/, '') === searchBase) {
+        try { set('domain', { enabled: false, url: '' }); } catch { /* ignore */ }
+        continue;
+      }
+      return u.href;
     } catch {}
   }
   return getAppUrl();
@@ -287,6 +396,25 @@ function get(key, def) {
 }
 function set(key, value) {
   store.set(key, value);
+}
+
+// --- Отчёты о падениях ---
+function crashReportsDir() {
+  return path.join(app.getPath('userData'), 'crash-reports');
+}
+function recordCrash(kind, details) {
+  try {
+    const report = crashReport.buildCrashReport({ kind, details, version: app.getVersion() });
+    crashReport.writeReport(crashReportsDir(), report);
+    const target = String(get('crashReportUrl') || '').trim();
+    if (/^https?:\/\//i.test(target)) {
+      net.fetch(target, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(report),
+      }).catch(() => { /* offline */ });
+    }
+  } catch (e2) { /* ignore */ }
 }
 
 // Сенситивные IPC (пароли/экспорт) разрешены только оболочке браузера,
@@ -315,6 +443,95 @@ function isPermissionGranted(origin, permission) {
   const sp = get('sitePermissions', {}) || {};
   return !!(sp[o] && sp[o][permission] === true);
 }
+
+// Сохранённое решение пользователя по origin+permission: true / false / undefined (не спрашивали).
+function getStoredPermission(origin, permission) {
+  const o = normalizeOrigin(origin);
+  if (!o) return undefined;
+  const sp = get('sitePermissions', {}) || {};
+  const entry = sp[o];
+  if (!entry || typeof entry[permission] !== 'boolean') return undefined;
+  return entry[permission];
+}
+
+function permissionLabel(permission) {
+  const ru = {
+    media: 'камера и микрофон', camera: 'камера', microphone: 'микрофон',
+    notifications: 'уведомления', geolocation: 'геолокация',
+    clipboardRead: 'чтение буфера обмена', clipboardWrite: 'запись в буфер обмена',
+    midi: 'MIDI-устройства', midiSysex: 'MIDI-устройства (sysex)',
+    pointerLock: 'захват указателя', openExternal: 'открытие внешнего приложения',
+    displayCapture: 'захват экрана', mediaKeySystem: 'DRM-контент',
+    idleDetection: 'определение простоя', windowPlacement: 'управление окнами',
+  };
+  const en = {
+    media: 'camera and microphone', camera: 'camera', microphone: 'microphone',
+    notifications: 'notifications', geolocation: 'location',
+    clipboardRead: 'clipboard read', clipboardWrite: 'clipboard write',
+    midi: 'MIDI devices', midiSysex: 'MIDI devices (sysex)',
+    pointerLock: 'pointer lock', openExternal: 'opening an external app',
+    displayCapture: 'screen capture', mediaKeySystem: 'DRM content',
+    idleDetection: 'idle detection', windowPlacement: 'window placement',
+  };
+  const map = get('lang') === 'en' ? en : ru;
+  return map[permission] || permission;
+}
+
+// Очередь запросов: один диалог за раз, повторные запросы того же origin+permission ждут ответа.
+const pendingPermissionPrompts = new Map();
+
+async function requestSitePermission(wc, permission, details, callback) {
+  let origin = '';
+  try {
+    origin = (details && details.requestingOrigin) || '';
+    if (!origin && wc && typeof wc.getURL === 'function') origin = new URL(wc.getURL()).origin;
+  } catch { /* ignore */ }
+
+  if (permission === 'fullscreen') { try { callback(true); } catch {} return; }
+  // file:// и sandbox-страницы дают origin "null": спрашивать не о чем, запрещаем.
+  if (!origin || origin === 'null') { try { callback(false); } catch {} return; }
+
+  const stored = getStoredPermission(origin, permission);
+  if (stored !== undefined) { try { callback(stored); } catch {} return; }
+
+  const key = origin + '|' + permission;
+  const pending = pendingPermissionPrompts.get(key);
+  if (pending) { pending.push(callback); return; }
+  pendingPermissionPrompts.set(key, [callback]);
+
+  let granted = false;
+  try {
+    const host = wc && wc.hostWebContents;
+    const win = (host && BrowserWindow.fromWebContents(host))
+      || (wc && BrowserWindow.fromWebContents(wc))
+      || BrowserWindow.getAllWindows()[0]
+      || null;
+    let hostLabel = origin;
+    try { hostLabel = new URL(origin).host || origin; } catch {}
+    const isEn = get('lang') === 'en';
+    const opts = {
+      type: 'question',
+      title: isEn ? 'Permission request' : 'Запрос доступа',
+      message: isEn
+        ? `${hostLabel} requests access: ${permissionLabel(permission)}`
+        : `${hostLabel} запрашивает доступ: ${permissionLabel(permission)}`,
+      detail: isEn
+        ? 'The decision is remembered for this site. You can revoke it in Settings.'
+        : 'Решение запомнится для этого сайта. Отозвать разрешение можно в Настройках.',
+      buttons: isEn ? ['Allow', 'Block'] : ['Разрешить', 'Запретить'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    };
+    const res = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    granted = res.response === 0;
+  } catch { granted = false; }
+
+  setSitePermission(origin, permission, granted);
+  const waiters = pendingPermissionPrompts.get(key) || [];
+  pendingPermissionPrompts.delete(key);
+  for (const cb of waiters) { try { cb(granted); } catch { /* ignore */ } }
+}
 function setSitePermission(origin, permission, granted) {
   const o = normalizeOrigin(origin);
   if (!o || !permission) return false;
@@ -322,6 +539,45 @@ function setSitePermission(origin, permission, granted) {
   sp[o] = { ...(sp[o] || {}), [permission]: !!granted };
   set('sitePermissions', sp);
   return true;
+}
+
+// Принудительный HTTPS для переходов по ссылкам (не только для набранного адреса).
+// Локальные адреса не трогаем. Возвращает новый URL или null, если апгрейд не нужен.
+function upgradeToHttps(raw) {
+  try {
+    if (!get('forceHttps')) return null;
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'http:') return null;
+    const h = u.hostname.toLowerCase();
+    if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || h.endsWith('.local') || h.endsWith('.localhost')) return null;
+    u.protocol = 'https:';
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+// Горячие клавиши уровня браузера: их нужно перехватывать и в гостевой странице <webview>,
+// иначе после клика по странице Ctrl+T/W/L/F/R уходят сайту (или дефолтному меню Electron).
+function isShellShortcut(input) {
+  if (!input || input.meta) return false;
+  const key = String(input.key || '');
+  const k = key.toLowerCase();
+  const ctrl = !!input.control;
+  const alt = !!input.alt;
+  const shift = !!input.shift;
+  if (ctrl && !alt) {
+    if (['t', 'w', 'l', 'k', 'e', 'f', 'r', 'p', 'd', 'h', 'j', '0', '/', '?', '+', '-', '=', 'tab'].includes(k)) return true;
+    if (shift && ['t', 'l', 'j', 'h', 's', 'b', 'f', 'n', 'r', 'p', 'a'].includes(k)) return true;
+  }
+  if (alt && !ctrl) {
+    if (['arrowleft', 'arrowright', 'd', 'l'].includes(k)) return true;
+  }
+  if (!ctrl && !alt) {
+    if (!shift && (key === 'F3' || key === 'F5' || key === 'F8' || key === 'F12')) return true;
+    if (shift && key === 'F3') return true;
+  }
+  return false;
 }
 
 // Корректный URL для вкладки браузера (http/https/about/file) — отсекает мёртвые домены
@@ -381,8 +637,35 @@ function parseCrxHeader(buf) {
   return { version, headerLength };
 }
 
+function readExtensionManifest(extPath) {
+  const out = { version: '', description: '', permissions: [], hostPermissions: [] };
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(extPath, 'manifest.json'), 'utf8'));
+    out.version = String(m.version || '');
+    out.description = String(m.description || '');
+    const declared = Array.isArray(m.permissions) ? m.permissions.map(String) : [];
+    const hosts = Array.isArray(m.host_permissions) ? m.host_permissions.map(String) : [];
+    out.permissions = declared.filter((p) => !/:\/\//.test(p) && p !== '<all_urls>');
+    out.hostPermissions = [...hosts, ...declared.filter((p) => /:\/\//.test(p) || p === '<all_urls>')];
+  } catch { /* ignore */ }
+  return out;
+}
+
 function extensionsList() {
-  return (get('extensions') || []).map((e) => ({ id: e.id, name: e.name, path: e.path, active: !!e.active }));
+  return (get('extensions') || []).map((e) => {
+    const m = readExtensionManifest(e.path);
+    return {
+      id: e.id,
+      name: e.name,
+      path: e.path,
+      active: !!e.active,
+      enabled: e.enabled !== false,
+      version: m.version,
+      description: m.description,
+      permissions: m.permissions,
+      hostPermissions: m.hostPermissions,
+    };
+  });
 }
 
 function extensionsWindow(e) {
@@ -402,8 +685,29 @@ async function extractCrx(crxBuf, destDir) {
   const tmpZip = path.join(destDir + '.zip');
   fs.writeFileSync(tmpZip, crxBuf.slice(8 + header.headerLength));
   const extract = require('extract-zip');
-  // extract-zip v2: Promise API, без callback.
-  await extract(tmpZip, { dir: destDir });
+  // extract-zip v2: Promise API, без callback. Отсекаем path traversal в архиве
+  // (симлинки и ../) до записи файлов на диск.
+  try {
+    await extract(tmpZip, {
+      dir: destDir,
+      onEntry: (entry) => {
+        const name = String(entry.fileName || '').replace(/\\/g, '/');
+        if (name.startsWith('/') || name.split('/').includes('..')) throw new Error('unsafe-zip-entry');
+      },
+    });
+    const walk = (dir) => {
+      for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, f.name);
+        if (f.isSymbolicLink()) throw new Error('symlink-in-crx');
+        if (f.isDirectory()) walk(p);
+      }
+    };
+    walk(destDir);
+  } catch (err) {
+    try { fs.rmSync(destDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    fs.rmSync(tmpZip, { force: true });
+    throw err;
+  }
   fs.rmSync(tmpZip, { force: true });
 }
 
@@ -429,6 +733,7 @@ async function loadExtensionsForSession(ses) {
     const exts = get('extensions') || [];
     for (const ext of exts) {
       if (!ext.path || !fs.existsSync(ext.path)) continue;
+      if (ext.enabled === false) { ext.active = false; continue; }
       try {
         const loaded = await ses.loadExtension(ext.path);
         ext.id = loaded.id || ext.id;
@@ -475,11 +780,36 @@ ipcMain.handle('browser:extensions-add', async (e, { path: extPath }) => {
 // Удалить расширение
 ipcMain.handle('browser:extensions-remove', async (e, { id, path: extPath }) => {
   try {
+    const ses = extensionsSession(e);
+    if (id) { try { ses.removeExtension(id); } catch { /* not loaded */ } }
     const exts = (get('extensions') || []).filter((x) => !(x.path === extPath || x.id === id));
     set('extensions', exts);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : 'remove-error' };
+  }
+});
+
+// Включение/выключение расширения на лету (без перезапуска).
+ipcMain.handle('browser:extensions-toggle', async (e, { id, enabled }) => {
+  try {
+    const exts = get('extensions') || [];
+    const ext = exts.find((x) => x.id === id);
+    if (!ext) return { ok: false, error: 'not-found' };
+    const ses = extensionsSession(e);
+    if (enabled) {
+      if (ext.path && fs.existsSync(ext.path)) await ses.loadExtension(ext.path);
+      ext.enabled = true;
+      ext.active = true;
+    } else {
+      try { ses.removeExtension(id); } catch { /* not loaded */ }
+      ext.enabled = false;
+      ext.active = false;
+    }
+    set('extensions', exts);
+    return { ok: true, extensions: extensionsList() };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'toggle-error' };
   }
 });
 
@@ -648,31 +978,37 @@ ipcMain.handle('browser:certificate-info', async (e, { url }) => {
 // Список доменов для блокировки рекламы и трекеров (Brave-стиль)
 // ---------------------------------------------------------------------------
 const AD_BLOCK_LIST = [
-  'doubleclick.net',
-  'googlesyndication.com',
-  'googleadservices.com',
-  'amazon-adsystem.com',
-  'taboola.com',
-  'outbrain.com',
-  'adnxs.com',
-  'rubiconproject.com',
-  'pubmatic.com',
-  'openx.net',
-  'yieldlab.net',
-  'yandex.ru/adfox',
-  'mc.yandex.ru',
+  // Рекламные сети (Google и крупные SSP/DSP)
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com',
+  'googletagservices.com', 'amazon-adsystem.com', 'advertising.com', 'casalemedia.com',
+  'contextweb.com', 'sharethrough.com', 'teads.tv', 'spotxchange.com', 'springserve.com',
+  'tremorhub.com', 'smartadserver.com', 'adform.net', 'bidswitch.net', '33across.com',
+  'gumgum.com', 'districtm.io', 'lijit.com', 'sovrn.com', 'triplelift.com', 'undertone.com',
+  'yieldmo.com', 'media.net', 'serving-sys.com', 'flashtalking.com', 'mathtag.com', 'turn.com',
+  // Нативные/видео-сети
+  'taboola.com', 'outbrain.com', 'outbrainimg.com', 'adnxs.com', 'rubiconproject.com',
+  'pubmatic.com', 'openx.net', 'yieldlab.net', 'criteo.com', 'criteo.net', 'adsrvr.org',
+  'moatads.com', 'z.moatads.com',
+  // RU-сети и площадки
+  'yandex.ru/adfox', 'an.yandex.ru', 'adfox.ru', 'directadvert.ru', 'adriver.ru', 'begun.ru',
+  'top-fwz1.mail.ru', 'ad.mail.ru',
 ];
 
 const TRACKER_BLOCK_LIST = [
-  'google-analytics.com',
-  'googletagmanager.com',
-  'facebook.com/tr',
-  'connect.facebook.net',
-  'analytics.twitter.com',
-  'ads.linkedin.com',
-  'bat.bing.com',
-  'mc.yandex.ru',
-  'vk.com/rtrg',
+  // Веб-аналитика
+  'google-analytics.com', 'googletagmanager.com', 'analytics.google.com', 'stats.g.doubleclick.net',
+  'hotjar.com', 'static.hotjar.com', 'script.hotjar.com', 'clarity.ms', 'fullstory.com',
+  'smartlook.com', 'logrocket.com', 'mouseflow.com', 'inspectlet.com', 'heapanalytics.com',
+  'mixpanel.com', 'api.mixpanel.com', 'amplitude.com', 'api.amplitude.com',
+  'cdn.segment.com', 'api.segment.io',
+  'quantserve.com', 'scorecardresearch.com', 'comscore.com', 'newrelic.com', 'nr-data.net',
+  // Соцсети/пиксели
+  'facebook.com/tr', 'connect.facebook.net', 'pixel.facebook.com',
+  'analytics.twitter.com', 'static.ads-twitter.com',
+  'ads.linkedin.com', 'snap.licdn.com', 'bat.bing.com',
+  // RU-метрики
+  'mc.yandex.ru', 'metrika.yandex.ru', 'vk.com/rtrg', 'top.mail.ru', 'counter.yadro.ru',
+  'stats.wp.com',
 ];
 
 // ---------------------------------------------------------------------------
@@ -683,6 +1019,7 @@ const windows = new Map(); // webContentsId -> { win, ses, tor }
 // Создаёт новую вкладку в существующем окне браузера
 function createTabFromLink(win, url) {
   if (!win || win.isDestroyed()) return false;
+  url = upgradeToHttps(url) || url;
 
   // Если есть активное окно — добавляем вкладку
   const ses = win.webContents.session;
@@ -709,7 +1046,7 @@ function createWindow(options = {}) {
   // Обычные окна и вкладки используют одну общую сессию (как в настоящем браузере).
   const partition = incognito
     ? 'mix-incognito-' + Date.now() + Math.random()
-    : 'persist:mix-main';
+    : profiles.partitionFor(ACTIVE_PROFILE.id);
   const ses = session.fromPartition(partition, {
     cache: incognito ? false : true,
   });
@@ -725,8 +1062,14 @@ function createWindow(options = {}) {
     y: options.y || undefined,
     maximized: maximized || options.maximized || false,
     show: false,
+    autoHideMenuBar: true,
     icon: path.join(__dirname, IS_WINDOWS ? 'assets/icon.ico' : 'assets/icon.png'),
-    titleBarStyle: IS_WINDOWS || IS_LINUX ? 'default' : 'hidden',
+    // Без нативной строки заголовка: на Windows системные кнопки рисуются
+    // overlay-слоем справа, а вкладки начинаются с самого верха.
+    titleBarStyle: IS_WINDOWS ? 'hidden' : (IS_MAC ? 'hidden' : 'default'),
+    ...(IS_WINDOWS ? {
+      titleBarOverlay: { color: '#060e1a', symbolColor: '#eef1f6', height: 36 },
+    } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -814,6 +1157,7 @@ function createWindow(options = {}) {
 
   // Открываем новые ссылки в новых вкладках MIX Browser (не в системном браузере)
   win.webContents.setWindowOpenHandler(({ url, frameName, disposition }) => {
+    url = upgradeToHttps(url) || url;
     // Все HTTP(S) ссылки открываем в MIX Browser
     if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
       const currentUrl = win.webContents.getURL();
@@ -858,6 +1202,7 @@ function createWindow(options = {}) {
   });
 
   win.webContents.on('render-process-gone', (e, details) => {
+    recordCrash('renderer', details);
     console.log('[WARN] Render process died:', details.reason);
     // Пытаемся восстановить окно при аварийном завершении рендерера, а не clean-exit.
     if ((details.reason === 'crashed' || details.reason === 'killed') && !win.isDestroyed()) {
@@ -892,45 +1237,131 @@ function createStartupWindow(options = {}) {
   return createWindow(options);
 }
 
+// ---------------------------------------------------------------------------
+// WebContentsView-вкладки (экспериментальная фаза 1, флаг useWebContentsView).
+const { registerWcvIpc } = require('./scripts/wcv-tabs');
+registerWcvIpc({
+  ipcMain, BrowserWindow, session, WebContentsView,
+  isTrustedShellSender,
+  configureSession: (ses) => configureSession(ses),
+  getPartition: () => profiles.partitionFor(ACTIVE_PROFILE.id),
+});
+
+// Последнее применённое состояние фильтра на сессию: чтобы смена настроек
+// (adBlock/trackerBlock) применялась сразу, а не после перезапуска.
+const configuredFilterState = new WeakMap();
+
 function setupWebRequestFilter(ses) {
   const blockList = [
     ...(get('adBlockEnabled') ? AD_BLOCK_LIST : []),
     ...(get('trackerBlockEnabled') ? TRACKER_BLOCK_LIST : []),
   ];
-  if (!blockList.length) return;
+  const stripEnabled = get('stripTrackingParams') !== false;
+  const signature = blockList.join('|') + '#strip:' + stripEnabled;
+  if (configuredFilterState.get(ses) === signature) return;
+  configuredFilterState.set(ses, signature);
 
-  ses.webRequest.onBeforeRequest(
-    {
-      urls: blockList.map((d) => `*://*.${d}/*`),
-    },
-    (details, callback) => {
-      callback({ cancel: true });
-    }
-  );
+  if (!blockList.length && !stripEnabled) {
+    try { ses.webRequest.onBeforeRequest(null); } catch { /* ignore */ }
+    return;
+  }
+
+  // Один слушатель на сессию: блокировка доменов + удаление рекламных меток
+  // в mainFrame-навигации (redirectURL безопасен только для GET).
+  const matchesBlock = createBlockMatcher(blockList);
+  ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
+    try {
+      if (blockList.length && matchesBlock(details.url)) return callback({ cancel: true });
+      if (stripEnabled && details.resourceType === 'mainFrame' && String(details.method || 'GET').toUpperCase() === 'GET') {
+        const cleaned = stripTrackingParams(details.url);
+        if (cleaned !== details.url) return callback({ redirectURL: cleaned });
+      }
+    } catch { /* ignore */ }
+    callback({});
+  });
 }
 
 // --- Единая настройка сессии: блокировки, Tor, приватность, загрузки ---
 const configuredSessions = new WeakSet();
 const knownSessions = new Set();
 
+// Эффективная конфигурация прокси из store (с миграцией legacy torEnabled/torProxy).
+function getProxyConfig() {
+  return proxyConfigMod.resolveEffectiveProxy({
+    proxyMode: get('proxyMode', null),
+    torEnabled: get('torEnabled'),
+    torProxy: get('torProxy'),
+    proxyProtocol: get('proxyProtocol'),
+    proxyHost: get('proxyHost'),
+    proxyPort: get('proxyPort'),
+    proxyBypass: get('proxyBypass'),
+    proxyUser: get('proxyUser'),
+  });
+}
+
+function torProxyEnv() {
+  const cfg = getProxyConfig();
+  return cfg.mode === 'tor' ? String(cfg.torProxy || '') : '';
+}
+
 function applyProxy(ses) {
   if (!ses) return;
   try {
-    if (get('torEnabled')) {
-      ses.setProxy({ proxyRules: `socks5://${get('torProxy')}`, proxyBypassRules: '<local>' }).catch(() => {});
-    } else {
-      ses.setProxy({ mode: 'direct' }).catch(() => {});
-    }
+    ses.setProxy(proxyConfigMod.buildElectronProxy(getProxyConfig())).catch(() => {});
   } catch { /* ignore */ }
+}
+
+// Авторизация на прокси (HTTP 407): отвечаем только сохранёнными кредами
+// пользовательского прокси; остальное — поведение Electron по умолчанию (cancel).
+app.on('login', (event, webContents, details, authInfo, callback) => {
+  try {
+    if (!authInfo || !authInfo.isProxy) return;
+    const cfg = getProxyConfig();
+    if (cfg.mode !== 'custom') return;
+    const pass = unprotectSecret(get('proxyPassword', null));
+    if (!cfg.username && !pass) return;
+    event.preventDefault();
+    callback(cfg.username || '', pass || '');
+  } catch { /* ignore — default cancel */ }
+});
+
+// Верхнеуровневый URL запроса (для решения «сторонний ли это запрос»).
+function topUrlFor(details) {
+  try {
+    const wc = details && details.webContentsId ? webContents.fromId(details.webContentsId) : null;
+    return wc && !wc.isDestroyed() ? wc.getURL() : '';
+  } catch { return ''; }
 }
 
 function installPrivacyHeaders(ses) {
   try {
     ses.webRequest.onBeforeSendHeaders((details, callback) => {
       const headers = { ...(details.requestHeaders || {}) };
+      if (get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() === 'cookie') delete headers[key];
+        }
+      }
+      // Клиентские подсказки должны соответствовать подменённому UA.
+      if (get('spoofUserAgent') !== false) {
+        for (const key of Object.keys(headers)) {
+          if (/^sec-ch-ua(-full-version(-list)?)?$/i.test(key)) delete headers[key];
+        }
+        Object.assign(headers, chromeClientHints());
+      }
       if (get('dnt')) {
         headers['DNT'] = '1';
         headers['Sec-GPC'] = '1';
+      }
+      const refPolicy = normalizeReferrerPolicy(get('referrerPolicy'));
+      if (refPolicy !== 'default') {
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() === 'referer') {
+            const next = applyReferrerPolicy(headers[key], topUrlFor(details), details.url, refPolicy);
+            if (next === null) delete headers[key];
+            else headers[key] = next;
+          }
+        }
       }
       if (get('noCookies')) {
         for (const key of Object.keys(headers)) {
@@ -942,6 +1373,11 @@ function installPrivacyHeaders(ses) {
     ses.webRequest.onHeadersReceived((details, callback) => {
       const headers = { ...(details.responseHeaders || {}) };
       if (get('noCookies')) {
+        for (const key of Object.keys(headers)) {
+          if (key.toLowerCase() === 'set-cookie') delete headers[key];
+        }
+      }
+      if (get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'set-cookie') delete headers[key];
         }
@@ -964,6 +1400,20 @@ function broadcastToShells(channel, payload) {
 function attachDownloadHandler(ses) {
   try {
     ses.on('will-download', (event, item) => {
+      // Папка загрузок: спросить у пользователя или взять из настроек.
+      try {
+        const dir = String(get('downloadDir') || '').trim() || app.getPath('downloads');
+        if (get('askDownloadPath')) {
+          const target = dialog.showSaveDialogSync(BrowserWindow.getAllWindows()[0], {
+            defaultPath: path.join(dir, item.getFilename()),
+          });
+          if (!target) { item.cancel(); return; }
+          item.setSavePath(target);
+        } else if (String(get('downloadDir') || '').trim()) {
+          fs.mkdirSync(dir, { recursive: true });
+          item.setSavePath(path.join(dir, item.getFilename()));
+        }
+      } catch (e2) { console.error('[MAIN] Ошибка папки загрузок:', e2 && e2.message); }
       let entry;
       try {
         entry = downloads.addDownload(item.getURL(), item.getFilename(), item.getTotalBytes());
@@ -998,15 +1448,26 @@ function attachDownloadHandler(ses) {
 // Активные DownloadItem для управления пауза/возобновление/отмена.
 const activeDownloadItems = new Map();
 
+// Современный UA для сайтов, которые блокируют старый Chromium (можно отключить).
+function applyUserAgent(ses) {
+  if (!ses) return;
+  try {
+    const value = get('spoofUserAgent') !== false ? buildUserAgent(process.platform) : app.userAgentFallback;
+    if (value) ses.setUserAgent(value);
+  } catch (e2) { /* ignore */ }
+}
+
 function configureSession(ses) {
   if (!ses) return;
   if (!configuredSessions.has(ses)) {
     configuredSessions.add(ses);
     knownSessions.add(ses);
-    setupWebRequestFilter(ses);
     installPrivacyHeaders(ses);
     attachDownloadHandler(ses);
   }
+  // Фильтр переприменяется при смене настроек блокировки (idempotent по сигнатуре).
+  setupWebRequestFilter(ses);
+  applyUserAgent(ses);
   applyProxy(ses);
 }
 
@@ -1043,7 +1504,26 @@ if (!gotTheLock) {
     }
   });
 
+  app.on('child-process-gone', (event, details) => {
+    recordCrash(details && details.type ? details.type : 'child', details);
+  });
+
   app.whenReady().then(() => {
+    try {
+      crashReporter.start({
+        productName: 'MIX Browser',
+        companyName: 'MIX Team',
+        submitURL: 'https://invalid.local/crash',
+        uploadToServer: false,
+        compress: true,
+        extra: { version: app.getVersion() },
+      });
+    } catch (e2) { /* ignore */ }
+    // Убираем дефолтное меню Electron (File/Edit/View/Window/Help).
+    // На macOS системное меню приложения нужно оставить.
+    if (!IS_MAC) {
+      try { Menu.setApplicationMenu(null); } catch (e2) { console.error('[MAIN] Ошибка удаления меню:', e2 && e2.message); }
+    }
     // Расширения — загрузка из userData (defaultSession)
     loadExtensionsForSession(session.defaultSession).catch(() => {});
     // Ad/tracker blocking, Tor, приватность и загрузки — на всех сессиях.
@@ -1052,6 +1532,38 @@ if (!gotTheLock) {
     try {
       app.on('web-contents-created', (event, contents) => {
         try { configureSession(contents.session); } catch (e2) {}
+        // HTTPS-апгрейд для переходов по http-ссылкам (не только для адресной строки).
+        try {
+          contents.on('will-navigate', (event, targetUrl) => {
+            const https = upgradeToHttps(targetUrl);
+            if (https) {
+              event.preventDefault();
+              contents.loadURL(https).catch(() => {});
+            }
+          });
+        } catch (e2) {}
+        // Проброс браузерных горячих клавиш из гостевой страницы в оболочку.
+        try {
+          if (contents.getType() === 'webview') {
+            contents.on('before-input-event', (event, input) => {
+              try {
+                if (!input || input.type !== 'keyDown' || !isShellShortcut(input)) return;
+                event.preventDefault();
+                const host = contents.hostWebContents;
+                if (host && !host.isDestroyed()) {
+                  host.send('shell-shortcut', {
+                    key: input.key,
+                    code: input.code || '',
+                    ctrl: !!input.control,
+                    alt: !!input.alt,
+                    shift: !!input.shift,
+                    meta: !!input.meta,
+                  });
+                }
+              } catch { /* ignore */ }
+            });
+          }
+        } catch (e2) {}
         try {
           contents.setWindowOpenHandler(({ url }) => {
             if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
@@ -1061,20 +1573,23 @@ if (!gotTheLock) {
           });
         } catch (e2) {}
         try {
-          // Модель разрешений per-site: default deny; fullscreen всегда; права per origin+permission.
+          // Модель разрешений per-site: сохранённое решение, иначе диалог Allow/Deny.
+          // fullscreen разрешён всегда; решение запоминается и отзывается в Настройках.
           contents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
-            let origin = '';
-            try {
-              origin = (details && details.requestingOrigin) || '';
-              if (!origin && wc && typeof wc.getURL === 'function') origin = new URL(wc.getURL()).origin;
-            } catch { /* ignore */ }
-            try { callback(isPermissionGranted(origin, permission)); } catch { callback(false); }
+            requestSitePermission(wc, permission, details, callback).catch(() => {
+              try { callback(false); } catch { /* ignore */ }
+            });
           });
           contents.session.setPermissionCheckHandler((wc, permission, requestingOrigin) => isPermissionGranted(requestingOrigin, permission));
         } catch (e2) {}
         // Webview: запрещаем опасные атрибуты.
         contents.on('will-attach-webview', (e, webPreferences, params) => {
-          try { delete webPreferences.preload; } catch (e2) {}
+          try {
+            // Экспериментальная OAuth-совместимость: наш собственный sandbox-preload
+            // (никаких привилегированных API гостю не отдаёт). Иначе preload вырезан.
+            if (get('oauthCompat') === true) webPreferences.preload = path.join(__dirname, 'guest-preload.js');
+            else delete webPreferences.preload;
+          } catch (e2) { /* ignore */ }
           webPreferences.nodeIntegration = false;
           webPreferences.contextIsolation = true;
           webPreferences.sandbox = true;
@@ -1128,6 +1643,33 @@ if (!gotTheLock) {
     if (torCheckTimer) { try { clearTimeout(torCheckTimer); } catch {} }
   });
 
+  // Очистка данных при выходе (Настройки → Приватность → Очищать при выходе).
+  // Асинхронная очистка с задержкой выхода: preventDefault → очистить → app.quit().
+  let clearOnExitDone = false;
+  app.on('before-quit', (event) => {
+    if (clearOnExitDone || !get('clearOnExit')) return;
+    const categories = clearOnExitMod.normalizeClearOnExit(get('clearOnExitCategories', null));
+    if (!clearOnExitMod.hasAnySelection(categories)) return;
+    event.preventDefault();
+    clearOnExitDone = true;
+    (async () => {
+      try {
+        const sessions = [...new Set([session.defaultSession, ...knownSessions])];
+        const res = await clearOnExitMod.performClearOnExit({
+          categories,
+          sessions,
+          defaultSession: session.defaultSession,
+          clearHistory: () => browserHistory.clear(),
+          clearSearchHistory: () => searchHistory.clear(),
+          clearSession: () => sessionManager.clearSession(),
+        });
+        console.log('[MAIN] Данные очищены при выходе:', res.cleared.join(', ') || 'ничего');
+      } finally {
+        app.quit();
+      }
+    })();
+  });
+
   // Дополнительная обработка закрытия всех окон для Windows/Linux
   app.on('before-quit', () => {
     try {
@@ -1143,16 +1685,31 @@ if (!gotTheLock) {
 // ---------------------------------------------------------------------------
 // IPC: настройки браузера
 // ---------------------------------------------------------------------------
-ipcMain.handle('browser:get-config', () => ({
+ipcMain.handle('browser:get-config', () => {
+  const proxyCfg = getProxyConfig();
+  return {
   firstRun: get('firstRun'),
-  torEnabled: get('torEnabled'),
-  torProxy: get('torProxy'),
+  torEnabled: proxyCfg.mode === 'tor',
+  torProxy: proxyCfg.torProxy,
+  proxy: proxyConfigMod.maskProxyForRenderer(proxyCfg, !!get('proxyPassword', null)),
   adBlockEnabled: get('adBlockEnabled'),
   trackerBlockEnabled: get('trackerBlockEnabled'),
+  stripTrackingParams: get('stripTrackingParams'),
+  spoofUserAgent: get('spoofUserAgent'),
+  oauthCompat: get('oauthCompat'),
+  httpsInterstitial: get('httpsInterstitial'),
+  chromeMajor: CHROME_MAJOR,
   forceHttps: get('forceHttps'),
   homepage: getHomepageUrl(),
   startPageUrl: getStartPageUrl(),
   searchEnabled: get('searchEnabled'),
+  searchSuggest: get('searchSuggest'),
+  translateEndpoint: get('translateEndpoint'),
+  translateApiKey: get('translateApiKey'),
+  translateTarget: get('translateTarget'),
+  aiEndpoint: get('aiEndpoint'),
+  aiApiKey: get('aiApiKey'),
+  aiModel: get('aiModel'),
   searchSafeSearch: get('searchSafeSearch'),
   searchRegion: get('searchRegion'),
   searchServerUrl: get('searchServerUrl'),
@@ -1161,22 +1718,88 @@ ipcMain.handle('browser:get-config', () => ({
   zenMode: get('zenMode'),
   dnsOverHttps: get('dnsOverHttps'),
   restoreSession: get('restoreSession'),
+  memorySaver: get('memorySaver'),
+  showBookmarksBar: get('showBookmarksBar'),
+  dockPanels: get('dockPanels'),
+  newTabMode: get('newTabMode'),
+  // Аварийный откат на старый <webview> доступен только через --legacy-webview.
+  legacyWebview: process.argv.includes('--legacy-webview'),
+  syncDir: get('syncDir'),
+  crashReportUrl: get('crashReportUrl'),
+  webdavUrl: get('webdavUrl'),
+  webdavUser: get('webdavUser'),
+  hasWebdavPassword: !!get('webdavPassword', null),
+  theme: get('theme'),
+  lang: get('lang'),
+  verticalTabs: get('verticalTabs'),
   noCookies: get('noCookies'),
+  blockThirdPartyCookies: get('blockThirdPartyCookies'),
   dnt: get('dnt'),
+  privacyProfile: normalizePrivacyProfile(get('privacyProfile')),
+  referrerPolicy: normalizeReferrerPolicy(get('referrerPolicy')),
   anonymizeIP: get('anonymizeIP'),
+  clearOnExit: get('clearOnExit'),
+  clearOnExitCategories: clearOnExitMod.normalizeClearOnExit(get('clearOnExitCategories', null)),
+  downloadDir: get('downloadDir'),
+  askDownloadPath: get('askDownloadPath'),
   domain: get('domain'),
   extensions: get('extensions'),
   platform: process.platform,
-}));
+  profilePartition: profiles.partitionFor(ACTIVE_PROFILE.id),
+  profile: { id: ACTIVE_PROFILE.id, name: ACTIVE_PROFILE.name, color: ACTIVE_PROFILE.color },
+  };
+});
 
 ipcMain.handle('browser:set-config', (e, config) => {
-  if (config.torEnabled !== undefined) set('torEnabled', !!config.torEnabled);
-  if (config.torProxy !== undefined) set('torProxy', config.torProxy);
+  if (config.torProxy !== undefined) {
+    const parsedTor = proxyConfigMod.parseHostPort(config.torProxy);
+    if (parsedTor) set('torProxy', parsedTor.host + ':' + parsedTor.port);
+  }
+  if (config.proxy && typeof config.proxy === 'object') {
+    const p = config.proxy;
+    const norm = proxyConfigMod.normalizeProxy({
+      mode: p.mode,
+      protocol: p.protocol,
+      host: p.host,
+      port: p.port,
+      bypass: p.bypass,
+      username: p.username,
+      torProxy: get('torProxy'),
+      torEnabled: getProxyConfig().mode === 'tor',
+    });
+    set('proxyMode', norm.mode);
+    set('proxyProtocol', norm.protocol);
+    set('proxyHost', norm.host);
+    set('proxyPort', norm.port);
+    set('proxyBypass', norm.bypass);
+    set('proxyUser', norm.username);
+    set('torEnabled', norm.mode === 'tor');
+    if (p.passwordClear) set('proxyPassword', null);
+    else if (typeof p.password === 'string' && p.password.length) set('proxyPassword', protectSecret(p.password));
+  } else if (config.torEnabled !== undefined) {
+    // Legacy-тоггл с тулбара: on → tor; off → custom, если задан хост, иначе direct.
+    const prevMode = getProxyConfig().mode;
+    const on = !!config.torEnabled;
+    set('torEnabled', on);
+    if (on) set('proxyMode', 'tor');
+    else if (prevMode === 'tor') set('proxyMode', get('proxyHost') ? 'custom' : 'direct');
+  }
   if (config.adBlockEnabled !== undefined) set('adBlockEnabled', !!config.adBlockEnabled);
   if (config.trackerBlockEnabled !== undefined) set('trackerBlockEnabled', !!config.trackerBlockEnabled);
+  if (config.stripTrackingParams !== undefined) set('stripTrackingParams', !!config.stripTrackingParams);
+  if (config.spoofUserAgent !== undefined) set('spoofUserAgent', !!config.spoofUserAgent);
+  if (config.httpsInterstitial !== undefined) set('httpsInterstitial', !!config.httpsInterstitial);
+  if (config.oauthCompat !== undefined) set('oauthCompat', !!config.oauthCompat);
   if (config.forceHttps !== undefined) set('forceHttps', !!config.forceHttps);
   if (config.homepage !== undefined) set('homepage', config.homepage);
   if (config.searchEnabled !== undefined) set('searchEnabled', !!config.searchEnabled);
+  if (config.searchSuggest !== undefined) set('searchSuggest', !!config.searchSuggest);
+  if (config.translateEndpoint !== undefined) set('translateEndpoint', String(config.translateEndpoint || '').trim());
+  if (config.translateApiKey !== undefined) set('translateApiKey', String(config.translateApiKey || ''));
+  if (config.translateTarget !== undefined) set('translateTarget', String(config.translateTarget || 'ru').slice(0, 8));
+  if (config.aiEndpoint !== undefined) set('aiEndpoint', String(config.aiEndpoint || '').trim());
+  if (config.aiApiKey !== undefined) set('aiApiKey', String(config.aiApiKey || ''));
+  if (config.aiModel !== undefined) set('aiModel', String(config.aiModel || 'gpt-4o-mini').trim());
   if (config.searchSafeSearch !== undefined) set('searchSafeSearch', config.searchSafeSearch);
   if (config.searchRegion !== undefined) set('searchRegion', config.searchRegion);
   if (config.searchServerUrl !== undefined) set('searchServerUrl', config.searchServerUrl);
@@ -1186,13 +1809,45 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.dnsOverHttps !== undefined) { set('dnsOverHttps', config.dnsOverHttps); applyDnsOverHttps(); }
   if (config.firstRun !== undefined) set('firstRun', !!config.firstRun);
   if (config.restoreSession !== undefined) set('restoreSession', !!config.restoreSession);
+  if (config.memorySaver !== undefined) set('memorySaver', !!config.memorySaver);
+  if (config.showBookmarksBar !== undefined) set('showBookmarksBar', !!config.showBookmarksBar);
+  if (config.dockPanels !== undefined) set('dockPanels', !!config.dockPanels);
+  if (config.newTabMode !== undefined) set('newTabMode', config.newTabMode === 'home' ? 'home' : 'start');
+
+  if (config.syncDir !== undefined) set('syncDir', String(config.syncDir || '').trim());
+  if (config.crashReportUrl !== undefined) set('crashReportUrl', String(config.crashReportUrl || '').trim());
+  if (config.webdavUrl !== undefined) set('webdavUrl', String(config.webdavUrl || '').trim());
+  if (config.webdavUser !== undefined) set('webdavUser', String(config.webdavUser || ''));
+  if (config.webdavPassword !== undefined && String(config.webdavPassword).length) set('webdavPassword', protectSecret(config.webdavPassword));
+  if (config.webdavPasswordClear) set('webdavPassword', null);
+  if (config.theme !== undefined) set('theme', config.theme === 'light' ? 'light' : 'dark');
+  if (config.lang !== undefined) {
+    const code = String(config.lang || '').toLowerCase();
+    set('lang', /^[a-z]{2,8}(-[a-z0-9]{2,8})?$/.test(code) ? code : 'ru');
+  }
+  if (config.verticalTabs !== undefined) set('verticalTabs', !!config.verticalTabs);
   if (config.tabSound !== undefined) set('tabSound', !!config.tabSound);
   if (config.noCookies !== undefined) set('noCookies', !!config.noCookies);
+  if (config.blockThirdPartyCookies !== undefined) set('blockThirdPartyCookies', !!config.blockThirdPartyCookies);
   if (config.dnt !== undefined) set('dnt', !!config.dnt);
+  if (config.referrerPolicy !== undefined) set('referrerPolicy', normalizeReferrerPolicy(config.referrerPolicy));
+  if (config.privacyProfile !== undefined) set('privacyProfile', normalizePrivacyProfile(config.privacyProfile));
   if (config.anonymizeIP !== undefined) set('anonymizeIP', !!config.anonymizeIP);
+  if (config.clearOnExit !== undefined) set('clearOnExit', !!config.clearOnExit);
+  if (config.clearOnExitCategories !== undefined) set('clearOnExitCategories', clearOnExitMod.normalizeClearOnExit(config.clearOnExitCategories));
+  if (config.downloadDir !== undefined) set('downloadDir', String(config.downloadDir || '').trim());
+  if (config.askDownloadPath !== undefined) set('askDownloadPath', !!config.askDownloadPath);
   if (config.domain !== undefined) {
     const d = config.domain || {};
     set('domain', { enabled: !!d.enabled, url: String(d.url || '').trim() });
+  }
+  // Пресет профиля приватности применяется последним (авторитативно),
+  // только когда профиль явно передан в этом запросе.
+  if (config.privacyProfile !== undefined) {
+    const preset = PRIVACY_PRESETS[normalizePrivacyProfile(config.privacyProfile)];
+    if (preset) {
+      for (const [k, v] of Object.entries(preset)) set(k, v);
+    }
   }
   // Применить Tor/приватность/блокировки к уже открытым сессиям.
   try { reapplySessionSettings(); } catch (e2) {}
@@ -1248,6 +1903,15 @@ ipcMain.handle('browser:new-window', (e, { url, tor, incognito }) => {
   } catch (e2) {
     console.error('[MAIN] Ошибка создания окна:', e2.message);
   }
+});
+
+// Межоконный перенос вкладок: окно-получатель подтверждает dragId,
+// все окна получают событие, исходное окно закрывает принятую вкладку.
+ipcMain.handle('browser:tab-drag-consumed', (e, { dragId } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  if (typeof dragId !== 'string' || !dragId) return { ok: false };
+  broadcastToShells('tab-drag-consumed', { dragId });
+  return { ok: true };
 });
 
 ipcMain.handle('browser:open-external', (e, url) => {
@@ -1588,15 +2252,25 @@ function ieParseBookmarksHtml(text) {
 
 ipcMain.handle('browser:export-data', (e, { kind, format, savePath }) => {
   if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  // Экспорт паролей даёт plaintext: он должен подчиняться master-паролю.
+  if (kind === 'passwords' && !isPasswordsUnlocked()) return { ok: false, error: 'locked' };
   return ieExportData(kind, format, e, savePath);
 });
 ipcMain.handle('browser:import-data', (e, { kind, filePath }) => {
   if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  if (kind === 'passwords' && !isPasswordsUnlocked()) return { ok: false, error: 'locked' };
   return ieImportData(kind, e, filePath);
 });
 ipcMain.handle('browser:history-remove-entry', (e, { url }) => {
   if (typeof url === 'string') browserHistory.removeEntry(url);
   return true;
+});
+
+// Удаление истории за период (группы в панели истории): from/to — мс эпохи.
+ipcMain.handle('browser:history-remove-range', (e, { from, to } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const removed = browserHistory.removeRange(from, to);
+  return { ok: true, removed };
 });
 
 // Добавить посещение из renderer (webview), а не только shell.
@@ -1613,9 +2287,12 @@ ipcMain.handle('browser:history-add', (e, { url, title, duration } = {}) => {
 
 ipcMain.handle('browser:tor-status', () => {
   const net = require('node:net');
-  const parts = get('torProxy').split(':');
-  const port = parseInt(parts[parts.length - 1] || '9050', 10);
-  const host = parts[0] || '127.0.0.1';
+  const proxyCfg = getProxyConfig();
+  const parsed = proxyConfigMod.parseHostPort(proxyCfg.torProxy) || { host: '127.0.0.1', port: 9050 };
+  const port = parsed.port;
+  const host = parsed.host;
+  const torEnabledNow = proxyCfg.mode === 'tor';
+  const torProxyNow = proxyCfg.torProxy;
 
   return new Promise((resolve) => {
     const socket = new net.Socket();
@@ -1623,20 +2300,20 @@ ipcMain.handle('browser:tor-status', () => {
     const timeout = setTimeout(() => {
       resolved = true;
       socket.destroy();
-      resolve({ available: false, enabled: get('torEnabled'), proxy: get('torProxy') });
+      resolve({ available: false, enabled: torEnabledNow, proxy: torProxyNow });
     }, 2500);
 
     socket.on('connect', () => {
       resolved = true;
       clearTimeout(timeout);
       socket.destroy();
-      resolve({ available: true, enabled: get('torEnabled'), proxy: get('torProxy') });
+      resolve({ available: true, enabled: torEnabledNow, proxy: torProxyNow });
     });
     socket.on('error', () => {
       if (!resolved) {
         resolved = true;
         clearTimeout(timeout);
-        resolve({ available: false, enabled: get('torEnabled'), proxy: get('torProxy') });
+        resolve({ available: false, enabled: torEnabledNow, proxy: torProxyNow });
       }
     });
     socket.connect(port, host);
@@ -1644,14 +2321,457 @@ ipcMain.handle('browser:tor-status', () => {
 });
 
 ipcMain.handle('browser:platform', () => process.platform);
+
+// Диагностика падений: список/очистка/папка отчётов.
+// Языковые пакеты: встроенные (lang-packs/ в приложении) + пользовательские
+// в userData/lang-packs. Встроенные регистрируются первыми, пользовательские
+// перекрывают их по коду/ключам (renderer мерджит каталоги последовательно).
+function langPacksDir() { return path.join(app.getPath('userData'), 'lang-packs'); }
+function builtinLangPacksDir() { return path.join(__dirname, 'lang-packs'); }
+
+function readLangPacksFrom(dir, out) {
+  try {
+    if (!dir || !fs.existsSync(dir)) return;
+    for (const file of fs.readdirSync(dir).filter((f) => /\.json$/i.test(f)).slice(0, 30)) {
+      try {
+        const pack = validatePack(JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')));
+        if (pack) out.push({ ...pack, file });
+      } catch { /* ignore bad file */ }
+    }
+  } catch { /* ignore */ }
+}
+
+ipcMain.handle('browser:lang-packs-list', (e) => {
+  if (!isTrustedShellSender(e)) return [];
+  const out = [];
+  readLangPacksFrom(builtinLangPacksDir(), out);
+  readLangPacksFrom(langPacksDir(), out);
+  return out;
+});
+
+ipcMain.handle('browser:lang-packs-open', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  try {
+    const dir = langPacksDir();
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+    return { ok: true };
+  } catch (err) { return { ok: false, error: err && err.message }; }
+});
+
+ipcMain.handle('browser:crash-reports-list', (e) => {
+  if (!isTrustedShellSender(e)) return [];
+  return crashReport.listReports(crashReportsDir(), 20);
+});
+ipcMain.handle('browser:crash-reports-clear', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return { ok: crashReport.clearReports(crashReportsDir()) };
+});
+ipcMain.handle('browser:crash-reports-open', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  try {
+    const dir = crashReportsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err && err.message };
+  }
+});
+
+// Цвет overlay-кнопок окна под текущую тему (Windows frameless title bar).
+ipcMain.handle('browser:titlebar-overlay', (e, opts = {}) => {
+  try {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win || win.isDestroyed()) return { ok: false };
+    if (!IS_WINDOWS || typeof win.setTitleBarOverlay !== 'function') return { ok: false };
+    const color = /^#[0-9a-f]{6}$/i.test(String(opts.color || '')) ? opts.color : '#060e1a';
+    const symbolColor = /^#[0-9a-f]{6}$/i.test(String(opts.symbolColor || '')) ? opts.symbolColor : '#eef1f6';
+    win.setTitleBarOverlay({ color, symbolColor, height: 36 });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'overlay-error' };
+  }
+});
 ipcMain.handle('browser:app-version', () => ({ version: app.getVersion(), isPackaged: app.isPackaged }));
+
+// Диагностика из рендерера в лог main-процесса (в проде пишется в userData/logs).
+ipcMain.handle('browser:log-error', (e, payload = {}) => {
+  if (!isTrustedShellSender(e)) return false;
+  try {
+    const p = payload || {};
+    console.error('[RENDERER]', String(p.message || '').slice(0, 500),
+      p.source ? ('at ' + String(p.source).slice(0, 200)) : '', p.line || '',
+      p.stack ? ('\n' + String(p.stack).slice(0, 2000)) : '');
+  } catch { /* ignore */ }
+  return true;
+});
+
+// Подсказки поиска для адресной строки: запрос идёт на ваш MIX Search,
+// а не в Google. При недоступности настроенного сервера пробуем локальный.
+ipcMain.handle('browser:suggest', async (e, { query } = {}) => {
+  if (!isTrustedShellSender(e)) return [];
+  const q = String(query || '').trim();
+  if (q.length < 2 || !get('searchSuggest')) return [];
+  const bases = [];
+  try {
+    const b = String(get('searchServerUrl') || '').trim().replace(/\/+$/, '');
+    if (b) bases.push(b);
+  } catch { /* ignore */ }
+  if (!bases.includes('http://127.0.0.1:3456')) bases.push('http://127.0.0.1:3456');
+  for (const base of bases) {
+    try {
+      const res = await net.fetch(base + '/api/suggest?q=' + encodeURIComponent(q), { signal: AbortSignal.timeout(2500) });
+      if (!res || !res.ok) continue;
+      const data = await res.json();
+      const arr = Array.isArray(data) ? data : (data && Array.isArray(data.suggestions) ? data.suggestions : []);
+      return arr.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 8);
+    } catch { /* try next base */ }
+  }
+  return [];
+});
+
+// Перевод страниц через пользовательский сервер LibreTranslate (по умолчанию выключен).
+ipcMain.handle('browser:translate', async (e, { texts, target } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  if (!Array.isArray(texts) || !texts.length) return { ok: false, error: 'empty' };
+  const clean = texts.slice(0, 200).map((s) => String(s == null ? '' : s).slice(0, 5000));
+  if (clean.reduce((n, s) => n + s.length, 0) > 100000) return { ok: false, error: 'too-large' };
+
+  const endpoint = String(get('translateEndpoint') || '').trim().replace(/\/+$/, '');
+  if (!endpoint) return { ok: false, error: 'not-configured' };
+  let base;
+  try { base = new URL(endpoint); } catch { return { ok: false, error: 'bad-endpoint' }; }
+  if (base.protocol !== 'https:' && base.hostname !== '127.0.0.1' && base.hostname !== 'localhost') {
+    return { ok: false, error: 'insecure-endpoint' };
+  }
+
+  const targetLang = String(target || get('translateTarget') || 'ru').slice(0, 8);
+  const apiKey = String(get('translateApiKey') || '');
+  const out = [];
+
+  const callTranslate = async (q) => {
+    const body = { q, source: 'auto', target: targetLang, format: 'text' };
+    if (apiKey) body.api_key = apiKey;
+    const res = await net.fetch(endpoint + '/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) throw new Error('provider-http-' + res.status);
+    const data = await res.json();
+    return data ? data.translatedText : null;
+  };
+
+  try {
+    for (let i = 0; i < clean.length; i += 10) {
+      const chunk = clean.slice(i, i + 10);
+      const tr = await callTranslate(chunk);
+      if (Array.isArray(tr)) out.push(...tr.map((x) => String(x == null ? '' : x)));
+      else if (typeof tr === 'string' && chunk.length === 1) out.push(tr);
+      else {
+        // Провайдер не принял массив: переводим по одному.
+        for (const one of chunk) {
+          try {
+            const single = await callTranslate(one);
+            out.push(typeof single === 'string' ? single : one);
+          } catch { out.push(one); }
+        }
+      }
+    }
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'translate-failed', translations: out };
+  }
+  return { ok: true, translations: out.slice(0, clean.length) };
+});
+
+// --- Профили: список, создание, переименование, удаление, переключение (с перезапуском) ---
+ipcMain.handle('browser:profiles-list', () => {
+  const state = profiles.load(PROFILE_BASE);
+  return { active: state.active, current: ACTIVE_PROFILE.id, profiles: state.profiles };
+});
+ipcMain.handle('browser:profile-create', (e, { name } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const state = profiles.load(PROFILE_BASE);
+  const { cfg, profile } = profiles.createProfile(state, name);
+  profiles.save(PROFILE_BASE, cfg);
+  return { ok: true, profile };
+});
+ipcMain.handle('browser:profile-rename', (e, { id, name } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const state = profiles.load(PROFILE_BASE);
+  profiles.save(PROFILE_BASE, profiles.renameProfile(state, id, name));
+  return { ok: true };
+});
+ipcMain.handle('browser:profile-delete', async (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const state = profiles.load(PROFILE_BASE);
+  const target = state.profiles.find((p) => p.id === id);
+  if (!target || id === 'default' || id === state.active) return { ok: false, error: 'not-allowed' };
+  const isEn = get('lang') === 'en';
+  const res = await dialog.showMessageBox({
+    type: 'warning',
+    title: isEn ? 'Delete profile' : 'Удалить профиль',
+    message: isEn ? `Delete profile “${target.name}”?` : `Удалить профиль «${target.name}»?`,
+    detail: isEn
+      ? 'The profile disappears from the list. Its files on disk are not deleted.'
+      : 'Профиль исчезнет из списка. Его файлы на диске не удаляются.',
+    buttons: isEn ? ['Delete', 'Cancel'] : ['Удалить', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (res.response !== 0) return { ok: false, canceled: true };
+  profiles.save(PROFILE_BASE, profiles.deleteProfile(state, id));
+  return { ok: true };
+});
+ipcMain.handle('browser:profile-switch', async (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const state = profiles.load(PROFILE_BASE);
+  const target = state.profiles.find((p) => p.id === id);
+  if (!target) return { ok: false, error: 'not-found' };
+  if (id === state.active) return { ok: true, same: true };
+  const isEn = get('lang') === 'en';
+  const res = await dialog.showMessageBox({
+    type: 'question',
+    title: isEn ? 'Switch profile' : 'Сменить профиль',
+    message: isEn ? `Switch to profile “${target.name}”?` : `Переключиться на профиль «${target.name}»?`,
+    detail: isEn ? 'The browser will restart to apply the profile.' : 'Браузер перезапустится, чтобы применить профиль.',
+    buttons: isEn ? ['Switch', 'Cancel'] : ['Переключить', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (res.response !== 0) return { ok: false, canceled: true };
+  profiles.save(PROFILE_BASE, { ...state, active: id });
+  setTimeout(() => {
+    try { app.relaunch(); app.exit(0); } catch (e2) { console.error('[MAIN] Ошибка перезапуска профиля:', e2 && e2.message); }
+  }, 500);
+  return { ok: true, restarting: true };
+});
+
+// --- Синхронизация профиля через общую папку ---
+function syncFilePath() {
+  const dir = String(get('syncDir') || '').trim();
+  if (!dir) return null;
+  return path.join(dir, 'mix-sync-' + ACTIVE_PROFILE.id + '.json');
+}
+
+ipcMain.handle('browser:sync-choose-dir', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  try {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const opts = {
+      properties: ['openDirectory', 'createDirectory'],
+      title: get('lang') === 'en' ? 'Sync folder' : 'Папка синхронизации',
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+    set('syncDir', res.filePaths[0]);
+    return { ok: true, dir: res.filePaths[0] };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'dialog-error' };
+  }
+});
+
+function buildSyncBundle() {
+  return profileSync.buildBundle({
+    profileId: ACTIVE_PROFILE.id,
+    profileName: ACTIVE_PROFILE.name,
+    config: store.store,
+    bookmarks: ieExportBookmarksData().items,
+    history: ieExportHistoryData().items,
+    searchHistory: (searchHistory.searches || []).map((s) => ({ query: s.query })),
+  });
+}
+
+ipcMain.handle('browser:sync-export', async (e, { passphrase } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const file = syncFilePath();
+  if (!file) return { ok: false, error: 'no-dir' };
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const bundle = buildSyncBundle();
+    let text = JSON.stringify(bundle, null, 2);
+    const encrypted = !!(passphrase && String(passphrase).length);
+    if (encrypted) text = JSON.stringify(profileSync.encryptBundle(text, String(passphrase)));
+    fs.writeFileSync(file, text, { mode: 0o600 });
+    return {
+      ok: true,
+      path: file,
+      encrypted,
+      exportedAt: bundle.exportedAt,
+      counts: {
+        bookmarks: bundle.bookmarks.length,
+        history: bundle.history.length,
+        searchHistory: bundle.searchHistory.length,
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'export-failed' };
+  }
+});
+
+async function importSyncText(text, passphrase) {
+  let raw = null;
+  try { raw = JSON.parse(text); } catch { raw = null; }
+  if (profileSync.isEncryptedBundle(raw)) {
+    if (!passphrase) return { ok: false, error: 'passphrase-required' };
+    try { text = profileSync.decryptBundle(raw, String(passphrase)); } catch { return { ok: false, error: 'bad-passphrase' }; }
+  }
+  const parsed = profileSync.parseBundle(text);
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const bundle = parsed.bundle;
+
+  const localBookmarks = profileSync.flattenBookmarks(ieExportBookmarksData().items);
+  const bookmarksToAdd = profileSync.mergeBookmarks(localBookmarks, profileSync.flattenBookmarks(bundle.bookmarks));
+  const localHistory = browserHistory.data || [];
+  const localHistoryUrls = new Set(localHistory.map((h) => h.url));
+  const historyToAdd = profileSync.mergeHistory(localHistory, bundle.history).filter((h) => !localHistoryUrls.has(h.url));
+  const localQueries = (searchHistory.searches || []).map((s) => s.query);
+  const searchToAdd = profileSync.mergeSearchHistory(localQueries, bundle.searchHistory);
+
+  const isEn = get('lang') === 'en';
+  const res = await dialog.showMessageBox({
+    type: 'question',
+    title: isEn ? 'Import profile data' : 'Импорт данных профиля',
+    message: isEn ? 'Apply the synced profile data?' : 'Применить данные профиля из папки синхронизации?',
+    detail: (isEn ? 'Source: ' : 'Источник: ') + (bundle.exportedAt || '?') + '\n' +
+      (isEn ? 'New bookmarks: ' : 'Новых закладок: ') + bookmarksToAdd.length + '\n' +
+      (isEn ? 'New history entries: ' : 'Новых записей истории: ') + historyToAdd.length + '\n' +
+      (isEn ? 'Settings: ' : 'Настроек: ') + Object.keys(bundle.config).length,
+    buttons: isEn ? ['Import', 'Cancel'] : ['Импортировать', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (res.response !== 0) return { ok: false, canceled: true };
+
+  let addedBookmarks = 0, addedHistory = 0, addedSearch = 0;
+  for (const item of bookmarksToAdd) {
+    try { const r = bookmarks.addBookmark(item.url, item.title, 'root'); if (r && r.success) addedBookmarks++; } catch { /* ignore */ }
+  }
+  for (const entry of historyToAdd) {
+    try { const r = browserHistory.importEntry(entry); if (r && r.ok) addedHistory++; } catch { /* ignore */ }
+  }
+  for (const q of searchToAdd) {
+    try { searchHistory.add(q, 1, 'sync'); addedSearch++; } catch { /* ignore */ }
+  }
+  for (const [key, value] of Object.entries(bundle.config)) {
+    try { set(key, value); } catch { /* ignore */ }
+  }
+  try { broadcastToShells('bookmarks:changed'); } catch { /* ignore */ }
+  return {
+    ok: true,
+    added: { bookmarks: addedBookmarks, history: addedHistory, searchHistory: addedSearch },
+    config: bundle.config,
+    restartRequired: true,
+  };
+}
+
+ipcMain.handle('browser:sync-import', async (e, { passphrase } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const file = syncFilePath();
+  if (!file) return { ok: false, error: 'no-dir' };
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return { ok: false, error: 'read-failed' }; }
+  return importSyncText(text, passphrase);
+});
+
+// --- WebDAV-синхронизация (тот же бандл, E2E-шифрование парольной фразой) ---
+function protectSecret(value) {
+  try {
+    const { safeStorage } = require('electron');
+    if (safeStorage && safeStorage.isEncryptionAvailable()) {
+      return { enc: safeStorage.encryptString(String(value)).toString('base64') };
+    }
+  } catch { /* ignore */ }
+  return { plain: String(value) };
+}
+function unprotectSecret(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  if (obj.enc) {
+    try {
+      const { safeStorage } = require('electron');
+      return safeStorage.decryptString(Buffer.from(obj.enc, 'base64'));
+    } catch { return ''; }
+  }
+  return obj.plain || '';
+}
+function webdavTarget() {
+  const base = String(get('webdavUrl') || '').trim();
+  if (!base) return null;
+  try {
+    const url = new URL(base.endsWith('/') ? base : base + '/');
+    if (url.protocol !== 'https:' && url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return null;
+    return new URL('mix-sync-' + ACTIVE_PROFILE.id + '.json', url).href;
+  } catch { return null; }
+}
+function webdavHeaders(extra) {
+  const headers = { ...(extra || {}) };
+  const user = String(get('webdavUser') || '');
+  const pass = unprotectSecret(get('webdavPassword', null));
+  if (user || pass) headers.Authorization = 'Basic ' + Buffer.from(user + ':' + pass).toString('base64');
+  return headers;
+}
+
+ipcMain.handle('browser:webdav-upload', async (e, { passphrase } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const target = webdavTarget();
+  if (!target) return { ok: false, error: 'no-url' };
+  try {
+    const bundle = buildSyncBundle();
+    let text = JSON.stringify(bundle, null, 2);
+    const encrypted = !!(passphrase && String(passphrase).length);
+    if (encrypted) text = JSON.stringify(profileSync.encryptBundle(text, String(passphrase)));
+    const res = await net.fetch(target, { method: 'PUT', headers: webdavHeaders({ 'Content-Type': 'application/json' }), body: text });
+    if (!res.ok) return { ok: false, error: 'http-' + res.status };
+    return { ok: true, url: target, encrypted, exportedAt: bundle.exportedAt };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'upload-failed' };
+  }
+});
+
+ipcMain.handle('browser:webdav-download', async (e, { passphrase } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const target = webdavTarget();
+  if (!target) return { ok: false, error: 'no-url' };
+  try {
+    const res = await net.fetch(target, { headers: webdavHeaders({}) });
+    if (res.status === 404) return { ok: false, error: 'not-found' };
+    if (!res.ok) return { ok: false, error: 'http-' + res.status };
+    return await importSyncText(await res.text(), passphrase);
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'download-failed' };
+  }
+});
 
 // --- Автообновление ---
 const { checkForUpdates, downloadUpdate, installUpdate } = require('./scripts/auto-updater');
 
 ipcMain.handle('update:check', () => checkForUpdates());
-ipcMain.handle('update:download', (e, url) => downloadUpdate(url));
-ipcMain.handle('update:install', () => installUpdate());
+ipcMain.handle('update:download', async (e, arg) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const res = await downloadUpdate(arg, (progress) => {
+    try { broadcastToShells('update:progress', progress); } catch { /* ignore */ }
+  });
+  if (res && res.ok && res.filePath) {
+    const isEn = get('lang') === 'en';
+    const choice = await dialog.showMessageBox({
+      type: 'question',
+      title: isEn ? 'Update' : 'Обновление',
+      message: isEn ? 'The installer has been downloaded. Install now?' : 'Установщик загружен. Установить сейчас?',
+      detail: res.fileName || '',
+      buttons: isEn ? ['Install', 'Later'] : ['Установить', 'Позже'],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (choice.response === 0) return { ...res, ...installUpdate(res.filePath) };
+  }
+  return res;
+});
+ipcMain.handle('update:install', (e, filePath) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return installUpdate(filePath);
+});
 
 // --- Privacy (renderer-side panel; IPC contract) ---
 ipcMain.handle('privacy:show', () => true);
@@ -1678,63 +2798,64 @@ ipcMain.handle('privacy:safe-search-change', (e, value) => {
 });
 ipcMain.handle('privacy:no-cookies-change', (e, value) => {
   set('noCookies', value);
+  try { reapplySessionSettings(); } catch { /* ignore */ }
   return { ok: true, noCookies: value };
 });
 ipcMain.handle('privacy:do-not-track-change', (e, value) => {
   set('dnt', value);
+  try { reapplySessionSettings(); } catch { /* ignore */ }
   return { ok: true, doNotTrack: value };
 });
 ipcMain.handle('privacy:ip-anonymize-change', (e, value) => {
   set('anonymizeIP', value);
+  try { reapplySessionSettings(); } catch { /* ignore */ }
   return { ok: true, anonymizeIP: value };
 });
 ipcMain.handle('privacy:stats-request', (e) => {
   return getPrivacyStats();
 });
-ipcMain.handle('mobile:camera-capture', async (event, options) => {
-  try {
-    // Capacitor Camera integration
-    // const photo = await Camera.getPhoto({
-    //   quality: options.quality || 80,
-    //   allowEditing: options.allowEditing || true,
-    //   targetWidth: options.targetWidth || 640,
-    //   targetHeight: options.targetHeight || 480,
-    //   saveToPhotoAlbum: options.saveToPhotoAlbum || true
-    // });
-    return { success: true, photoData: 'placeholder://photo-data' };
-  } catch (error) {
-    console.error('[Main] Camera capture error:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('mobile:filesystem-read-directory', async (event, directoryPath) => {
-  try {
-    // Capacitor Filesystem integration
-    // const files = await Filesystem.readDirectory({ path: directoryPath });
-    return { success: true, files: [] };
-  } catch (error) {
-    console.error('[Main] Filesystem read directory error:', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('mobile:filesystem-read-file', async (event, filePath) => {
-  try {
-    // Capacitor Filesystem integration
-    // const content = await Filesystem.readFile({ path: filePath });
-    return { success: true, content: '' };
-  } catch (error) {
-    console.error('[Main] Filesystem read file error:', error);
-    return { success: false, error: error.message };
-  }
-});
+// Мобильные возможности реализуются нативной частью Capacitor, а не main-процессом Electron.
+// Честно сообщаем об отсутствии поддержки вместо фейкового успеха.
+ipcMain.handle('mobile:camera-capture', async () => ({ success: false, error: 'not-supported' }));
+ipcMain.handle('mobile:filesystem-read-directory', async () => ({ success: false, error: 'not-supported' }));
+ipcMain.handle('mobile:filesystem-read-file', async () => ({ success: false, error: 'not-supported' }));
 
 ipcMain.handle('browser:save-window-state', (e, arg) => {
   // Поддерживать {id,state} и raw state.
   const state = arg && arg.state !== undefined ? arg.state : arg;
   set('windowState', state);
   return { ok: true };
+});
+
+// Сброс и экспорт настроек.
+ipcMain.handle('browser:config-reset', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const isEn = get('lang') === 'en';
+  const res = await dialog.showMessageBox({
+    type: 'warning',
+    title: isEn ? 'Reset settings' : 'Сбросить настройки',
+    message: isEn ? 'Reset all settings to defaults?' : 'Сбросить все настройки на значения по умолчанию?',
+    detail: isEn ? 'Bookmarks, history and passwords are kept.' : 'Закладки, история и пароли сохранятся.',
+    buttons: isEn ? ['Reset', 'Cancel'] : ['Сбросить', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (res.response !== 0) return { ok: false, canceled: true };
+  try { store.clear(); return { ok: true }; } catch (err) { return { ok: false, error: err && err.message }; }
+});
+
+ipcMain.handle('browser:config-export', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  try {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const opts = { defaultPath: 'mix-settings.json', filters: [{ name: 'JSON', extensions: ['json'] }] };
+    const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(res.filePath, JSON.stringify(store.store, null, 2), 'utf8');
+    return { ok: true, path: res.filePath };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'export-error' };
+  }
 });
 
 // ============================================================================
@@ -1745,31 +2866,73 @@ ipcMain.handle('browser:save-window-state', (e, arg) => {
 // Master password (опциональная разблокировка менеджера паролей)
 // ============================================================================
 let _passwordsUnlocked = false;
-function hasMasterPassword() { return !!get('passwordMaster', null); }
+function hasMasterPassword() { return vaultExists() || !!get('passwordMaster', null); }
 function isPasswordsUnlocked() { return !hasMasterPassword() || _passwordsUnlocked; }
 function hashMasterPassword(pw, saltHex) {
   return nodeCrypto.scryptSync(String(pw), Buffer.from(saltHex, 'hex'), 32).toString('hex');
 }
 function setMasterPassword(pw) {
   if (!pw || typeof pw !== 'string') return false;
-  const salt = nodeCrypto.randomBytes(16).toString('hex');
-  set('passwordMaster', { salt, hash: hashMasterPassword(pw, salt) });
-  _passwordsUnlocked = true;
-  return true;
+  if (hasMasterPassword() && !_passwordsUnlocked) return false;
+  try {
+    const dataKey = getDataKey(); // ключ из vault (разблокирован) или ОС-хранилища
+    writeVault(wrapDataKey(dataKey, pw));
+    removeOsKey(); // без master-пароля ключ больше не доступен
+    set('passwordMaster', null);
+    setVaultKey(dataKey);
+    _passwordsUnlocked = true;
+    return true;
+  } catch (e) {
+    console.error('[MAIN] Master set:', e && e.message);
+    return false;
+  }
 }
-function clearMasterPassword() { set('passwordMaster', null); _passwordsUnlocked = true; return true; }
+
+function clearMasterPassword() {
+  if (!hasMasterPassword()) { _passwordsUnlocked = true; return true; }
+  if (!_passwordsUnlocked) return false;
+  try {
+    const dataKey = getDataKey();
+    storeOsKey(dataKey);
+    removeVault();
+    clearVaultKey();
+    set('passwordMaster', null);
+    _passwordsUnlocked = true;
+    return true;
+  } catch (e) {
+    console.error('[MAIN] Master clear:', e && e.message);
+    return false;
+  }
+}
+
 function unlockPasswords(pw) {
+  const vault = readVault();
+  if (vault) {
+    try {
+      setVaultKey(unwrapDataKey(vault, pw));
+      _passwordsUnlocked = true;
+      try { passwordManager.migrateLegacyEntries(); } catch { /* ignore */ }
+      return true;
+    } catch { return false; }
+  }
   const m = get('passwordMaster', null);
   if (!m) { _passwordsUnlocked = true; return true; }
+  // Старый формат (только hash) → при успехе мигрируем в vault.
   try {
     const a = Buffer.from(hashMasterPassword(pw, m.salt), 'hex');
     const b = Buffer.from(m.hash, 'hex');
-    const ok = a.length === b.length && nodeCrypto.timingSafeEqual(a, b);
-    if (ok) _passwordsUnlocked = true;
-    return ok;
+    if (a.length !== b.length || !nodeCrypto.timingSafeEqual(a, b)) return false;
+    const dataKey = getDataKey();
+    writeVault(wrapDataKey(dataKey, pw));
+    removeOsKey();
+    set('passwordMaster', null);
+    setVaultKey(dataKey);
+    _passwordsUnlocked = true;
+    try { passwordManager.migrateLegacyEntries(); } catch { /* ignore */ }
+    return true;
   } catch { return false; }
 }
-function lockPasswords() { _passwordsUnlocked = false; }
+function lockPasswords() { _passwordsUnlocked = false; clearVaultKey(); }
 
 // Get all saved passwords (metadata only, encrypted values not exposed)
 ipcMain.handle('browser:passwords-list', (e) => {
@@ -1806,6 +2969,7 @@ ipcMain.handle('browser:password-delete', (e, { origin, username }) => {
 
 // Generate secure password
 ipcMain.handle('browser:password-generate', (e, { length }) => {
+  if (!isTrustedShellSender(e)) return { error: 'forbidden' };
   return { password: passwordManager.generateSecurePassword(length || 16) };
 });
 
@@ -1813,11 +2977,12 @@ ipcMain.handle('browser:password-generate', (e, { length }) => {
 ipcMain.handle('browser:passwords-clear', async (e) => {
   if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
+  const isEn = get('lang') === 'en';
   const result = await dialog.showMessageBox({
     type: 'warning',
-    title: 'Clear Passwords',
-    message: 'Delete all saved passwords?',
-    buttons: ['Delete All', 'Cancel'],
+    title: isEn ? 'Clear passwords' : 'Очистить пароли',
+    message: isEn ? 'Delete all saved passwords?' : 'Удалить все сохранённые пароли?',
+    buttons: isEn ? ['Delete all', 'Cancel'] : ['Удалить всё', 'Отмена'],
   });
   if (result.response === 0) {
     passwordManager.data = [];
@@ -1832,24 +2997,112 @@ ipcMain.handle('browser:passwords-clear', async (e) => {
 // ============================================================================
 ipcMain.handle('browser:password-master-set', (e, { password } = {}) => {
   if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  if (hasMasterPassword() && !isPasswordsUnlocked()) return { ok: false, error: 'locked' };
   return { ok: setMasterPassword(password) };
 });
 ipcMain.handle('browser:password-master-clear', (e) => {
   if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
-  return { ok: clearMasterPassword() };
+  return clearMasterPassword() ? { ok: true } : { ok: false, error: 'locked' };
 });
+let _pwFailures = 0;
+let _pwLockUntil = 0;
 ipcMain.handle('browser:password-unlock', (e, { password } = {}) => {
   if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
-  return { ok: unlockPasswords(password) };
+  if (Date.now() < _pwLockUntil) {
+    return { ok: false, error: 'locked-out', retryAfterMs: _pwLockUntil - Date.now() };
+  }
+  const ok = unlockPasswords(password);
+  if (ok) {
+    _pwFailures = 0;
+    _pwLockUntil = 0;
+  } else {
+    _pwFailures++;
+    if (_pwFailures >= 5) _pwLockUntil = Date.now() + Math.min(60000, 1000 * Math.pow(2, _pwFailures - 5));
+  }
+  return { ok, attemptsLeft: Math.max(0, 5 - _pwFailures) };
 });
 ipcMain.handle('browser:password-lock', (e) => {
   if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
   lockPasswords(); return { ok: true };
 });
-ipcMain.handle('browser:password-lock-status', (e) => ({
-  hasMasterPassword: hasMasterPassword(),
-  unlocked: isPasswordsUnlocked(),
-}));
+ipcMain.handle('browser:password-lock-status', (e) => {
+  if (!isTrustedShellSender(e)) return { hasMasterPassword: false, unlocked: false };
+  return { hasMasterPassword: hasMasterPassword(), unlocked: isPasswordsUnlocked() };
+});
+
+// --- Кошелёк: защищённые заметки (шифруются тем же ключом, master-гейт) ---
+ipcMain.handle('browser:notes-list', (e) => {
+  if (!isTrustedShellSender(e) || !isPasswordsUnlocked()) return [];
+  return noteManager.listNotes();
+});
+ipcMain.handle('browser:note-get', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
+  const content = noteManager.getNote(id);
+  return { success: content !== null, content: content || '' };
+});
+ipcMain.handle('browser:note-set', (e, { id, title, content } = {}) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
+  return noteManager.setNote(id || null, title, content);
+});
+ipcMain.handle('browser:note-delete', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
+  noteManager.deleteNote(id);
+  return { success: true };
+});
+
+// --- Кошелёк: TOTP-секреты ---
+ipcMain.handle('browser:otp-list', (e) => {
+  if (!isTrustedShellSender(e) || !isPasswordsUnlocked()) return [];
+  return otpManager.list();
+});
+ipcMain.handle('browser:otp-set', (e, { id, issuer, account, secret } = {}) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
+  return otpManager.set(id || null, issuer, account, secret);
+});
+ipcMain.handle('browser:otp-delete', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };
+  otpManager.delete(id);
+  return { success: true };
+});
+
+// Проверка сохранённых паролей на утечки (Have I Been Pwned, k-anonymity:
+// наружу уходит только первые 5 символов SHA-1).
+ipcMain.handle('browser:password-breach-check', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  if (!isPasswordsUnlocked()) return { ok: false, error: 'locked' };
+  const crypto = require('node:crypto');
+  const cache = new Map();
+  const findings = [];
+  let checked = 0;
+  for (const entry of passwordManager.data) {
+    let pwd = null;
+    try { pwd = decryptValue(entry.encrypted); } catch { pwd = null; }
+    if (!pwd) continue;
+    checked++;
+    const hash = crypto.createHash('sha1').update(pwd).digest('hex').toUpperCase();
+    const prefix = hash.slice(0, 5);
+    const suffix = hash.slice(5);
+    let body = cache.get(prefix);
+    if (body === undefined) {
+      try {
+        const res = await net.fetch('https://api.pwnedpasswords.com/range/' + prefix, { headers: { 'Add-Padding': 'true' } });
+        body = res && res.ok ? await res.text() : '';
+      } catch { body = ''; }
+      cache.set(prefix, body);
+    }
+    const line = body.split(/\r?\n/).find((l) => l.toUpperCase().startsWith(suffix));
+    if (line) {
+      const count = parseInt(line.split(':')[1], 10) || 0;
+      if (count > 0) findings.push({ origin: entry.origin, username: entry.username, count });
+    }
+  }
+  return { ok: true, checked, findings };
+});
 
 // ============================================================================
 // IPC: History
@@ -1873,11 +3126,12 @@ ipcMain.handle('browser:history-stats', () => {
 
 // Clear history
 ipcMain.handle('browser:history-clear', async () => {
+  const isEn = get('lang') === 'en';
   const result = await dialog.showMessageBox({
     type: 'warning',
-    title: 'Clear History',
-    message: 'Delete all browsing history?',
-    buttons: ['Delete All', 'Cancel'],
+    title: isEn ? 'Clear history' : 'Очистить историю',
+    message: isEn ? 'Delete all browsing history?' : 'Удалить всю историю браузера?',
+    buttons: isEn ? ['Delete all', 'Cancel'] : ['Удалить всё', 'Отмена'],
   });
   if (result.response === 0) {
     browserHistory.clear();
@@ -1917,28 +3171,59 @@ ipcMain.handle('browser:bookmarks-search', (e, { query }) => {
 
 // Add bookmark
 ipcMain.handle('browser:bookmarks-add', (e, { url, title, folderId }) => {
-  return bookmarks.addBookmark(url, title, folderId || 'root');
+  const res = bookmarks.addBookmark(url, title, folderId || 'root');
+  broadcastToShells('bookmarks:changed');
+  return res;
 });
 
 // Create bookmark folder
 ipcMain.handle('browser:bookmarks-create-folder', (e, { name, parentId }) => {
-  return bookmarks.createFolder(name, parentId || 'root');
+  const res = bookmarks.createFolder(name, parentId || 'root');
+  broadcastToShells('bookmarks:changed');
+  return res;
 });
 
 // Remove bookmark/folder
 ipcMain.handle('browser:bookmarks-remove', (e, { id }) => {
   bookmarks.removeBookmark(id);
+  broadcastToShells('bookmarks:changed');
   return { success: true };
 });
 
 // Move bookmark to folder
 ipcMain.handle('browser:bookmarks-move', (e, { id, folderId }) => {
-  return { success: bookmarks.moveToFolder(id, folderId) };
+  const res = { success: bookmarks.moveToFolder(id, folderId) };
+  broadcastToShells('bookmarks:changed');
+  return res;
+});
+
+// --- Список чтения («прочитать позже») ---
+ipcMain.handle('browser:reading-list', (e) => {
+  if (!isTrustedShellSender(e)) return [];
+  return readingList.list();
+});
+
+ipcMain.handle('browser:reading-toggle', (e, { url, title } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  if (typeof url !== 'string' || !url) return { ok: false, error: 'bad-url' };
+  return readingList.toggle(url, typeof title === 'string' ? title : '');
+});
+
+ipcMain.handle('browser:reading-remove', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return { ok: typeof id === 'string' ? readingList.remove(id) : false };
+});
+
+ipcMain.handle('browser:reading-clear', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  readingList.clear();
+  return { ok: true };
 });
 
 // Toggle folder expanded
 ipcMain.handle('browser:bookmarks-toggle', (e, { id }) => {
   bookmarks.toggleFolder(id);
+  broadcastToShells('bookmarks:changed');
   return { success: true };
 });
 
@@ -1964,6 +3249,34 @@ ipcMain.handle('browser:permission-clear', (e, { origin } = {}) => {
   if (origin) { delete sp[normalizeOrigin(origin)]; set('sitePermissions', sp); }
   else { set('sitePermissions', {}); }
   return { ok: true };
+});
+
+// Удаление куки/хранилищ конкретного сайта (Информация о сайте → Очистить данные).
+ipcMain.handle('browser:clear-site-data', async (e, { origin } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const o = normalizeOrigin(origin);
+  if (!o) return { ok: false, error: 'bad-origin' };
+  const isEn = get('lang') === 'en';
+  const res = await dialog.showMessageBox({
+    type: 'warning',
+    title: isEn ? 'Clear site data' : 'Очистить данные сайта',
+    message: isEn ? `Clear cookies and storage for ${o}?` : `Удалить куки и хранилища для ${o}?`,
+    buttons: isEn ? ['Clear', 'Cancel'] : ['Очистить', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (res.response !== 0) return { ok: false, canceled: true };
+  try {
+    const ses = session.fromPartition(profiles.partitionFor(ACTIVE_PROFILE.id));
+    await ses.clearStorageData({
+      origin: o,
+      storages: ['cookies', 'localstorage', 'sessionstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'shadercache'],
+    });
+    await ses.clearCache();
+    return { ok: true, origin: o };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'clear-failed' };
+  }
 });
 
 // ============================================================================
@@ -2074,6 +3387,29 @@ ipcMain.handle('browser:downloads-cancel', (e, { id } = {}) => {
   return { ok: true };
 });
 
+// Выбор пользовательской папки загрузок.
+ipcMain.handle('browser:choose-download-dir', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  try {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const opts = {
+      properties: ['openDirectory', 'createDirectory'],
+      title: get('lang') === 'en' ? 'Download folder' : 'Папка загрузок',
+    };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+    return { ok: true, path: res.filePaths[0] };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'dialog-error' };
+  }
+});
+
+ipcMain.handle('browser:open-download-dir', async (e, { dir } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const target = String(dir || get('downloadDir') || app.getPath('downloads'));
+  try { await shell.openPath(target); return { ok: true }; } catch (err) { return { ok: false, error: err && err.message }; }
+});
+
 // ============================================================================
 // IPC: Search History
 // ============================================================================
@@ -2145,6 +3481,7 @@ ipcMain.handle('browser:crypto-encrypt', (e, { value }) => {
 });
 ipcMain.handle('browser:crypto-decrypt', (e, { encrypted }) => {
   if (!isTrustedShellSender(e)) return null;
+  if (!isPasswordsUnlocked()) return null;
   return decryptValue(encrypted);
 });
 

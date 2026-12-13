@@ -8,6 +8,36 @@ const INDEX_PATH = path.join(DATA_DIR, 'index.json');
 const BANGS_PATH = path.join(DATA_DIR, 'bangs.json');
 const REGIONS_PATH = path.join(DATA_DIR, 'regions.json');
 const QUEUE_PATH = path.join(DATA_DIR, 'queue.json');
+const FTS_PATH = path.join(DATA_DIR, 'fts-index.db');
+
+const { available: ftsAvailable, FtsIndex } = require('./fts-index');
+let ftsIndex = null;
+let ftsSynced = false;
+
+function getFtsIndex() {
+  if (!ftsAvailable()) return null;
+  if (!ftsIndex) {
+    try { ftsIndex = new FtsIndex(FTS_PATH); } catch (e) { console.error('[DB] FTS:', e && e.message); ftsIndex = null; }
+  }
+  return ftsIndex;
+}
+
+function closeFtsIndex() {
+  try { if (ftsIndex) ftsIndex.close(); } catch { /* ignore */ }
+  ftsIndex = null;
+  ftsSynced = false;
+}
+
+function syncFts() {
+  const idx = getFtsIndex();
+  if (!idx || ftsSynced) return;
+  ftsSynced = true;
+  try {
+    const pages = Object.values(pagesIndex);
+    if (idx.count() !== pages.length) idx.syncAll(pages);
+    console.log(`[DB] FTS5: ${idx.count()} документов`);
+  } catch (e) { console.error('[DB] FTS sync:', e && e.message); }
+}
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -68,6 +98,7 @@ function load() {
     writeJson(REGIONS_PATH, regions);
   }
   console.log(`[DB] Загружено: ${Object.keys(pagesIndex).length} страниц, ${Object.keys(termIndex).length} термов`);
+  syncFts();
 }
 
 function save() {
@@ -88,10 +119,14 @@ function getPage(url) {
 
 function upsertPage(page) {
   pagesIndex[page.url] = page;
+  const idx = getFtsIndex();
+  if (idx) { try { idx.upsert(page); } catch { /* ignore */ } }
 }
 
 function removePage(url) {
   delete pagesIndex[url];
+  const idx = getFtsIndex();
+  if (idx) { try { idx.remove(url); } catch { /* ignore */ } }
 }
 
 function getTermIndex() {
@@ -130,7 +165,8 @@ module.exports = {
   getTermIndex, setTermIndex,
   getBangs, getRegions,
   getCrawlQueue, setCrawlQueue, addToQueue,
-  PAGES_PATH, INDEX_PATH, BANGS_PATH, REGIONS_PATH, QUEUE_PATH,
+  getFtsIndex, closeFtsIndex,
+  PAGES_PATH, INDEX_PATH, BANGS_PATH, REGIONS_PATH, QUEUE_PATH, FTS_PATH,
 };
 
 // Авто-загрузка данных

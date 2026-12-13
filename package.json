@@ -1,7 +1,7 @@
 {
   "name": "mix-browser",
   "productName": "MIX Browser",
-  "version": "1.2.17",
+  "version": "1.2.104",
   "description": "Кроссплатформенный приватный браузер с собственным поисковым движком (Brave Search + DuckDuckGo + Яндекс 스타일) и Tor-шифрованием. Windows, Linux, Android, iOS.",
   "main": "main.js",
   "author": {
@@ -12,10 +12,13 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "test": "node scripts/test-search.js",
+    "test": "node --test --test-concurrency=1",
+    "e2e": "electron scripts/e2e/smoke.e2e.js",
+    "test:unit": "node --test tests/profiles.test.js tests/auto-updater.test.js tests/shell-static.test.js tests/url-cleaner.test.js tests/profile-sync.test.js tests/socks-agent.test.js tests/passwords.test.js tests/ua.test.js tests/media-external.test.js tests/internet-search.test.js tests/ai-provider.test.js tests/instant-answers.test.js tests/cookie-policy.test.js tests/vault.test.js tests/crash-report.test.js tests/bm25.test.js tests/crawler.test.js tests/fts-index.test.js tests/lang-pack.test.js tests/totp.test.js tests/clear-on-exit.test.js tests/proxy-config.test.js tests/lang-packs-builtin.test.js tests/search-filters.test.js tests/history-groups.test.js tests/referrer-policy.test.js tests/reading-list.test.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
+    "dist:win:signed": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign-build.ps1",
     "dist:linux": "electron-builder --linux",
     "dist:mac": "electron-builder --mac",
     "search:server": "node search-engine/server.js",
@@ -36,22 +39,22 @@
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
-    "electron-store": "^8.1.0",
-    "express": "^4.19.2",
     "cheerio": "^1.0.0-rc.12",
     "cors": "^2.8.5",
-    "helmet": "^7.1.0",
-    "natural": "^6.1.0",
-    "extract-zip": "^2.0.1"
+    "electron-store": "^8.1.0",
+    "express": "^4.19.2",
+    "extract-zip": "^2.0.1",
+    "helmet": "^8.3.0",
+    "natural": "^6.1.0"
   },
   "devDependencies": {
-    "electron": "^28.2.0",
-    "electron-builder": "^24.6.3",
-    "electron-updater": "^6.1.0",
-    "@capacitor/core": "^6.0.0",
-    "@capacitor/cli": "^6.0.0",
     "@capacitor/android": "^6.0.0",
-    "@capacitor/ios": "^6.0.0"
+    "@capacitor/cli": "^6.0.0",
+    "@capacitor/core": "^6.0.0",
+    "@capacitor/ios": "^6.0.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^24.6.3",
+    "electron-updater": "^6.1.0"
   },
   "build": {
     "appId": "com.mix.browser",
@@ -63,8 +66,15 @@
       "main.js",
       "preload.js",
       "index.html",
+      "app.js",
+      "guest-preload.js",
+      "i18n.js",
+      "styles.css",
+      "start.css",
       "start.html",
+      "totp.js",
       "mix-icons.js",
+      "lang-packs/**",
       "package.json",
       "search-engine/**",
       "scripts/**",
@@ -72,7 +82,7 @@
       "start.js"
     ],
     "extraMetadata": {
-      "version": "1.2.17"
+      "version": "1.2.104"
     },
     "nsis": {
       "oneClick": false,
@@ -92,14 +102,14 @@
         {
           "target": "nsis",
           "arch": [
-            "x64",
-            "ia32"
+            "x64"
           ]
         },
         "portable"
       ],
       "publisherName": "MIX Team",
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.png",
+      "rfc3161TimeStampServer": "http://timestamp.digicert.com"
     },
     "linux": {
       "target": [

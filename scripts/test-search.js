@@ -3,8 +3,9 @@ const { fork } = require('node:child_process');
 const path = require('node:path');
 
 const serverPath = path.join(__dirname, '..', 'search-engine', 'server.js');
+const ADMIN_TOKEN = 'test-admin-token-123';
 const child = fork(serverPath, [], {
-  env: { ...process.env, MIX_SEARCH_HOST: '127.0.0.1', MIX_SEARCH_PORT: '3456' },
+  env: { ...process.env, MIX_SEARCH_HOST: '127.0.0.1', MIX_SEARCH_PORT: '3456', MIX_ADMIN_TOKEN: ADMIN_TOKEN, MIX_DISABLE_EXTERNAL_MEDIA: '1' },
   silent: true,
 });
 
@@ -16,13 +17,30 @@ child.stdout.on('data', (d) => {
 });
 child.stderr.on('data', (d) => process.stderr.write('[SEARCH ERR] ' + d.toString()));
 
-function get(url) {
+function get(url, headers = {}) {
   return new Promise((resolve, reject) => {
-    http.get(url, (res) => {
+    http.get(url, { headers }, (res) => {
       let data = '';
       res.on('data', (c) => data += c);
       res.on('end', () => resolve({ status: res.statusCode, body: data, headers: res.headers }));
     }).on('error', reject);
+  });
+}
+
+function post(url, body, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const data = JSON.stringify(body || {});
+    const req = http.request(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(data), ...headers },
+    }, (res) => {
+      let out = '';
+      res.on('data', (c) => out += c);
+      res.on('end', () => resolve({ status: res.statusCode, body: out, headers: res.headers }));
+    });
+    req.on('error', reject);
+    req.write(data);
+    req.end();
   });
 }
 
@@ -136,6 +154,39 @@ async function runTests() {
   console.log('\n=== ТЕСТ 13: Безопасный поиск ===');
   const r13 = await get('http://127.0.0.1:3456/api/search?q=тест&safe=strict');
   assert(r13.status === 200, 'Safe strict работает');
+
+  console.log('\n=== ТЕСТ 14: Админ-аутентификация ===');
+  const r14a = await post('http://127.0.0.1:3456/api/cache/clear', {});
+  assert(r14a.status === 401, 'Без токена — 401');
+  const r14b = await post('http://127.0.0.1:3456/api/cache/clear', {}, { 'x-admin-token': 'wrong' });
+  assert(r14b.status === 401, 'Неверный токен — 401');
+  const r14c = await post('http://127.0.0.1:3456/api/cache/clear', {}, { 'x-admin-token': ADMIN_TOKEN });
+  assert(r14c.status === 200, 'С токеном — 200');
+
+  console.log('\n=== ТЕСТ 16: Мгновенные ответы ===');
+  const r16 = await get('http://127.0.0.1:3456/api/search?q=10%20km%20to%20m');
+  const d16 = JSON.parse(r16.body);
+  assert(!!(d16.instantAnswer && d16.instantAnswer.type === 'conversion'), 'Конвертация единиц');
+  assert(String(d16.instantAnswer.title) === '10000', '10 km = 10000 m');
+  const r16b = await get('http://127.0.0.1:3456/api/search?q=7*6');
+  const d16b = JSON.parse(r16b.body);
+  assert(!!d16b.instantAnswer && String(d16b.instantAnswer.title) === '42', 'Калькулятор 7*6=42');
+
+  console.log('\n=== ТЕСТ 15: HTML-страница поиска и searchTimeMs ===');
+  const r15 = await get('http://127.0.0.1:3456/search?q=MIX%20Browser');
+  assert(r15.status === 200, 'Страница /search отвечает 200');
+  assert(/<html/i.test(r15.body) && !/^\s*\{/.test(r15.body), 'Это HTML, а не JSON API');
+  const r15b = await get('http://127.0.0.1:3456/api/search?q=' + encodeURIComponent('браузер ' + Date.now()));
+  const d15 = JSON.parse(r15b.body);
+  assert(typeof d15.searchTimeMs === 'number' && d15.searchTimeMs >= 0 && d15.searchTimeMs < 60000, 'searchTimeMs — длительность, а не timestamp');
+
+  console.log('\n=== ТЕСТ 17: Админ-панель краулера ===');
+  const r17 = await get('http://127.0.0.1:3456/admin');
+  assert(r17.status === 200 && /Управление краулером/.test(r17.body), 'Админ-страница отдаётся');
+  const r17b = await get('http://127.0.0.1:3456/api/crawl/stats');
+  assert(r17b.status === 401, 'Статистика без токена — 401');
+  const r17c = await get('http://127.0.0.1:3456/api/crawl/stats', { 'x-admin-token': ADMIN_TOKEN });
+  assert(r17c.status === 200, 'Статистика с токеном — 200');
 
   console.log(`\n=== ИТОГО: ${passed} пройдено, ${failed} не пройдено ===`);
   child.kill();

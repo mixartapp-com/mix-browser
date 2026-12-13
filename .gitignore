@@ -38,6 +38,7 @@ android/app/
 
 # Misc
 *.tmp
+.superpowers/
 *.temp
 .env
 .env.local

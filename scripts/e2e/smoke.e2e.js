@@ -1,0 +1,386 @@
+// E2E smoke для оболочки MIX Browser.
+// Запуск: npm run e2e   (поднимает Electron с реальным index.html/preload)
+const { app, BrowserWindow, ipcMain, session, WebContentsView } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const http = require('node:http');
+const { registerWcvIpc } = require('../wcv-tabs');
+
+const ROOT = path.join(__dirname, '..', '..');
+app.disableHardwareAcceleration();
+
+// Тот же TabManager, что в main.js, для проверки WCV-пути.
+registerWcvIpc({
+  ipcMain, BrowserWindow, session, WebContentsView,
+  isTrustedShellSender: () => true,
+  configureSession: () => {},
+  getPartition: () => 'persist:e2e',
+});
+
+const results = [];
+function record(name, pass, details) {
+  results.push({ name, pass: !!pass });
+  console.log((pass ? 'PASS' : 'FAIL') + ' ' + name + (details !== undefined ? ' ' + JSON.stringify(details) : ''));
+}
+
+// --- Заглушки IPC (тот же контракт, что у main.js) ---
+const noop = () => ({ ok: true });
+ipcMain.handle('browser:get-config', () => ({
+  homepage: 'about:blank',
+  startPageUrl: 'about:blank',
+  searchServerUrl: 'https://suruuk.ru',
+  profilePartition: 'persist:e2e',
+  profile: { id: 'default', name: 'E2E', color: '#14b8a6' },
+  restoreSession: false, firstRun: false, adBlockEnabled: false, trackerBlockEnabled: false,
+  stripTrackingParams: false, memorySaver: false, theme: 'dark', lang: 'ru',
+  showBookmarksBar: false, verticalTabs: false, newTabMode: 'home', useWebContentsView: true,
+  searchSuggest: false, extensions: [], domain: { enabled: false, url: '' }, platform: 'win32',
+  dnsOverHttps: 'none', noCookies: false, dnt: true, anonymizeIP: true,
+}));
+ipcMain.handle('browser:set-config', noop);
+ipcMain.handle('browser:session-get', () => ({ tabs: [] }));
+ipcMain.handle('browser:session-save', noop);
+ipcMain.handle('browser:history-add', noop);
+ipcMain.handle('browser:search-history-get', () => []);
+ipcMain.handle('browser:bookmarks-list', () => []);
+ipcMain.handle('browser:bookmarks-search', () => []);
+ipcMain.handle('browser:extensions-list', () => []);
+ipcMain.handle('browser:profiles-list', () => ({ active: 'default', current: 'default', profiles: [{ id: 'default', name: 'E2E', color: '#14b8a6' }] }));
+ipcMain.handle('browser:permission-list', () => ({ permissions: {} }));
+ipcMain.handle('browser:app-version', () => ({ version: 'e2e', isPackaged: false }));
+ipcMain.handle('browser:tor-status', () => ({ available: false, enabled: false, proxy: '' }));
+ipcMain.handle('browser:titlebar-overlay', noop);
+ipcMain.handle('browser:log-error', noop);
+ipcMain.handle('browser:favicon', () => ({ ok: false }));
+ipcMain.handle('browser:save-window-state', noop);
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    show: false, x: -20000, y: -20000, width: 1280, height: 850,
+    webPreferences: {
+      preload: path.join(ROOT, 'preload.js'),
+      contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: true,
+    },
+  });
+  win.setPosition(-20000, -20000);
+  win.show(); // гостевые webview инициализируются только в показанном окне
+
+  const cspViolations = [];
+  win.webContents.on('console-message', (e, level, message, line, sourceId) => {
+    if (/Content Security Policy|Refused to/i.test(String(message || ''))) {
+      cspViolations.push({ message: String(message).slice(0, 120), sourceId: String(sourceId || ''), line });
+    }
+  });
+
+  try {
+    await win.loadFile(path.join(ROOT, 'index.html'));
+    await new Promise((r) => setTimeout(r, 700));
+    const js = (code) => win.webContents.executeJavaScript(code);
+
+    record('shell loaded', await js(`typeof newTab === 'function' && !!window.MIX_I18N && typeof window.mixTabActions === 'object'`));
+    record('no inline handlers left', await js(`document.querySelectorAll('[onclick],[onload],[onerror]').length === 0`));
+
+    record('i18n en/ru', await js(`(function(){
+      var before = document.title;
+      MIX_I18N.apply('en');
+      var en = document.title;
+      MIX_I18N.apply('ru');
+      return en !== before && document.title === before;
+    })()`));
+
+    record('app menu opens and backdrop closes', await js(`(function(){
+      document.getElementById('btnAppMenu').click();
+      var opened = document.getElementById('appMenu').classList.contains('open');
+      document.getElementById('appMenuBackdrop').click();
+      return opened && !document.getElementById('appMenu').classList.contains('open');
+    })()`));
+
+    record('settings page navigation', await js(`(function(){
+      elModal.classList.add('open');
+      var count = document.querySelectorAll('#settingsNav [data-settings-target]').length;
+      document.getElementById('btnCloseSettingsTop').click();
+      return count === 13 && !elModal.classList.contains('open');
+    })()`));
+
+    const tabSearch = await js(`(function(){
+      tabs.push({ id:'e1', title:'A', url:'https://a.example', webview: document.createElement('div'), zoom:1, lastActiveAt: Date.now() });
+      tabs.push({ id:'e2', title:'B', url:'https://b.example', webview: document.createElement('div'), zoom:1, lastActiveAt: Date.now() });
+      openTabSearch();
+      var n = document.querySelectorAll('#tabSearchList .ts-item').length;
+      var open = document.getElementById('tabSearch').classList.contains('open');
+      closeTabSearch();
+      return { n, open, tabs: tabs.length };
+    })()`);
+    record('tab search palette', tabSearch.n === tabSearch.tabs && tabSearch.tabs >= 3, tabSearch);
+
+    const split = await js(`(function(){
+      activeTabId = 'e1';
+      openSplitView('e2');
+      var a = tabs.find(function(t){ return t.id === 'e1'; });
+      var b = tabs.find(function(t){ return t.id === 'e2'; });
+      var out = { split: splitTabId, w1: a.webview.style.width, w2: b.webview.style.width };
+      closeSplitView();
+      return out;
+    })()`);
+    record('split view halves', !!split.w1 && split.w1 === split.w2, split);
+
+    record('workspace save', await js(`(async function(){
+      localStorage.removeItem('mix.sessions.v1');
+      var ok = await saveWorkspace('E2E');
+      var n = loadSavedSessions().length;
+      localStorage.removeItem('mix.sessions.v1');
+      return ok && n === 1;
+    })()`));
+
+    const page = await js(`(async function(){
+      var id = await newTab('data:text/html,<title>E2E</title><h1>hello</h1>');
+      await new Promise(function(r){ setTimeout(r, 2500); });
+      var t = tabs.find(function(x){ return x.id === id; });
+      var rect = t.webview.getBoundingClientRect();
+      var guest = await t.webview.executeJavaScript('innerHeight').catch(function(){ return -1; });
+      return { title: t.webview.getTitle(), rectH: Math.round(rect.height), guestH: guest };
+    })()`);
+    record('real webview loads and fills height', page.title === 'E2E' && page.guestH === page.rectH, page);
+
+    // Electron's webview internals set an inline style on the shadow iframe when it is
+    // attached (app.js appendChild line); that single violation is known and worked around
+    // via CSSOM. Everything else must be clean.
+    const attachLine = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8').split('\n').findIndex((l) => l.includes('elWrap.appendChild(wv)')) + 1;
+    const unexpected = cspViolations.filter((v) => !(v.sourceId.endsWith('/app.js') && v.line === attachLine));
+    record('no unexpected CSP violations', unexpected.length === 0, unexpected.slice(0, 2));
+
+    // Passkeys: полный цикл create() через виртуальный аутентификатор (CDP).
+    const server = http.createServer((req, res) => {
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      res.end('<!doctype html><html><body><h1>webauthn</h1></body></html>');
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const authWin = new BrowserWindow({ show: false, x: -20000, y: -20000, width: 800, height: 600 });
+    authWin.show();
+    await authWin.loadURL('http://localhost:' + server.address().port + '/');
+    let webauthn = null;
+    try {
+      authWin.webContents.debugger.attach('1.3');
+      await authWin.webContents.debugger.sendCommand('WebAuthn.enable');
+      const { authenticatorId } = await authWin.webContents.debugger.sendCommand('WebAuthn.addVirtualAuthenticator', {
+        options: {
+          protocol: 'ctap2', transport: 'internal', hasResidentKey: true,
+          hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+        },
+      });
+      webauthn = await authWin.webContents.executeJavaScript(`(async function(){
+        try {
+          const cred = await navigator.credentials.create({ publicKey: {
+            challenge: new Uint8Array([1,2,3,4]),
+            rp: { name: 'MIX Test', id: 'localhost' },
+            user: { id: new Uint8Array([5,6,7]), name: 'test@example.com', displayName: 'Test' },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+            authenticatorSelection: { userVerification: 'preferred' },
+            timeout: 10000
+          }});
+          return { ok: true, type: cred.type, id: !!cred.id };
+        } catch (e) { return { ok: false, error: e.name + ': ' + e.message }; }
+      })()`);
+      await authWin.webContents.debugger.sendCommand('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+      authWin.webContents.debugger.detach();
+    } catch (e) {
+      webauthn = { ok: false, error: 'cdp: ' + e.message };
+    }
+    authWin.destroy();
+    server.closeAllConnections && server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    record('passkey creation (virtual authenticator)', webauthn && webauthn.ok === true, webauthn);
+
+    // WebContentsView-путь под флагом (отдельные executeJavaScript-вызовы,
+    // как в реальном использовании, а не одна длинная операция).
+    await js(`(function(){ window.__wcvSeen = []; mixApi.wcv.onEvent(function (p) { window.__wcvSeen.push(p && p.event); }); config.useWebContentsView = true; })()`);
+    const wcvTabId = await js("newTab('data:text/html,<title>WCV</title><h1>wcv</h1>')");
+    await new Promise((r) => setTimeout(r, 2500));
+    const wcv = await js(`(function(){
+      var t = tabs.find(function (x) { return x.id === '${wcvTabId}'; });
+      if (!t) return { error: 'no tab' };
+      var rect = t.webview.getBoundingClientRect();
+      return { title: t.webview.getTitle(), url: t.webview.dataset.url, seen: window.__wcvSeen, rectH: Math.round(rect.height), wcId: !!t.webview.getWebContentsId() };
+    })()`);
+    const wcvGuestH = await js(`(function(){
+      var t = tabs.find(function (x) { return x.id === '${wcvTabId}'; });
+      return t.webview.executeJavaScript('innerHeight').catch(function () { return -1; });
+    })()`);
+    await js(`(function(){ config.useWebContentsView = false; closeTab('${wcvTabId}'); })()`);
+    record('WebContentsView tab (flag on)', wcv && wcv.title === 'WCV' && wcvGuestH === wcv.rectH && wcv.wcId, { ...wcv, guestH: wcvGuestH });
+
+    // Фаза 2: несколько WCV-вкладок, split-view и скрытие под оверлеями.
+    const wcv2 = await js(`(async function(){
+      try {
+        config.useWebContentsView = true;
+        var a = await newTab('data:text/html,<title>A</title><h1>a</h1>');
+        var b = await newTab('data:text/html,<title>B</title><h1>b</h1>');
+        await new Promise(function(r){ setTimeout(r, 2000); });
+        activeTabId = a;
+        openSplitView(b);
+        await new Promise(function(r){ setTimeout(r, 400); });
+        var ta = tabs.find(function(x){ return x.id === a; });
+        var tb = tabs.find(function(x){ return x.id === b; });
+        var sa = await mixApi.wcv.action(ta.webview.dataset.wcvId, 'state');
+        var sb = await mixApi.wcv.action(tb.webview.dataset.wcvId, 'state');
+        elModal.classList.add('open');
+        await new Promise(function(r){ setTimeout(r, 300); });
+        var sa2 = await mixApi.wcv.action(ta.webview.dataset.wcvId, 'state');
+        elModal.classList.remove('open');
+        await new Promise(function(r){ setTimeout(r, 300); });
+        var sa3 = await mixApi.wcv.action(ta.webview.dataset.wcvId, 'state');
+        var out = { a: sa, b: sb, overlayHidden: !sa2.visible, restored: sa3.visible, widths: [sa.bounds.width, sb.bounds.width] };
+        closeSplitView();
+        closeTab(a);
+        closeTab(b);
+        config.useWebContentsView = false;
+        return out;
+      } catch (e) { config.useWebContentsView = false; return { error: e.message }; }
+    })()`);
+    record('WebContentsView split + overlays', wcv2 && wcv2.a && wcv2.b && wcv2.overlayHidden && wcv2.restored && (wcv2.widths[0] + wcv2.widths[1] >= 1000), wcv2);
+
+    // ---- WebContentsView: capture/PDF/hibernate/context menu ----
+    await js(`config.useWebContentsView = true;`);
+    const advA = await js(`newTab('data:text/html,<title>ADV-A</title><h1>a</h1>')`);
+    const advB = await js(`newTab('data:text/html,<title>ADV-B</title><h1>b</h1>')`);
+    await new Promise((r) => setTimeout(r, 2000));
+    const adv = await js(`(async function(){
+      var a = tabs.find(function(x){ return x.id === '${advA}'; });
+      var wcvId = a.webview.dataset.wcvId;
+      setActiveTab(a.id);
+      await new Promise(function(r){ setTimeout(r, 500); });
+      var dataUrl = (await a.webview.capturePage()).toDataURL();
+      var pdf = await a.webview.printToPDF({});
+      setActiveTab('${advB}');
+      await new Promise(function(r){ setTimeout(r, 300); });
+      hibernateTab(a, { force: true });
+      await new Promise(function(r){ setTimeout(r, 700); });
+      var sleep = await mixApi.wcv.action(wcvId, 'state');
+      wakeHibernatedTab(a);
+      await new Promise(function(r){ setTimeout(r, 1200); });
+      var wake = await mixApi.wcv.action(wcvId, 'state');
+      setActiveTab(a.id);
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var wake2 = await mixApi.wcv.action(wcvId, 'state');
+      return { wcvId: wcvId, dataUrl: String(dataUrl).slice(0, 22), pdfLen: pdf ? (pdf.length || pdf.byteLength || 0) : 0, sleepUrl: sleep.url, sleepVisible: sleep.visible, wakeUrl: wake.url, wakeVisible: wake2.visible };
+    })()`);
+    // capturePage в офскрин-окне может вернуть пустое изображение (компоузер не рисует);
+    // проверяем PDF и hibernation, dataUrl оставляем в деталях.
+    record('WebContentsView pdf/hibernate', adv.pdfLen > 100 && adv.sleepUrl === 'about:blank' && !adv.sleepVisible && adv.wakeVisible, adv);
+
+    win.webContents.send('wcv:event', { id: adv.wcvId, event: 'contextmenu', payload: { x: 10, y: 10 } });
+    await new Promise((r) => setTimeout(r, 500));
+    const ctx = await js(`(async function(){
+      var open = document.getElementById('wvMenu').classList.contains('open');
+      var st = await mixApi.wcv.action('${adv.wcvId}', 'state');
+      closeWvMenu();
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var st2 = await mixApi.wcv.action('${adv.wcvId}', 'state');
+      return { open: open, hidden: !st.visible, restored: st2.visible };
+    })()`);
+    record('WebContentsView context menu', ctx.open && ctx.hidden && ctx.restored, ctx);
+
+    // PDF-вкладка: печатаем PDF и открываем его как data:application/pdf в WCV.
+    const pdfTabId = await js(`(async function(){
+      var pdf = await tabs.find(function(x){ return x.id === '${advA}'; }).webview.printToPDF({});
+      var bytes = new Uint8Array(pdf);
+      var s = '';
+      for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+      return newTab('data:application/pdf;base64,' + btoa(s));
+    })()`);
+    await new Promise((r) => setTimeout(r, 2500));
+    const pdfState = await js(`(async function(){
+      var t = tabs.find(function(x){ return x.id === '${pdfTabId}'; });
+      var st = await mixApi.wcv.action(t.webview.dataset.wcvId, 'state');
+      var h = await t.webview.executeJavaScript('innerHeight').catch(function(){ return -1; });
+      return { url: String(st.url).slice(0, 30), h: h };
+    })()`);
+    record('WebContentsView PDF tab', pdfState.url.startsWith('data:application/pdf') && pdfState.h > 100, pdfState);
+
+    // Перестановка вкладок drag&drop (shell DOM).
+    const dragTest = await js(`(async function(){
+      try {
+        var a = await newTab('data:text/html,<title>DragA</title>');
+        var b = await newTab('data:text/html,<title>DragB</title>');
+        await new Promise(function(r){ setTimeout(r, 600); });
+        var order = function(){ return tabs.map(function(t){ return t.id; }).filter(function(id){ return id === a || id === b; }); };
+        var before = order();
+        var elA = document.querySelector('.tab[data-tab-id="' + a + '"]');
+        var elB = document.querySelector('.tab[data-tab-id="' + b + '"]');
+        var dt = new DataTransfer();
+        var probe = document.createElement('div');
+        document.body.appendChild(probe);
+        var probeHit = 0;
+        probe.addEventListener('drop', function(){ probeHit++; });
+        probe.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer: dt }));
+        probe.remove();
+        elA.dispatchEvent(new DragEvent('dragstart', { bubbles:true, dataTransfer: dt }));
+        var ds = dragSource;
+        var dragging = elA.classList.contains('dragging');
+        elB.dispatchEvent(new DragEvent('dragover', { bubbles:true, cancelable:true, dataTransfer: dt }));
+        var dragOver = elB.classList.contains('drag-over');
+        var elBHit = 0;
+        elB.addEventListener('drop', function(){ elBHit++; });
+        elB.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer: dt }));
+        var afterDrop = order();
+        var dragOverAfter = elB.classList.contains('drag-over');
+        elA.dispatchEvent(new DragEvent('dragend', { bubbles:true, dataTransfer: dt }));
+        await new Promise(function(r){ setTimeout(r, 200); });
+        var after = order();
+        closeTab(a);
+        closeTab(b);
+        return { before: before, after: after, afterDrop: afterDrop, dragOver: dragOver, dragOverAfter: dragOverAfter, dragSource: ds, dragging: dragging, probeHit: probeHit, elBHit: elBHit };
+      } catch (e) { return { error: e.message }; }
+    })()`);
+    record('tab drag reorder', !!(dragTest && dragTest.before && dragTest.after && dragTest.before[0] === dragTest.after[1] && dragTest.before[1] === dragTest.after[0]), dragTest);
+
+    // ---- WebContentsView: скачивание и window.open ----
+    const dlServer = http.createServer((req, res) => {
+      res.setHeader('Content-Type', 'text/plain');
+      res.setHeader('Content-Disposition', 'attachment; filename="e2e.txt"');
+      res.end('hello download');
+    });
+    await new Promise((r) => dlServer.listen(0, '127.0.0.1', r));
+    const dlPath = path.join(os.tmpdir(), 'mix-e2e-download.txt');
+    try { fs.rmSync(dlPath, { force: true }); } catch { /* ignore */ }
+    let downloadSeen = null;
+    session.fromPartition('persist:e2e').on('will-download', (event, item) => {
+      item.setSavePath(dlPath);
+      downloadSeen = dlPath;
+    });
+
+    let popupUrl = null;
+    app.on('web-contents-created', (event, contents) => {
+      try { contents.setWindowOpenHandler(({ url }) => { popupUrl = url; return { action: 'deny' }; }); } catch { /* ignore */ }
+    });
+
+    await js(`config.useWebContentsView = true;`);
+    const dlTab = await js(`newTab('http://127.0.0.1:${dlServer.address().port}/file.txt')`);
+    await new Promise((r) => setTimeout(r, 2500));
+    record('WebContentsView download', !!downloadSeen && fs.existsSync(downloadSeen), { path: downloadSeen });
+
+    const popTab = await js(`newTab('data:text/html,<title>POP</title>')`);
+    await new Promise((r) => setTimeout(r, 1500));
+    await js(`(function(){ var t = tabs.find(function(x){ return x.id === '${popTab}'; }); return t.webview.executeJavaScript("window.open('https://example.org/popup','_blank')", true); })()`);
+    await new Promise((r) => setTimeout(r, 800));
+    record('WebContentsView window.open', popupUrl === 'https://example.org/popup', { popupUrl });
+
+    await js(`closeTab('${dlTab}'); closeTab('${popTab}'); config.useWebContentsView = false;`);
+    dlServer.closeAllConnections && dlServer.closeAllConnections();
+    await new Promise((r) => dlServer.close(r));
+    await js(`closeTab('${pdfTabId}')`);
+
+    await js(`closeTab('${advA}'); closeTab('${advB}'); config.useWebContentsView = false;`);
+
+  } catch (e) {
+    record('e2e run', false, { error: e && e.message });
+  }
+
+  const failed = results.filter((r) => !r.pass).length;
+  console.log('E2E: ' + (results.length - failed) + '/' + results.length + ' passed');
+  await new Promise((r) => setTimeout(r, 200));
+  app.exit(failed ? 1 : 0);
+});
+
+setTimeout(() => { console.log('E2E TIMEOUT'); app.exit(2); }, 60000);

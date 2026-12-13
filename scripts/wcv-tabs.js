@@ -1,0 +1,171 @@
+// Менеджер вкладок на WebContentsView (экспериментальная фаза 1).
+// Регистрируется и в main.js, и в E2E-харнессе через одинаковый контракт.
+function registerWcvIpc(deps) {
+  const {
+    ipcMain, BrowserWindow, session, WebContentsView,
+    isTrustedShellSender, configureSession, getPartition,
+  } = deps;
+
+  const tabs = new Map();
+  let seq = 0;
+
+  function send(entry, event, payload) {
+    try {
+      const target = (entry && entry.win && entry.win.webContents && !entry.win.webContents.isDestroyed())
+        ? entry.win.webContents
+        : (entry && entry.shell);
+      if (!target || target.isDestroyed()) return;
+      target.send('wcv:event', {
+        id: entry.id,
+        event,
+        // Только клонируемые данные: функции IPC не сериализует.
+        payload: { ...(payload || {}) },
+      });
+    } catch { /* ignore */ }
+  }
+
+  function entryFor(e, id) {
+    if (!isTrustedShellSender(e)) return null;
+    return tabs.get(id) || null;
+  }
+
+  ipcMain.handle('wcv:create', (e, { partition, incognito } = {}) => {
+    if (!isTrustedShellSender(e)) return { error: 'forbidden' };
+    try {
+      const win = BrowserWindow.fromWebContents(e.sender);
+      if (!win) return { error: 'no-window' };
+      const part = partition || (incognito ? 'mix-incognito-' + Date.now() : getPartition());
+      const ses = session.fromPartition(part, { cache: !incognito });
+      try { configureSession(ses); } catch { /* ignore */ }
+      const view = new WebContentsView({
+        webPreferences: {
+          session: ses,
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          webSecurity: true,
+          spellcheck: false,
+        },
+      });
+      const id = 'wcv-' + (++seq);
+      const entry = { id, view, win, shell: e.sender };
+      tabs.set(id, entry);
+      win.contentView.addChildView(view);
+      view.setBounds({ x: 0, y: 0, width: 1, height: 1 });
+      try { view.setVisible(false); } catch { /* ignore */ }
+
+      const wc = view.webContents;
+      const fwd = (name, map) => wc.on(name, (...args) => send(entry, name, map ? map(...args) : {}));
+      fwd('did-navigate', (ev, url) => ({ url }));
+      fwd('page-title-updated', (ev, title) => ({ title }));
+      fwd('page-favicon-updated', (ev, favicons) => ({ favicons }));
+      fwd('did-change-theme-color', (ev, themeColor) => ({ themeColor }));
+      fwd('media-started-playing');
+      fwd('media-paused');
+      fwd('will-navigate');
+      fwd('did-finish-load');
+      fwd('did-fail-load', (ev, errorCode, errorDescription, validatedURL, isMainFrame) => ({ errorCode, errorDescription, validatedURL, isMainFrame }));
+      fwd('dom-ready');
+      fwd('found-in-page', (ev, result) => ({ result }));
+      fwd('context-menu', (ev, params) => ({ x: params.x, y: params.y, linkURL: params.linkURL, selectionText: params.selectionText, isEditable: params.isEditable }));
+      wc.on('app-command', (ev, cmd) => {
+        if (cmd === 'browser-backward') send(entry, 'mousedown', { button: 3 });
+        else if (cmd === 'browser-forward') send(entry, 'mousedown', { button: 4 });
+      });
+
+      return { id, webContentsId: wc.id };
+    } catch (err) {
+      return { error: err && err.message ? err.message : 'create-failed' };
+    }
+  });
+
+  ipcMain.handle('wcv:set-bounds', (e, { id, bounds } = {}) => {
+    const t = entryFor(e, id);
+    if (!t) return false;
+    try {
+      const b = bounds || {};
+      const width = Math.max(0, Math.round(Number(b.width) || 0));
+      const height = Math.max(0, Math.round(Number(b.height) || 0));
+      t.view.setBounds({
+        x: Math.max(0, Math.round(Number(b.x) || 0)),
+        y: Math.max(0, Math.round(Number(b.y) || 0)),
+        width,
+        height,
+      });
+      t.view.setVisible(width > 1 && height > 1);
+      t.visible = width > 1 && height > 1;
+      return true;
+    } catch { return false; }
+  });
+
+  ipcMain.handle('wcv:hide', (e, { id } = {}) => {
+    const t = entryFor(e, id);
+    if (!t) return false;
+    try { t.view.setVisible(false); t.visible = false; return true; } catch { return false; }
+  });
+
+  ipcMain.handle('wcv:close', (e, { id } = {}) => {
+    const t = entryFor(e, id);
+    if (!t) return false;
+    try { t.win.contentView.removeChildView(t.view); } catch { /* ignore */ }
+    try { t.view.webContents.close(); } catch { /* ignore */ }
+    tabs.delete(id);
+    return true;
+  });
+
+  ipcMain.handle('wcv:navigate', (e, { id, url } = {}) => {
+    const t = entryFor(e, id);
+    if (!t) return false;
+    try { t.view.webContents.loadURL(String(url)).catch(() => {}); return true; } catch { return false; }
+  });
+
+  ipcMain.handle('wcv:action', async (e, { id, action, arg } = {}) => {
+    const t = entryFor(e, id);
+    if (!t) return null;
+    const wc = t.view.webContents;
+    try {
+      switch (action) {
+        case 'back': wc.goBack(); break;
+        case 'forward': wc.goForward(); break;
+        case 'reload': wc.reload(); break;
+        case 'reloadIgnoringCache': wc.reloadIgnoringCache(); break;
+        case 'stop': wc.stop(); break;
+        case 'setZoom': wc.setZoomFactor(Number(arg) || 1); break;
+        case 'findInPage': wc.findInPage(String((arg && arg.text) || ''), (arg && arg.opts) || {}); break;
+        case 'stopFindInPage': wc.stopFindInPage(String(arg || 'clearSelection')); break;
+        case 'openDevTools': wc.openDevTools({ mode: 'detach' }); break;
+        case 'closeDevTools': wc.closeDevTools(); break;
+        case 'setAudioMuted': wc.setAudioMuted(!!arg); break;
+        case 'insertCSS': return await wc.insertCSS(String(arg || ''));
+        case 'print': await wc.print(); break;
+        case 'printToPDF': return await wc.printToPDF(arg || {});
+        case 'state': return { visible: !!t.visible, bounds: t.view.getBounds(), url: wc.getURL() };
+        default: return null;
+      }
+      return true;
+    } catch (err) {
+      return { error: err && err.message ? err.message : 'action-failed' };
+    }
+  });
+
+  ipcMain.handle('wcv:execute', async (e, { id, code, userGesture } = {}) => {
+    const t = entryFor(e, id);
+    if (!t) return null;
+    try { return await t.view.webContents.executeJavaScript(String(code || ''), !!userGesture); } catch { return null; }
+  });
+
+  ipcMain.handle('wcv:capture', async (e, { id, rect } = {}) => {
+    const t = entryFor(e, id);
+    if (!t) return { error: 'no-tab' };
+    try {
+      const img = rect ? await t.view.webContents.capturePage(rect) : await t.view.webContents.capturePage();
+      return { dataUrl: img.toDataURL(), size: img.getSize() };
+    } catch (err) {
+      return { error: err && err.message ? err.message : 'capture-failed' };
+    }
+  });
+
+  return { tabs };
+}
+
+module.exports = { registerWcvIpc };

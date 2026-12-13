@@ -56,6 +56,7 @@ function extractImagesFromPage(page) {
 }
 
 function searchImages(query, options = {}) {
+  const t0 = Date.now();
   const {
     region = config.DEFAULT_REGION,
     limit = 20,
@@ -110,7 +111,7 @@ function searchImages(query, options = {}) {
     offset,
     limit,
     safe,
-    searchTimeMs: Date.now(),
+    searchTimeMs: Date.now() - t0,
   };
 }
 

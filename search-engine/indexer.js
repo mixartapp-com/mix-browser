@@ -5,6 +5,7 @@ const { checkQuery } = require('./spell-check');
 const { generateAIAnswer, extractQuestion } = require('./ai-answers');
 const { applyDiversityFilter, extractSnippetV2, computeFreshness, SpellChecker } = require('./quality');
 const { tokenize } = require('./tokenizer');
+const { extractOperators, normalizeFilters, applyResultFilters } = require('./search-filters');
 
 const spellChecker = new SpellChecker();
 
@@ -19,6 +20,15 @@ function computeTF(words) {
 function computeIDF(totalDocs, docsWithTerm) {
   if (docsWithTerm === 0) return 0;
   return Math.log(totalDocs / docsWithTerm) + 1;
+}
+
+// BM25: насыщение частоты термина + нормализация по длине документа.
+function bm25Score(tf, df, totalDocs, docLen, avgDocLen, k1 = 1.2, b = 0.75) {
+  if (!tf || !totalDocs || !df) return 0;
+  const idf = Math.log(1 + (totalDocs - df + 0.5) / (df + 0.5));
+  const denom = tf + k1 * (1 - b + b * (docLen / (avgDocLen || 1)));
+  if (denom <= 0) return 0;
+  return idf * ((tf * (k1 + 1)) / denom);
 }
 
 // --- Индексация страницы ---
@@ -48,6 +58,7 @@ function indexPage(page) {
 
 // --- Поиск (TF-IDF + PageRank + авторитет домена + свежесть + региональность + безопасный поиск) ---
 async function search(query, options = {}) {
+  const t0 = Date.now();
   const {
     region = config.DEFAULT_REGION,
     limit = config.DEFAULT_LIMIT,
@@ -55,6 +66,17 @@ async function search(query, options = {}) {
     safe = config.SAFE_SEARCH_DEFAULT || 'moderate',
     userCtr = {},
   } = options;
+
+  // Операторы site:/filetype: в запросе + явные фильтры из API/UI.
+  const ops = extractOperators(query);
+  query = ops.query || query;
+  const filters = normalizeFilters({
+    site: options.site || ops.site,
+    filetype: options.filetype || ops.filetype,
+    period: options.period,
+    dateFrom: options.dateFrom,
+    dateTo: options.dateTo,
+  });
 
   const words = tokenize(query);
   if (words.length === 0) {
@@ -65,27 +87,57 @@ async function search(query, options = {}) {
   const totalDocs = pages.length || 1;
   const termIndex = getTermIndex();
 
+  const pagesMap = {};
+  const docLen = {};
+  let totalLen = 0;
+  for (const p of pages) {
+    pagesMap[p.url] = p;
+    const len = Math.max(1, Number(p.word_count) || String(p.content || '').split(/\s+/).length || 1);
+    docLen[p.url] = len;
+    totalLen += len;
+  }
+  const avgDocLen = totalLen / totalDocs || 1;
+  const k1 = config.RANKING.BM25_K1 !== undefined ? config.RANKING.BM25_K1 : 1.2;
+  const b = config.RANKING.BM25_B !== undefined ? config.RANKING.BM25_B : 0.75;
+
   const docScores = {};
   const docTerms = {};
 
-  for (const term of words) {
-    const entries = termIndex[term] || [];
-    const docsWithTerm = entries.length;
-    const idf = computeIDF(totalDocs, docsWithTerm);
+  // FTS5 (если доступен) даёт кандидатов и BM25 напрямую; иначе JSON-индекс.
+  let ftsRows = null;
+  try {
+    const { getFtsIndex } = require('./database');
+    const fts = getFtsIndex ? getFtsIndex() : null;
+    if (fts) ftsRows = fts.search(words, 500);
+  } catch { ftsRows = null; }
 
-    for (const entry of entries) {
-      if (!docScores[entry.url]) {
-        docScores[entry.url] = 0;
-        docTerms[entry.url] = {};
+  if (ftsRows && ftsRows.length) {
+    for (const row of ftsRows) {
+      docScores[row.url] = Math.max(0, Number(row.score) || 0);
+      const page = pagesMap[row.url] || {};
+      const hay = (String(page.title || '') + ' ' + String(page.description || '') + ' ' + String(page.content || '')).toLowerCase();
+      docTerms[row.url] = {};
+      for (const w of words) docTerms[row.url][w] = hay.includes(w) ? 1 : 0;
+    }
+  } else {
+    for (const term of words) {
+      const entries = termIndex[term] || [];
+      const docsWithTerm = entries.length;
+
+      for (const entry of entries) {
+        if (!docScores[entry.url]) {
+          docScores[entry.url] = 0;
+          docTerms[entry.url] = {};
+        }
+        // В индексе tf нормирован на длину документа — восстанавливаем счётчик.
+        const rawTf = entry.tf * (docLen[entry.url] || 1);
+        docScores[entry.url] += bm25Score(rawTf, docsWithTerm, totalDocs, docLen[entry.url] || 1, avgDocLen, k1, b);
+        docTerms[entry.url][term] = entry.tf;
       }
-      docScores[entry.url] += entry.tf * idf;
-      docTerms[entry.url][term] = entry.tf;
     }
   }
 
   const urls = Object.keys(docScores);
-  const pagesMap = {};
-  for (const p of pages) pagesMap[p.url] = p;
 
   const baseResults = urls.map((url) => {
     const page = pagesMap[url] || {};
@@ -113,6 +165,7 @@ async function search(query, options = {}) {
       score: Math.round(score * 1000) / 1000,
       regionMatch,
       allTermsFound,
+      date: Number(page.crawled_at) > 0 ? new Date(Number(page.crawled_at)).toISOString() : null,
     };
   });
 
@@ -166,7 +219,10 @@ async function search(query, options = {}) {
   // --- Quality Improvements ---
 
   // 1. Diversity Filter (максимум 3 результата от одного домена)
-  const diversified = applyDiversityFilter(allResults);
+  let diversified = applyDiversityFilter(allResults);
+
+  // Фильтры выдачи: сайт / тип файла / период (дата crawl или публикации).
+  diversified = applyResultFilters(diversified, filters, pagesMap);
 
   // 2. Freshness Boost (бонус за свежесть)
   for (const r of diversified) {
@@ -231,8 +287,9 @@ async function search(query, options = {}) {
     reduced,
     spellCheck,
     freshnessScores: diversified.map(r => ({ url: r.url, freshness: r.freshness })),
-    searchTimeMs: Date.now(),
+    searchTimeMs: Date.now() - t0,
     safe,
+    filters,
     internetFallback: internetResults.length > 0,
   };
 }
@@ -274,7 +331,7 @@ const analytics = new LocalAnalytics();
 const ipAnonymizer = new IPAnonymizer();
 
 module.exports = {
-  indexPage, search, updateRank, getStats, tokenize, rankResults, applySafeSearch,
+  indexPage, search, updateRank, getStats, tokenize, rankResults, applySafeSearch, bm25Score,
   kg,
   analytics,
   ipAnonymizer,

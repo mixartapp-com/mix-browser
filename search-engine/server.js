@@ -26,6 +26,29 @@ const { searchNews, getNewsCategories } = require('./news-search');
 const { getRelatedSearches, getTrendingQueries, recordQuery } = require('./related-search');
 const { searchAnalytics, analyticsMiddleware } = require('./search-analytics');
 const { qExternal, norm } = require('./external-apis');
+const mediaExternal = require('./media-external');
+const { getInstantAnswer } = require('./instant-answers');
+const { extractOperators, normalizeFilters, filterKey } = require('./search-filters');
+
+const externalMediaEnabled = () => process.env.MIX_DISABLE_EXTERNAL_MEDIA !== '1';
+function mergeVertical(local, external, limit) {
+  const seen = new Set((local.results || []).map((r) => r.url));
+  const extra = (external || []).filter((r) => r && r.url && !seen.has(r.url));
+  local.results = (local.results || []).concat(extra).slice(0, limit);
+  local.total = (local.total || 0) + extra.length;
+  local.external = extra.length;
+  return local;
+}
+
+// Исходящие запросы через Tor-прокси браузера, если он включён.
+if (process.env.MIX_TOR_PROXY) {
+  try {
+    const p = require('./socks-agent').installSocksProxy(process.env.MIX_TOR_PROXY);
+    console.log(`[MIX Search] Исходящие запросы через Tor: ${p.host}:${p.port}`);
+  } catch (e) {
+    console.error('[MIX Search] Ошибка Tor-прокси:', e.message);
+  }
+}
 
 const POPULAR_QUERIES = [
   'наука и космос', 'технологии', 'музыка', 'путешествия', 'спорт', 'криптовалюта', 'новости',
@@ -93,6 +116,45 @@ app.use('/api/search', analyticsMiddleware);
 
 load();
 
+// --- Admin-аутентификация управляющих endpoint'ов ---
+// Токен: MIX_ADMIN_TOKEN или data/.admin-token (создаётся автоматически, 0600).
+const crypto = require('node:crypto');
+function loadAdminToken() {
+  const fromEnv = String(process.env.MIX_ADMIN_TOKEN || '').trim();
+  if (fromEnv) return fromEnv;
+  const dir = process.env.MIX_DATA_DIR || path.join(__dirname, 'data');
+  const file = path.join(dir, '.admin-token');
+  try {
+    if (fs.existsSync(file)) {
+      const saved = fs.readFileSync(file, 'utf8').trim();
+      if (saved) return saved;
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    const token = crypto.randomBytes(24).toString('hex');
+    fs.writeFileSync(file, token, { mode: 0o600 });
+    try { fs.chmodSync(file, 0o600); } catch { /* windows */ }
+    console.log('[MIX Search] Admin token: ' + file);
+    return token;
+  } catch (e) {
+    console.error('[MIX Search] Не удалось создать admin-токен:', e.message);
+    return '';
+  }
+}
+const ADMIN_TOKEN = loadAdminToken();
+function requireAdmin(req, res, next) {
+  if (!ADMIN_TOKEN) return res.status(503).json({ error: 'admin token is not configured' });
+  const header = String(req.get('x-admin-token') || '');
+  const auth = String(req.get('authorization') || '');
+  const bearer = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '').trim() : '';
+  const supplied = header || bearer;
+  const a = Buffer.from(ADMIN_TOKEN);
+  const b = Buffer.from(supplied || '');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'admin token required' });
+  }
+  next();
+}
+
 // Статические файлы интерфейса поиска
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -120,7 +182,7 @@ app.get('/api/privacy/cohort', (req, res) => {
 });
 
 // Clear privacy data
-app.post('/api/privacy/clear', (req, res) => {
+app.post('/api/privacy/clear', requireAdmin, (req, res) => {
   analytics.clear();
   ipAnonymizer.cache.clear();
   res.json({ ok: true });
@@ -160,7 +222,7 @@ app.get('/api/kg/local-info', (req, res) => {
 });
 
 // KG: перестроение Knowledge Graph
-app.post('/api/kg/rebuild', (req, res) => {
+app.post('/api/kg/rebuild', requireAdmin, (req, res) => {
   try {
     // Принудительное перестроение
     const { kg } = require('./knowledge-graph');
@@ -212,7 +274,7 @@ app.get('/search', (req, res) => {
 app.get('/api/search', async (req, res) => {
   try {
     const t0 = Date.now();
-    const { q, region, limit, offset, safe } = req.query;
+    const { q, region, limit, offset, safe, period, site, filetype, dateFrom, dateTo } = req.query;
     if (!q || q.trim().length === 0) {
       return res.json({
         query: '',
@@ -254,36 +316,64 @@ app.get('/api/search', async (req, res) => {
     const lim = parseInt(limit) || config.DEFAULT_LIMIT;
     const off = parseInt(offset) || 0;
 
-    const cached = searchCache.get(q.trim(), region, lim, off, safeMode);
+    // Операторы site:/filetype: в запросе; явные параметры API имеют приоритет.
+    const ops = extractOperators(q.trim());
+    const cleanQuery = ops.query || q.trim();
+    const filters = normalizeFilters({
+      site: site || ops.site,
+      filetype: filetype || ops.filetype,
+      period, dateFrom, dateTo,
+    });
+    const fkey = filterKey(filters);
+
+    const cached = searchCache.get(cleanQuery, region, lim, off, safeMode, fkey);
     if (cached) {
       res.set('X-Cache', 'HIT');
       return res.json(cached);
     }
 
-    const diskCached = diskCache.get(q.trim(), region, lim, off, safeMode);
+    const diskCached = diskCache.get(cleanQuery, region, lim, off, safeMode, fkey);
     if (diskCached) {
       res.set('X-Cache', 'DISK-HIT');
       return res.json(diskCached);
     }
 
-    const results = await search(q.trim(), {
+    const results = await search(cleanQuery, {
       region: region || config.DEFAULT_REGION,
       limit: lim,
       offset: off,
       safe: safeMode,
+      site: filters.site,
+      filetype: filters.filetype,
+      dateFrom: filters.dateFrom,
+      dateTo: filters.dateTo,
     });
+    results.filters = filters;
+
+    // Детерминированные zero-click ответы (калькулятор, конвертация единиц).
+    try {
+      const direct = getInstantAnswer(cleanQuery);
+      if (direct) results.instantAnswer = direct;
+    } catch { /* ignore */ }
+
+    // Нейросетевой AI-ответ (если настроен OpenAI-совместимый endpoint).
+    try {
+      const { neuralAnswer } = require('./ai-provider');
+      const neural = await neuralAnswer(cleanQuery, results.results);
+      if (neural) results.aiAnswer = neural;
+    } catch (e2) { /* fall back to the local extractive answer */ }
 
     // Связанные запросы
     let related = [];
     try {
-      related = getRelatedSearches(q.trim(), 8);
+      related = getRelatedSearches(cleanQuery, 8);
     } catch {}
     results.related = related;
 
     res.set('X-Cache', 'MISS');
     results.searchTimeMs = Date.now() - t0;
-    searchCache.set(results.query, results.region, lim, off, results.safe, results);
-    diskCache.set(results.query, results.region, lim, off, results.safe, results);
+    searchCache.set(results.query, results.region, lim, off, results.safe, results, fkey);
+    diskCache.set(results.query, results.region, lim, off, results.safe, results, fkey);
 
     res.json(results);
   } catch (e) {
@@ -380,19 +470,23 @@ app.get('/api/safe-search', (req, res) => {
 });
 
 // API: поиск по изображениям
-app.get('/api/search/images', (req, res) => {
+app.get('/api/search/images', async (req, res) => {
   try {
     const { q, region, limit, offset, safe, format } = req.query;
-    if (!q || q.trim().length === 0) {
-      return res.json({ query: '', results: [], total: 0, region: region || config.DEFAULT_REGION });
-    }
-    const results = searchImages(q.trim(), {
+    const query = String(q || '').trim();
+    if (!query) return res.json({ query: '', results: [], total: 0, region: region || config.DEFAULT_REGION });
+    const lim = Math.min(Math.max(parseInt(limit) || 20, 1), 50);
+    const off = Math.max(parseInt(offset) || 0, 0);
+    const results = searchImages(query, {
       region: region || config.DEFAULT_REGION,
-      limit: parseInt(limit) || 20,
-      offset: parseInt(offset) || 0,
+      limit: lim,
+      offset: off,
       safe: safe || config.SAFE_SEARCH_DEFAULT,
       format: format || null,
     });
+    if (off === 0 && externalMediaEnabled()) {
+      try { mergeVertical(results, await mediaExternal.externalImages(query, lim, safe || config.SAFE_SEARCH_DEFAULT), lim); } catch (e2) { /* best effort */ }
+    }
     res.json(results);
   } catch (e) {
     console.error(e);
@@ -401,19 +495,23 @@ app.get('/api/search/images', (req, res) => {
 });
 
 // API: поиск по видео
-app.get('/api/search/videos', (req, res) => {
+app.get('/api/search/videos', async (req, res) => {
   try {
     const { q, region, limit, offset, safe, source } = req.query;
-    if (!q || q.trim().length === 0) {
-      return res.json({ query: '', results: [], total: 0, region: region || config.DEFAULT_REGION });
-    }
-    const results = searchVideos(q.trim(), {
+    const query = String(q || '').trim();
+    if (!query) return res.json({ query: '', results: [], total: 0, region: region || config.DEFAULT_REGION });
+    const lim = Math.min(Math.max(parseInt(limit) || 20, 1), 50);
+    const off = Math.max(parseInt(offset) || 0, 0);
+    const results = searchVideos(query, {
       region: region || config.DEFAULT_REGION,
-      limit: parseInt(limit) || 20,
-      offset: parseInt(offset) || 0,
+      limit: lim,
+      offset: off,
       safe: safe || config.SAFE_SEARCH_DEFAULT,
       source: source || null,
     });
+    if (off === 0 && externalMediaEnabled()) {
+      try { mergeVertical(results, await mediaExternal.externalVideos(query, lim), lim); } catch (e2) { /* best effort */ }
+    }
     res.json(results);
   } catch (e) {
     console.error(e);
@@ -422,18 +520,24 @@ app.get('/api/search/videos', (req, res) => {
 });
 
 // API: поиск по новостям
-app.get('/api/search/news', (req, res) => {
+app.get('/api/search/news', async (req, res) => {
   try {
     const { q, region, limit, offset, safe, dateFrom, dateTo, category } = req.query;
-    const results = searchNews(q || '', {
+    const query = String(q || '').trim();
+    const lim = Math.min(Math.max(parseInt(limit) || 20, 1), 50);
+    const off = Math.max(parseInt(offset) || 0, 0);
+    const results = searchNews(query, {
       region: region || config.DEFAULT_REGION,
-      limit: parseInt(limit) || 20,
-      offset: parseInt(offset) || 0,
+      limit: lim,
+      offset: off,
       safe: safe || config.SAFE_SEARCH_DEFAULT,
       dateFrom: dateFrom || null,
       dateTo: dateTo || null,
       category: category || null,
     });
+    if (query && off === 0 && externalMediaEnabled()) {
+      try { mergeVertical(results, await mediaExternal.externalNews(query, lim, region || config.DEFAULT_REGION), lim); } catch (e2) { /* best effort */ }
+    }
     res.json(results);
   } catch (e) {
     console.error(e);
@@ -564,8 +668,18 @@ app.get('/api/regions', (req, res) => {
   }
 });
 
+// Админ-страница управления краулером (токен вводится на странице).
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+// API: статистика краулинга
+app.get('/api/crawl/stats', requireAdmin, (req, res) => {
+  try { res.json(getCrawlStats()); } catch (e) { res.json({}); }
+});
+
 // API: запуск краулинга
-app.post('/api/crawl/start', (req, res) => {
+app.post('/api/crawl/start', requireAdmin, (req, res) => {
   try {
     const { seeds, maxDepth } = req.body || {};
     startCrawl({ seeds, maxDepth });
@@ -576,13 +690,13 @@ app.post('/api/crawl/start', (req, res) => {
 });
 
 // API: остановка краулинга
-app.post('/api/crawl/stop', (req, res) => {
+app.post('/api/crawl/stop', requireAdmin, (req, res) => {
   stopCrawl();
   res.json({ ok: true });
 });
 
 // API: очистка кэша поиска
-app.post('/api/cache/clear', (req, res) => {
+app.post('/api/cache/clear', requireAdmin, (req, res) => {
   searchCache.clear();
   res.json({ ok: true });
 });
@@ -599,7 +713,7 @@ app.get('/api/https/cert-status', (req, res) => {
 });
 
 // API: генерация самоподписанного сертификата
-app.post('/api/https/generate-cert', (req, res) => {
+app.post('/api/https/generate-cert', requireAdmin, (req, res) => {
   try {
     const result = generateSelfSignedCert();
     res.json({ ok: true, cert: result.cert, key: result.key });
