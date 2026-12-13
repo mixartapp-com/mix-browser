@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const zlib = require('node:zlib');
 const { pathToFileURL } = require('node:url');
 const { fork } = require('node:child_process');
-const Store = require('electron-store');
+// Своё хранилице на config.json (electron-store v12 — чистый ESM, main у нас CJS).
+const Store = require('./scripts/config-store');
 const profiles = require('./scripts/profiles');
 const { stripTrackingParams, createBlockMatcher } = require('./scripts/url-cleaner');
 const profileSync = require('./scripts/profile-sync');
@@ -693,6 +694,10 @@ async function extractCrx(crxBuf, destDir) {
       onEntry: (entry) => {
         const name = String(entry.fileName || '').replace(/\\/g, '/');
         if (name.startsWith('/') || name.split('/').includes('..')) throw new Error('unsafe-zip-entry');
+        // Symlink-записи отсекаем до извлечения (unix mode в externalFileAttributes):
+        // иначе extract-zip мог бы записать данные за пределы destDir.
+        const mode = entry.externalFileAttributes ? (entry.externalFileAttributes >>> 16) : 0;
+        if (mode && (mode & 0o170000) === 0o120000) throw new Error('unsafe-zip-entry');
       },
     });
     const walk = (dir) => {

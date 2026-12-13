@@ -723,7 +723,8 @@ app.post('/api/https/generate-cert', requireAdmin, (req, res) => {
 });
 
 // Catch-all для неизвестных путей — сервируем search.html (совместимость с SPA)
-app.get('*', (req, res) => {
+// Express 5: именованный wildcard /*splat (голый '*' больше не поддерживается).
+app.get('/*splat', (req, res) => {
   if (req.url.startsWith('/api/')) {
     res.status(404).json({ error: 'Not found' });
   } else {
