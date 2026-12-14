@@ -20,6 +20,7 @@ const seeds = fs.existsSync(config.SEEDS_PATH)
 const visited = new Set();
 const domainCount = {};
 let isRunning = false;
+let runPageCount = 0; // страниц обработано в ТЕКУЩЕМ запуске (лимит — на запуск)
 const robotsCache = {};
 
 function getDomain(url) {
@@ -213,7 +214,7 @@ async function crawl(url, depth = 0, maxDepth = config.MAX_CRAWL_DEPTH) {
   if (visited.has(url)) return { ok: false, reason: 'visited' };
 
   const maxPages = Number(config.MAX_CRAWL_PAGES) || 500;
-  if (visited.size >= maxPages) { isRunning = false; return { ok: false, reason: 'max-pages' }; }
+  if (runPageCount >= maxPages) { isRunning = false; return { ok: false, reason: 'max-pages' }; }
 
   const domain = getDomain(url);
   if (!domain) return { ok: false, reason: 'bad-url' };
@@ -221,6 +222,7 @@ async function crawl(url, depth = 0, maxDepth = config.MAX_CRAWL_DEPTH) {
   if (!(await canFetch(url))) return { ok: false, reason: 'robots' };
 
   visited.add(url);
+  runPageCount++;
   domainCount[domain] = (domainCount[domain] || 0) + 1;
 
   const html = await fetchPage(url);
@@ -264,6 +266,8 @@ async function startCrawl(options = {}) {
     return;
   }
   isRunning = true;
+  runPageCount = 0;
+  for (const k of Object.keys(domainCount)) delete domainCount[k];
   load();
   const maxDepth = options.maxDepth !== undefined ? options.maxDepth : config.MAX_CRAWL_DEPTH;
   const seedUrls = options.seeds || seeds;
@@ -275,16 +279,20 @@ async function startCrawl(options = {}) {
   setCrawlQueue(queue);
   save();
 
-  console.log(`[CRAWL] Начало. Семена: ${seedUrls.length}, глубина: ${maxDepth}, лимит: ${Number(config.MAX_CRAWL_PAGES) || 500}`);
+  const maxPages = Number(config.MAX_CRAWL_PAGES) || 500;
+  console.log(`[CRAWL] Начало. Семена: ${seedUrls.length}, глубина: ${maxDepth}, лимит: ${maxPages}`);
 
+  // Сохранение батчами: save() переписывает весь индекс (десятки МБ), на каждой
+  // записи очереди это превращало хвост из domain-limit skip'ов в часы работы.
+  let sinceSave = 0;
   while (isRunning) {
+    if (runPageCount >= maxPages) break;
     const q = getCrawlQueue();
     const next = q.find((x) => x.status === 'pending');
     if (!next) break;
 
     next.status = 'crawling';
     next.last_attempt = Date.now();
-    save();
 
     let result = { ok: false, reason: 'error' };
     try { result = await crawl(next.url, next.depth || 0, maxDepth); } catch { result = { ok: false, reason: 'error' }; }
@@ -295,7 +303,7 @@ async function startCrawl(options = {}) {
       next.status = next.attempts < 3 ? 'pending' : 'error';
     } else next.status = 'skipped';
 
-    save();
+    if (result.ok || ++sinceSave >= 20) { save(); sinceSave = 0; }
     if (config.CRAWL_DELAY_MS) await new Promise((r) => setTimeout(r, config.CRAWL_DELAY_MS));
   }
 
@@ -322,3 +330,13 @@ module.exports = {
   fetchPage, extractData, fetchSitemap,
   isPrivateHost, parseRobots, robotsAllows,
 };
+
+// CLI: node search-engine/crawler.js (env: MIX_CRAWL_MAX_PAGES, MIX_CRAWL_DEPTH, MIX_CRAWL_DELAY_MS)
+if (require.main === module) {
+  if (process.env.MIX_CRAWL_MAX_PAGES) config.MAX_CRAWL_PAGES = Number(process.env.MIX_CRAWL_MAX_PAGES);
+  if (process.env.MIX_CRAWL_DELAY_MS) config.CRAWL_DELAY_MS = Number(process.env.MIX_CRAWL_DELAY_MS);
+  const maxDepth = process.env.MIX_CRAWL_DEPTH ? Number(process.env.MIX_CRAWL_DEPTH) : undefined;
+  startCrawl({ maxDepth })
+    .then(() => process.exit(0))
+    .catch((e) => { console.error('[CRAWL] Ошибка:', e && e.message); process.exit(1); });
+}

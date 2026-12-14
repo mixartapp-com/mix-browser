@@ -35,6 +35,7 @@ module.exports = {
   CRAWL_DELAY_MS: 800,
   MAX_PAGES_PER_DOMAIN: 50,
   MAX_CRAWL_DEPTH: 3,
+  MAX_CRAWL_PAGES: 500, // лимит на ОДИН запуск краулера (не накопительно)
   MAX_CONCURRENT_CRAWL: 3,
   USER_AGENT: 'MIXBot/1.2 (+https://mix-browser.local/bot)',
   RESPECT_ROBOTS: true,
