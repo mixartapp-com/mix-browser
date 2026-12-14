@@ -173,6 +173,11 @@
     const elCfgHttpsInterstitial = document.getElementById('cfgHttpsInterstitial');
     const elCfgSpoofUA = document.getElementById('cfgSpoofUA');
     const elCfgOauthCompat = document.getElementById('cfgOauthCompat');
+    const elCfgContainersList = document.getElementById('cfgContainersList');
+    const elCfgContainerName = document.getElementById('cfgContainerName');
+    const elCfgContainerColor = document.getElementById('cfgContainerColor');
+    const elBtnAddContainer = document.getElementById('btnAddContainer');
+    let containersDraft = [];
     const elCfgTranslateEndpoint = document.getElementById('cfgTranslateEndpoint');
     const elCfgTranslateKey = document.getElementById('cfgTranslateKey');
     const elCfgTranslateTarget = document.getElementById('cfgTranslateTarget');
@@ -1223,7 +1228,7 @@
       // чтобы её можно было восстановить, включив настройку позже.
       sessionSavePaused = !restoreEnabled && !openOnStart.length;
       startupPageUrl = firstUrl;
-      const firstId = await newTab(firstUrl);
+      const firstId = await newTab(firstUrl, false, false, (savedFirstEntry && savedFirstEntry.containerId) || null);
       const firstTab = tabs.find((x) => x.id === firstId);
       if (firstTab && savedFirstEntry && savedFirstEntry.groupId && groupById(savedFirstEntry.groupId)) {
         firstTab.groupId = savedFirstEntry.groupId;
@@ -1244,11 +1249,11 @@
           if (!u || isTransientPage(u) || seenExtras.has(u)) continue;
           seenExtras.add(u);
           const gid = saved[i].groupId && groupById(saved[i].groupId) ? saved[i].groupId : null;
-          extras.push({ url: u, groupId: gid });
+          extras.push({ url: u, groupId: gid, containerId: saved[i].containerId || null });
         }
       }
       for (const item of extras) {
-        const eid = await newTab(item.url, false);
+        const eid = await newTab(item.url, false, false, item.containerId || null);
         const et = tabs.find((x) => x.id === eid);
         if (et && item.groupId) et.groupId = item.groupId;
       }
@@ -3243,7 +3248,7 @@ elBtnCompressData.addEventListener('click', compressData);
       return el;
     }
 
-    async function newTab(url = newTabUrl(), tor = false, incognito = false) {
+    async function newTab(url = newTabUrl(), tor = false, incognito = false, containerId = null) {
       // Открытие ещё одной вкладки — действие пользователя: снова сохраняем сессию.
       if (tabs.length > 0) sessionSavePaused = false;
       // Домашняя страница открывается как встроенная ссылка https://suruuk.ru,
@@ -3251,9 +3256,11 @@ elBtnCompressData.addEventListener('click', compressData);
       const initialUrl = url;
       const id = 'tab-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       // Изолированная сессия на вкладку; incognito без persist; отдельно от shell.
+      // Контейнер (если задан и существует) — своя persist-партиция внутри профиля.
+      const cid = (!incognito && containerId && containerById(containerId)) ? containerId : null;
       const partition = incognito
         ? ('mix-incognito-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
-        : (config.profilePartition || 'persist:mix-main');
+        : containerPartitionFor(cid);
       const wv = (!config.legacyWebview && WCV_ENABLED)
         ? await createWcvElement(partition)
         : document.createElement('webview');
@@ -3459,7 +3466,7 @@ elBtnCompressData.addEventListener('click', compressData);
       // вкладке и при старте окна поверх ещё не загрузившегося гостя.
       // Во время загрузки достаточно самого гостя и спиннера на вкладке.
       if (elEmpty) elEmpty.hidden = true;
-      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
+      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, containerId: cid, zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
       tabs.push(tab);
       renderTabs();
       setActiveTab(id);
@@ -3500,7 +3507,7 @@ elBtnCompressData.addEventListener('click', compressData);
       const isActive = activeTabId === id;
       const t = tabs[idx];
       if (t.url) {
-        closedTabsStack.push({ url: t.url, title: t.title, tor: t.tor, incognito: !!t.incognito, pinned: !!t.pinned, groupId: t.groupId || null });
+        closedTabsStack.push({ url: t.url, title: t.title, tor: t.tor, incognito: !!t.incognito, pinned: !!t.pinned, groupId: t.groupId || null, containerId: t.containerId || null });
         if (closedTabsStack.length > 20) closedTabsStack.shift();
       }
       const wasSplit = splitTabId === id;
@@ -3692,6 +3699,15 @@ elBtnCompressData.addEventListener('click', compressData);
     function saveTabGroups() { try { localStorage.setItem(TAB_GROUPS_KEY, JSON.stringify(tabGroups)); } catch { /* ignore */ } }
     function groupById(id) { return id ? (tabGroups.find((g) => g.id === id) || null) : null; }
     function tabGroup(t) { return t && t.groupId ? groupById(t.groupId) : null; }
+
+    // --- Контейнеры вкладок: изолированные партиции (куки/хранилище) внутри профиля ---
+    // Формула партиции повторяет scripts/containers.js (main валидирует конфиг).
+    function containersList() { return Array.isArray(config.containers) ? config.containers : []; }
+    function containerById(id) { return id ? (containersList().find((c) => c && c.id === id) || null) : null; }
+    function containerPartitionFor(cid) {
+      const base = config.profilePartition || 'persist:mix-main';
+      return cid ? base + '-container-' + cid : base;
+    }
     function pruneGroups() {
       const before = tabGroups.length;
       tabGroups = tabGroups.filter((g) => tabs.some((t) => t.groupId === g.id));
@@ -3803,6 +3819,8 @@ elBtnCompressData.addEventListener('click', compressData);
       if (t.id === splitTabId) badges.push('▥ split');
       const grp = tabGroup(t);
       if (grp) badges.push('🗂 ' + grp.name);
+      const contP = t.containerId ? containerById(t.containerId) : null;
+      if (contP) badges.push('🧩 ' + contP.name);
       if (badges.length) {
         const note = document.createElement('div');
         note.className = 'tp-note';
@@ -3886,6 +3904,8 @@ elBtnCompressData.addEventListener('click', compressData);
         const pinIcon = t.pinned ? '<span class="pin-icon" aria-hidden="true">📌</span>' : '';
         const sleepBadge = t.sleeping ? '<span class="sleep-badge" aria-hidden="true" title="Вкладка спит">💤</span>' : '';
         const groupBadge = grp ? `<span class="tab-group-dot" title="${escapeAttr(grp.name)}"></span>` : '';
+        const cont = t.containerId ? containerById(t.containerId) : null;
+        const containerBadge = cont ? `<span class="tab-container-dot" title="${escapeAttr(cont.name)}"></span>` : '';
         const splitBadge = t.id === splitTabId ? '<span class="split-badge" aria-hidden="true" title="Разделённый экран">▥</span>' : '';
         // Favicon вкладки (data: URL из main proxy; CSP img-src data: + safe). Иначе универсальная иконка.
         const faviconHtml = t.favicon
@@ -3896,10 +3916,14 @@ elBtnCompressData.addEventListener('click', compressData);
           ? `<span class="audio-badge" aria-hidden="true" title="${t.muted ? 'Звук приглушён' : 'Воспроизводится'}">${t.muted ? '🔇' : '🔊'}</span>`
           : '';
 
-        div.innerHTML = `${groupBadge}${pinIcon}${faviconHtml}<span class="tab-title">${titleText}</span>${sleepBadge}${splitBadge}${audioBadge}${incognitoBadge}${pdfBadge}${closeBtn}`;
+        div.innerHTML = `${groupBadge}${containerBadge}${pinIcon}${faviconHtml}<span class="tab-title">${titleText}</span>${sleepBadge}${splitBadge}${audioBadge}${incognitoBadge}${pdfBadge}${closeBtn}`;
         if (grp) {
           const gd = div.querySelector('.tab-group-dot');
           if (gd) gd.style.background = grp.color; // CSSOM, не inline-атрибут
+        }
+        if (cont) {
+          const cd = div.querySelector('.tab-container-dot');
+          if (cd) cd.style.background = cont.color; // CSSOM, не inline-атрибут
         }
         // Цвет темы страницы → тинт верхней границы вкладки (CSS-цвет, browser no-op если invalid).
         if (t.themeColor) { try { div.style.borderTop = '2px solid ' + t.themeColor; } catch (e2) { /* ignore */ } }
@@ -3999,6 +4023,7 @@ elBtnCompressData.addEventListener('click', compressData);
       nt.setAttribute('aria-label', 'Новая вкладка (Ctrl+T)');
       nt.innerHTML = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
       nt.addEventListener('click', () => newTab());
+      nt.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); showNewTabContainerMenu(e); });
       elTabsBar.appendChild(nt);
     }
 
@@ -4027,7 +4052,77 @@ elBtnCompressData.addEventListener('click', compressData);
       } catch (e2) { /* ignore */ }
     }
 
+    // Пункты «открыть в контейнере» в меню вкладки (динамический список).
+    function fillTabContainerMenuItems() {
+      const box = document.getElementById('tcItems');
+      const sep = document.getElementById('tcSeparator');
+      if (!box) return;
+      box.textContent = '';
+      const t = tabs.find(x => x.id === contextMenuTabId);
+      const list = containersList();
+      const has = list.length > 0 || !!(t && t.containerId);
+      if (sep) sep.hidden = !has;
+      if (!has) return;
+      const addItem = (label, color, cid) => {
+        const d = document.createElement('div');
+        d.className = 'ctx-item';
+        const icon = document.createElement('span');
+        icon.className = 'icon';
+        const dot = document.createElement('span');
+        dot.className = 'tab-container-dot';
+        dot.style.background = color || 'transparent';
+        icon.appendChild(dot);
+        const lab = document.createElement('span');
+        lab.className = 'label';
+        lab.textContent = label;
+        d.appendChild(icon);
+        d.appendChild(lab);
+        d.addEventListener('click', () => {
+          elTabContextMenu.classList.remove('open');
+          if (t) newTab(t.url, t.tor, t.incognito, cid);
+        });
+        box.appendChild(d);
+      };
+      if (t && t.containerId) addItem('Без контейнера', 'transparent', null);
+      for (const c of list) {
+        if (t && t.containerId === c.id) continue;
+        addItem(c.name, c.color, c.id);
+      }
+    }
+
+    // Меню кнопки «+» по правому клику: обычная вкладка или в контейнере.
+    function showNewTabContainerMenu(e) {
+      const list = containersList();
+      if (!list.length) return;
+      elWvMenu.innerHTML = '';
+      const addItem = (label, color, cid) => {
+        const d = document.createElement('div');
+        d.className = 'wv-menu-item';
+        d.setAttribute('role', 'menuitem');
+        const icon = document.createElement('span');
+        icon.className = 'wv-menu-icon';
+        const dot = document.createElement('span');
+        dot.className = 'tab-container-dot';
+        dot.style.background = color || 'transparent';
+        icon.appendChild(dot);
+        const lab = document.createElement('span');
+        lab.textContent = label;
+        d.appendChild(icon);
+        d.appendChild(lab);
+        d.addEventListener('click', () => { closeWvMenu(); newTab(undefined, false, false, cid); });
+        elWvMenu.appendChild(d);
+      };
+      addItem('Новая обычная вкладка', 'transparent', null);
+      for (const c of list) addItem(c.name, c.color, c.id);
+      elWvMenu.classList.add('open');
+      const w = elWvMenu.offsetWidth || 220;
+      const h = elWvMenu.offsetHeight || 160;
+      elWvMenu.style.left = Math.max(8, Math.min(e.clientX, window.innerWidth - w - 12)) + 'px';
+      elWvMenu.style.top = Math.max(8, Math.min(e.clientY + 6, window.innerHeight - h - 12)) + 'px';
+    }
+
     function showTabContextMenu(e) {
+      fillTabContainerMenuItems();
       elTabContextMenu.classList.add('open');
       const menuEl = elTabContextMenu;
       const x = Math.min(e.clientX, window.innerWidth - 260);
@@ -4196,7 +4291,7 @@ elBtnCompressData.addEventListener('click', compressData);
     let startupPageUrl = '';
     async function sendSessionState() {
       try {
-        await mixApi.sessionSave(tabs.map(t => ({ url: t.url, title: t.title, isPinned: !!t.pinned, incognito: !!t.incognito, groupId: t.groupId || null })));
+        await mixApi.sessionSave(tabs.map(t => ({ url: t.url, title: t.title, isPinned: !!t.pinned, incognito: !!t.incognito, groupId: t.groupId || null, containerId: t.containerId || null })));
       } catch {}
     }
     function saveSessionState() {
@@ -4207,7 +4302,7 @@ elBtnCompressData.addEventListener('click', compressData);
     async function restoreClosedTab() {
       const tab = closedTabsStack.pop();
       if (!tab) return;
-      const id = await newTab(tab.url, tab.tor, !!tab.incognito);
+      const id = await newTab(tab.url, tab.tor, !!tab.incognito, tab.containerId || null);
       const t = tabs.find((x) => x.id === id);
       if (t) { if (tab.pinned) t.pinned = true; renderTabs(); saveSessionState(); }
     }
@@ -5271,6 +5366,7 @@ elBtnCompressData.addEventListener('click', compressData);
       renderExtensions().catch(() => {});
       renderPermissions().catch(() => {});
       renderProfiles().catch(() => {});
+      initContainersDraft();
       renderShortcutSettings();
       if (mixApi.appVersion) {
         mixApi.appVersion().then((v) => {
@@ -5319,6 +5415,7 @@ elBtnCompressData.addEventListener('click', compressData);
         stripTrackingParams: elCfgStripTracking ? elCfgStripTracking.checked : true,
         spoofUserAgent: elCfgSpoofUA ? elCfgSpoofUA.checked : true,
         oauthCompat: elCfgOauthCompat ? elCfgOauthCompat.checked : false,
+        containers: containersDraft,
         dnt: elCfgDnt.checked,
         anonymizeIP: elCfgAnonymizeIP.checked,
         privacyProfile: elCfgPrivacyProfile ? elCfgPrivacyProfile.value : 'custom',
@@ -5424,6 +5521,65 @@ elBtnCompressData.addEventListener('click', compressData);
             renderProfiles();
           });
         });
+      });
+    }
+
+    // --- Контейнеры вкладок (черновик в настройках; сохранение — через saveSettings) ---
+    function renderContainersList() {
+      const el = elCfgContainersList;
+      if (!el) return;
+      el.textContent = '';
+      if (!containersDraft.length) { el.textContent = 'Нет контейнеров.'; return; }
+      containersDraft.forEach((c, idx) => {
+        const row = document.createElement('div');
+        row.className = 'profile-row';
+        const dot = document.createElement('span');
+        dot.className = 'profile-color';
+        dot.style.background = c.color || '#3b82f6';
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.value = c.name || '';
+        nameInput.maxLength = 40;
+        nameInput.setAttribute('aria-label', 'Название контейнера');
+        nameInput.addEventListener('input', () => { containersDraft[idx].name = nameInput.value; });
+        const colorInput = document.createElement('input');
+        colorInput.type = 'color';
+        colorInput.value = c.color || '#3b82f6';
+        colorInput.setAttribute('aria-label', 'Цвет контейнера');
+        colorInput.addEventListener('input', () => {
+          containersDraft[idx].color = colorInput.value;
+          dot.style.background = colorInput.value;
+        });
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn-ghost';
+        del.textContent = '×';
+        del.title = 'Удалить контейнер';
+        del.setAttribute('aria-label', 'Удалить контейнер');
+        del.addEventListener('click', () => {
+          containersDraft.splice(idx, 1);
+          renderContainersList();
+        });
+        row.appendChild(dot);
+        row.appendChild(nameInput);
+        row.appendChild(colorInput);
+        row.appendChild(del);
+        el.appendChild(row);
+      });
+    }
+    function initContainersDraft() {
+      containersDraft = containersList().map((c) => ({ id: c.id, name: c.name || '', color: c.color || '#3b82f6' }));
+      renderContainersList();
+    }
+    if (elBtnAddContainer) {
+      elBtnAddContainer.addEventListener('click', () => {
+        if (containersDraft.length >= 20) return;
+        const name = elCfgContainerName ? elCfgContainerName.value.trim() : '';
+        const color = elCfgContainerColor ? elCfgContainerColor.value : '#3b82f6';
+        const id = 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+        containersDraft.push({ id, name: name || 'Контейнер', color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#3b82f6' });
+        if (elCfgContainerName) elCfgContainerName.value = '';
+        renderContainersList();
       });
     }
 

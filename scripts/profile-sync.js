@@ -4,6 +4,7 @@
 
 const crypto = require('node:crypto');
 const { normalizeClearOnExit } = require('./clear-on-exit');
+const { normalizeContainers } = require('./containers');
 
 const asBool = (v) => v === true || v === 'true';
 const asString = (max) => (v) => String(v == null ? '' : v).slice(0, max);
@@ -36,6 +37,7 @@ const SYNCABLE_CONFIG = {
   verticalTabs: asBool,
   tabDensity: (v) => (['compact', 'comfortable', 'spacious'].includes(v) ? v : 'comfortable'),
   tabSound: asBool,
+  containers: (v) => normalizeContainers(v),
   dnsOverHttps: (v) => (['none', 'cloudflare', 'google', 'firefox'].includes(v) ? v : 'none'),
 };
 

@@ -245,6 +245,8 @@
     <div class="ctx-item" data-taba="splitTab"><span class="icon">▥</span><span class="label">Открыть в разделённом экране</span></div>
     <div class="ctx-item" data-taba="closeSplit"><span class="icon">▣</span><span class="label">Закрыть разделённый экран</span></div>
     <div class="ctx-item" data-taba="newTabHere"><span class="icon">+</span><span class="label">Новая вкладка</span></div>
+    <div class="ctx-separator" id="tcSeparator" hidden></div>
+    <div id="tcItems"></div>
     <div class="ctx-item" data-taba="bookmarkTab"><span class="icon">🔖</span><span class="label">Добавить в закладки</span></div>
     <div class="ctx-item" data-taba="toggleReadingList"><span class="icon">📚</span><span class="label" id="readingLabel">Прочитать позже</span></div>
     <div class="ctx-item" data-taba="copyUrl"><span class="icon">🔗</span><span class="label">Скопировать URL</span></div>
@@ -756,6 +758,16 @@
           <button type="button" class="btn-ghost" id="btnCreateProfile">Создать</button>
         </div>
         <small class="si-17">У каждого профиля свои настройки, куки, история, закладки и пароли. Переключение перезапускает браузер.</small>
+      </div>
+      <div class="section-title" id="sec-containers">Контейнеры вкладок</div>
+      <div class="setting si-14">
+        <div id="cfgContainersList" class="ie-status si-15" aria-live="polite"></div>
+        <div class="ie-row">
+          <input type="text" id="cfgContainerName" placeholder="Название, например Работа" maxlength="40" autocomplete="off" class="si-16" />
+          <input type="color" id="cfgContainerColor" value="#3b82f6" aria-label="Цвет контейнера" />
+          <button type="button" class="btn-ghost" id="btnAddContainer">Добавить контейнер</button>
+        </div>
+        <small class="si-17">Отдельные сессии с куками: несколько входов в одни сервисы одновременно, без переключения профиля. Вкладка в контейнере — из меню кнопки «+» (правый клик) или меню вкладки.</small>
       </div>
       <div class="section-title" id="sec-sync">Синхронизация профиля</div>
       <div class="setting si-18">

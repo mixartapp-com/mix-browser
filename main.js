@@ -20,6 +20,7 @@ const proxyConfigMod = require('./scripts/proxy-config');
 const { PRIVACY_PRESETS, normalizePrivacyProfile, normalizeReferrerPolicy, applyReferrerPolicy } = require('./scripts/referrer-policy');
 const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/ua');
 const { isAuthUrl } = require('./scripts/auth-policy');
+const containersMod = require('./scripts/containers');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
 // profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
@@ -335,6 +336,8 @@ const CONFIG_DEFAULTS = {
   zenMode: false,
   dnsOverHttps: 'none',
   extensions: [],
+  // Контейнеры вкладок: [{id, name, color}] — изолированные партиции внутри профиля.
+  containers: [],
   windowState: { maximized: false, width: 1280, height: 850 },
 };
 
@@ -1856,6 +1859,7 @@ ipcMain.handle('browser:get-config', () => {
   extensions: get('extensions'),
   platform: process.platform,
   profilePartition: profiles.partitionFor(ACTIVE_PROFILE.id),
+  containers: get('containers') || [],
   profile: { id: ACTIVE_PROFILE.id, name: ACTIVE_PROFILE.name, color: ACTIVE_PROFILE.color },
   };
 });
@@ -1900,6 +1904,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.spoofUserAgent !== undefined) set('spoofUserAgent', !!config.spoofUserAgent);
   if (config.httpsInterstitial !== undefined) set('httpsInterstitial', !!config.httpsInterstitial);
   if (config.oauthCompat !== undefined) set('oauthCompat', !!config.oauthCompat);
+  if (config.containers !== undefined) set('containers', containersMod.normalizeContainers(config.containers));
   if (config.forceHttps !== undefined) set('forceHttps', !!config.forceHttps);
   if (config.homepage !== undefined) set('homepage', config.homepage);
   if (config.searchEnabled !== undefined) set('searchEnabled', !!config.searchEnabled);

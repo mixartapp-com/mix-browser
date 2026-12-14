@@ -218,6 +218,43 @@ app.whenReady().then(async () => {
     record('tab preview capture (active tab)', shotActive === 'data:image/png;', { shotActive });
     const shotInactive = await js(`(async function(){ var other = await newTab('data:text/html,<title>OTHER</title>other'); await new Promise(function(r){setTimeout(r,1200);}); var t = tabs.find(function(x){return x.id==='${wcvTabId}';}); var d = t ? await captureTabPreview(t) : ''; closeTab(other); return d ? d.slice(0,15) : ''; })()`);
     record('tab preview capture (inactive tab)', shotInactive === 'data:image/png;', { shotInactive });
+    // Контейнеры: localStorage изолирован между контейнерной и обычной вкладкой.
+    const contServer = http.createServer((req, res) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end('<!doctype html><title>STOR</title>stor'); });
+    await new Promise((r) => contServer.listen(0, '127.0.0.1', r));
+    const contUrl = 'http://127.0.0.1:' + contServer.address().port + '/';
+    const contResult = await js(`(async function(){
+      config.containers = [{ id: 'c-work', name: 'Work', color: '#3b82f6' }];
+      var a = await newTab('${contUrl}', false, false, 'c-work');
+      var ta = tabs.find(function(x){ return x.id === a; });
+      await new Promise(function(r){ setTimeout(r, 1800); });
+      await ta.webview.executeJavaScript("localStorage.setItem('mix-cont','yes')");
+      var b = await newTab('${contUrl}');
+      await new Promise(function(r){ setTimeout(r, 1800); });
+      var tb = tabs.find(function(x){ return x.id === b; });
+      var inB = await tb.webview.executeJavaScript("localStorage.getItem('mix-cont')");
+      var inA = await ta.webview.executeJavaScript("localStorage.getItem('mix-cont')");
+      var res = { inA: inA, inB: inB, contOfA: ta.containerId || null, contOfB: tb.containerId || null };
+      closeTab(a); closeTab(b); config.containers = [];
+      return res;
+    })()`);
+    record('containers isolate storage', contResult && contResult.inA === 'yes' && contResult.inB === null && contResult.contOfA === 'c-work' && contResult.contOfB === null, contResult);
+    contServer.closeAllConnections && contServer.closeAllConnections();
+    await new Promise((r) => contServer.close(r));
+    // Настройки: добавление контейнеров через UI черновика.
+    const contUi = await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('cfgContainerName').value = 'Тест';
+      document.getElementById('btnAddContainer').click();
+      document.getElementById('cfgContainerName').value = 'Вторая';
+      document.getElementById('btnAddContainer').click();
+      var n = containersDraft.length;
+      var names = containersDraft.map(function(c){ return c.name; }).join(',');
+      containersDraft = [];
+      elModal.classList.remove('open');
+      return { n: n, names: names };
+    })()`);
+    record('settings: add containers to draft', contUi && contUi.n === 2 && contUi.names === 'Тест,Вторая', contUi);
     await js(`(function(){ config.useWebContentsView = false; closeTab('${wcvTabId}'); })()`);
     record('WebContentsView tab (flag on)', wcv && wcv.title === 'WCV' && wcvGuestH === wcv.rectH && wcv.wcId, { ...wcv, guestH: wcvGuestH });
 
