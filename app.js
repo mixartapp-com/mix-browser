@@ -3354,7 +3354,7 @@ elBtnCompressData.addEventListener('click', compressData);
         updateTabTitle(id);
         if (activeTabId === id) {
           elWrap.classList.remove('empty-show');
-          if (elEmpty) elEmpty.style.display = 'none';
+          if (elEmpty) elEmpty.hidden = true;
         }
         layoutWebviews();
       });
@@ -3378,7 +3378,7 @@ elBtnCompressData.addEventListener('click', compressData);
         if (activeTabId === id) {
           elWrap.classList.remove('empty-show');
           // Не накрываем страницу ошибки оверлеем пустого состояния.
-          if (elEmpty) elEmpty.style.display = 'none';
+          if (elEmpty) elEmpty.hidden = true;
           if (t) {
             elAddress.value = t.url;
             updateTabTitle(id);
@@ -3452,8 +3452,12 @@ elBtnCompressData.addEventListener('click', compressData);
         // CSSOM-присваивание разрешено даже при style-src 'self'.
         if (ifr) ifr.style.height = '100%';
       } catch (e2) { /* ignore */ }
-      // Пустое состояние показываем сразу — вместо чёрного фона .webview-wrap при неудачной загрузке
-      if (elEmpty) elEmpty.style.display = 'flex';
+      // Пустое состояние (оверлей с кнопкой «домашняя страница») показываем
+      // ТОЛЬКО когда вкладок нет вообще (closeTab). Здесь, при создании
+      // вкладки, его НЕ показываем: иначе оно вспыхивало при каждой новой
+      // вкладке и при старте окна поверх ещё не загрузившегося гостя.
+      // Во время загрузки достаточно самого гостя и спиннера на вкладке.
+      if (elEmpty) elEmpty.hidden = true;
       const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
       tabs.push(tab);
       renderTabs();
@@ -3464,9 +3468,9 @@ elBtnCompressData.addEventListener('click', compressData);
 
       wv.addEventListener('dom-ready', () => {
         const t = tabs.find(x => x.id === id);
-        if (t && (t.sleeping || t._errorShown)) { wv.style.display = 'none'; return; }
+        if (t && (t.sleeping || t._errorShown)) { wv.style.display = 'none'; if (activeTabId === id && elEmpty) elEmpty.hidden = true; return; }
         wv.style.display = 'flex';
-        if (elEmpty) elEmpty.style.display = 'none';
+        if (elEmpty) elEmpty.hidden = true;
         elWrap.classList.add('empty-show');
         layoutWebviews();
         // Повторная синхронизация после показа окна/анимации раскладки.
@@ -3511,7 +3515,7 @@ elBtnCompressData.addEventListener('click', compressData);
         setActiveTab(tabs[Math.min(idx, tabs.length - 1)].id);
       } else if (tabs.length === 0) {
         elWrap.classList.remove('empty-show');
-        if (elEmpty) elEmpty.style.display = 'flex';
+        if (elEmpty) elEmpty.hidden = false;
       }
     }
 

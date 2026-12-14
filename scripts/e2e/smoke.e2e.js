@@ -207,6 +207,10 @@ app.whenReady().then(async () => {
       var t = tabs.find(function (x) { return x.id === '${wcvTabId}'; });
       return t.webview.executeJavaScript('innerHeight').catch(function () { return -1; });
     })()`);
+    // Пустое состояние (.empty с кнопкой домашней страницы) не должно
+    // показываться при загруженной вкладке — только без вкладок вообще.
+    const emptyHidden = await js(`(function(){ var el = document.querySelector('.empty'); return el ? el.hidden === true : null; })()`);
+    record('empty state hidden while tab loaded', emptyHidden === true, { emptyHidden });
     await js(`(function(){ config.useWebContentsView = false; closeTab('${wcvTabId}'); })()`);
     record('WebContentsView tab (flag on)', wcv && wcv.title === 'WCV' && wcvGuestH === wcv.rectH && wcv.wcId, { ...wcv, guestH: wcvGuestH });
 

@@ -531,6 +531,9 @@
       /* не блокировать работу в браузере под пустым состоянием; без лишней «чёрной» полосы */
       pointer-events: none;
     }
+    /* Пустое состояние — только когда вкладок нет вообще; иначе прячем
+       (display:flex выше иначе перебивал бы UA-правило [hidden]). */
+    .empty[hidden] { display: none !important; }
     .empty .btn { pointer-events: auto; }
     .empty h2 { color: var(--text); margin-bottom: 10px; font-size: 26px; font-weight: 700; letter-spacing: -0.3px; }
     .empty p { margin-bottom: 24px; max-width: 340px; font-size: 14px; }
