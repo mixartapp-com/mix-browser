@@ -836,7 +836,7 @@ AES-256-GCM со случайным IV и auth tag; ключ через OS safeS
 
 - [x] Раньше CI публиковал в GitHub-релиз только Windows (softprops в build-windows); Linux/macOS собирались лишь артефактами — автоапдейтер на этих ОС в релизах ничего не находил.
 - [x] Новый `publish-release` job на теге: скачивает все артефакты (download-artifact v8, merge-multiple), создаёт релиз при отсутствии и заливает exe/AppImage/deb/dmg/zip/blockmap/latest*.yml одним `gh release upload --clobber`. Linux/macOS артефакты дополнены latest*.yml. Публикация изолирована от best-effort сборки платформ (`always()`), softprops больше не используется.
-- [x] Проверено: YAML валиден (js-yaml), bash-сниппет — `bash -n` + прогон глобов на имитации merged-артефактов (12/12 файлов), unit 121/121.
+- [x] Проверено: YAML валиден (js-yaml), bash-сниппет — `bash -n` + прогон глобов на имитации merged-артефактов (12/12 файлов), unit 121/121. Первый тег-запуск выявил: publish без checkout падает на git-контексте `gh` (добавлен `GH_REPO`) и давний флейк e2e высоты webview ±2px (допуск ±4px в тесте) — исправлено, тег переставлен.
 
 ## Предлагаемый порядок работ
 

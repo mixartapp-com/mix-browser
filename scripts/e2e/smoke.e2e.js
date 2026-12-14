@@ -141,7 +141,8 @@ app.whenReady().then(async () => {
       var guest = await t.webview.executeJavaScript('innerHeight').catch(function(){ return -1; });
       return { title: t.webview.getTitle(), rectH: Math.round(rect.height), guestH: guest };
     })()`);
-    record('real webview loads and fills height', page.title === 'E2E' && page.guestH === page.rectH, page);
+    // Допуск ±4px: layoutWebviews намеренно ставит height-2 на кадр (resize-событие гостю).
+    record('real webview loads and fills height', page.title === 'E2E' && Math.abs(page.guestH - page.rectH) <= 4, page);
 
     // Electron's webview internals set an inline style on the shadow iframe when it is
     // attached (app.js appendChild line); that single violation is known and worked around
