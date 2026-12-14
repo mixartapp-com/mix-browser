@@ -211,6 +211,12 @@ app.whenReady().then(async () => {
     // показываться при загруженной вкладке — только без вкладок вообще.
     const emptyHidden = await js(`(function(){ var el = document.querySelector('.empty'); return el ? el.hidden === true : null; })()`);
     record('empty state hidden while tab loaded', emptyHidden === true, { emptyHidden });
+    // Реальный кадр превью вкладки: сначала активная, затем та же скрытая
+    // (после переключения на другую) — wcv:capture должен снять обе.
+    const shotActive = await js(`(async function(){ var t = tabs.find(function(x){return x.id==='${wcvTabId}';}); var d = await captureTabPreview(t); return d ? d.slice(0,15) : ''; })()`);
+    record('tab preview capture (active tab)', shotActive === 'data:image/png;', { shotActive });
+    const shotInactive = await js(`(async function(){ var other = await newTab('data:text/html,<title>OTHER</title>other'); await new Promise(function(r){setTimeout(r,1200);}); var t = tabs.find(function(x){return x.id==='${wcvTabId}';}); var d = t ? await captureTabPreview(t) : ''; closeTab(other); return d ? d.slice(0,15) : ''; })()`);
+    record('tab preview capture (inactive tab)', shotInactive === 'data:image/png;', { shotInactive });
     await js(`(function(){ config.useWebContentsView = false; closeTab('${wcvTabId}'); })()`);
     record('WebContentsView tab (flag on)', wcv && wcv.title === 'WCV' && wcvGuestH === wcv.rectH && wcv.wcId, { ...wcv, guestH: wcvGuestH });
 

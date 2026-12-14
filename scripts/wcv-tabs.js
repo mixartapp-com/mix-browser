@@ -91,12 +91,10 @@ function registerWcvIpc(deps) {
       const b = bounds || {};
       const width = Math.max(0, Math.round(Number(b.width) || 0));
       const height = Math.max(0, Math.round(Number(b.height) || 0));
-      t.view.setBounds({
-        x: Math.max(0, Math.round(Number(b.x) || 0)),
-        y: Math.max(0, Math.round(Number(b.y) || 0)),
-        width,
-        height,
-      });
+      const bx = Math.max(0, Math.round(Number(b.x) || 0));
+      const by = Math.max(0, Math.round(Number(b.y) || 0));
+      t.view.setBounds({ x: bx, y: by, width, height });
+      t.bounds = { x: bx, y: by, width, height };
       t.view.setVisible(width > 1 && height > 1);
       t.visible = width > 1 && height > 1;
       return true;
@@ -159,11 +157,43 @@ function registerWcvIpc(deps) {
     try { return await t.view.webContents.executeJavaScript(String(code || ''), !!userGesture); } catch { return null; }
   });
 
-  ipcMain.handle('wcv:capture', async (e, { id, rect } = {}) => {
+  ipcMain.handle('wcv:capture', async (e, { id, rect, maxWidth } = {}) => {
     const t = entryFor(e, id);
     if (!t) return { error: 'no-tab' };
+    const wc = t.view.webContents;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const usable = (img) => !!img && !img.isEmpty() && img.getSize().width > 1 && img.getSize().height > 1;
+    const tryCapture = async () => {
+      let img = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try { img = rect ? await wc.capturePage(rect) : await wc.capturePage(); } catch { img = null; }
+        if (usable(img)) return img;
+        if (attempt < 3) await sleep(120);
+      }
+      return null;
+    };
     try {
-      const img = rect ? await t.view.webContents.capturePage(rect) : await t.view.webContents.capturePage();
+      let img = await tryCapture();
+      if (!img && !t.visible) {
+        // Неактивная вкладка: view скрыт, кадр пуст. Временно показываем view
+        // на прежнем размере за пределами экрана, снимаем и возвращаем всё назад.
+        const b = (t.bounds && t.bounds.width > 1 && t.bounds.height > 1) ? t.bounds : t.view.getBounds();
+        if (b && b.width > 1 && b.height > 1) {
+          const prev = t.view.getBounds();
+          try {
+            t.view.setBounds({ x: -10000, y: -10000, width: b.width, height: b.height });
+            t.view.setVisible(true);
+            await sleep(150);
+            img = await tryCapture();
+          } catch { /* ignore */ }
+          try { t.view.setBounds(prev); t.view.setVisible(!!t.visible); } catch { /* ignore */ }
+        }
+      }
+      if (!img) return { error: 'empty-capture' };
+      const mw = Math.round(Number(maxWidth) || 0);
+      if (mw > 0 && img.getSize().width > mw) {
+        try { img = img.resize({ width: mw }); } catch { /* ignore */ }
+      }
       return { dataUrl: img.toDataURL(), size: img.getSize() };
     } catch (err) {
       return { error: err && err.message ? err.message : 'capture-failed' };

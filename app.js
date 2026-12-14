@@ -3200,7 +3200,7 @@ elBtnCompressData.addEventListener('click', compressData);
       el.stop = () => mixApi.wcv.action(wcvId, 'stop');
       el.executeJavaScript = (code, userGesture) => mixApi.wcv.execute(wcvId, code, userGesture);
       el.insertCSS = (css) => mixApi.wcv.action(wcvId, 'insertCSS', css);
-      el.capturePage = () => mixApi.wcv.capture(wcvId).then((r) => ({ toDataURL: () => (r && r.dataUrl) || '' }));
+      el.capturePage = (rect) => mixApi.wcv.capture(wcvId, rect, 360).then((r) => ({ toDataURL: () => (r && r.dataUrl) || '' }));
       el.openDevTools = () => mixApi.wcv.action(wcvId, 'openDevTools');
       el.closeDevTools = () => mixApi.wcv.action(wcvId, 'closeDevTools');
       el.isDevToolsOpened = () => false;
@@ -3274,6 +3274,7 @@ elBtnCompressData.addEventListener('click', compressData);
         const t = tabs.find(x => x.id === id);
         if (t && t.sleeping) return; // фоновая навигация about:blank у спящей вкладки
         if (t) t.url = u;
+        if (t) t._previewUrl = null; // новый кадр страницы — старая миниатюра превью недействительна
         // Уход со стартовой страницы = действие пользователя: возобновляем сохранение сессии.
         if (sessionSavePaused && u !== startupPageUrl && !/^about:/i.test(u)) {
           sessionSavePaused = false;
@@ -3808,21 +3809,51 @@ elBtnCompressData.addEventListener('click', compressData);
         note.textContent = badges.join(' · ');
         elTabPreview.appendChild(note);
       }
-      elTabPreview.classList.add('open');
-      positionTabPreview(anchor);
-
-      // Пробуем снять миниатюру у любой вкладки: при неудаче останется
+      // СНАЧАЛА снимаем кадр и только потом открываем попап: класс .open
+      // триггерит MutationObserver оболочки, который прячет нативные view
+      // из-под превью, — захват после этого возвращал пустой (белый) кадр.
+      const openNow = () => {
+        if (tabPreviewId !== t.id) return;
+        elTabPreview.classList.add('open');
+        positionTabPreview(anchor);
+      };
+      // Миниатюра у любой вкладки (не только активной): при неудаче остаётся
       // текстовая карточка (img без src скрыт CSS).
-      if (!t.webview || typeof t.webview.capturePage !== 'function') return;
+      if (t.sleeping || !t.webview) { openNow(); return; }
       const fresh = t._previewUrl && t._previewAt && (Date.now() - t._previewAt < 1500);
-      if (fresh) { shot.src = t._previewUrl; return; }
-      t.webview.capturePage().then((image) => {
-        const data = image && typeof image.toDataURL === 'function' ? image.toDataURL() : '';
-        if (!data) return;
-        t._previewUrl = data;
-        t._previewAt = Date.now();
-        if (tabPreviewId === t.id && shot.isConnected) shot.src = data;
-      }).catch(() => { /* ignore */ });
+      if (fresh) { shot.src = t._previewUrl; openNow(); return; }
+      captureTabPreview(t).then((data) => {
+        if (tabPreviewId !== t.id) return;
+        if (data) {
+          t._previewUrl = data;
+          t._previewAt = Date.now();
+          shot.src = data;
+        }
+        openNow();
+      }).catch(() => { if (tabPreviewId === t.id) openNow(); });
+    }
+
+    // Реальный кадр страницы вкладки как data: URL (миниатюра ~360px).
+    // WCV: через main (wcv:capture снимает и скрытые вкладки).
+    // Legacy <webview>: нативный capturePage элемента.
+    async function captureTabPreview(t) {
+      try {
+        if (!t || t.sleeping || !t.webview) return '';
+        const wv = t.webview;
+        const wcvId = wv.dataset && wv.dataset.wcvId;
+        if (wcvId && mixApi.wcv && mixApi.wcv.capture) {
+          const r = await mixApi.wcv.capture(wcvId, null, 360);
+          return r && r.dataUrl ? r.dataUrl : '';
+        }
+        if (typeof wv.capturePage === 'function') {
+          let image = await wv.capturePage();
+          if (!image) return '';
+          try { if (image.isEmpty && image.isEmpty()) return ''; } catch (e2) { /* ignore */ }
+          try { if (image.resize && image.getSize().width > 360) image = image.resize({ width: 360 }); } catch (e2) { /* ignore */ }
+          return typeof image.toDataURL === 'function' ? image.toDataURL() : '';
+        }
+      } catch (e2) { /* ignore */ }
+      return '';
     }
 
     function renderTabs() {
@@ -3873,7 +3904,7 @@ elBtnCompressData.addEventListener('click', compressData);
         // Цвет темы страницы → тинт верхней границы вкладки (CSS-цвет, browser no-op если invalid).
         if (t.themeColor) { try { div.style.borderTop = '2px solid ' + t.themeColor; } catch (e2) { /* ignore */ } }
 
-        // Превью при наведении (миниатюра — только у активной вкладки).
+        // Превью при наведении: реальный кадр страницы (captureTabPreview).
         div.addEventListener('mouseenter', () => {
           clearTimeout(tabPreviewTimer);
           tabPreviewTimer = setTimeout(() => showTabPreview(div, t), 550);

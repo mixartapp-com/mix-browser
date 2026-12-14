@@ -50,7 +50,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
     navigate: (id, url) => ipcRenderer.invoke('wcv:navigate', { id, url }),
     action: (id, action, arg) => ipcRenderer.invoke('wcv:action', { id, action, arg }),
     execute: (id, code, userGesture) => ipcRenderer.invoke('wcv:execute', { id, code, userGesture }),
-    capture: (id) => ipcRenderer.invoke('wcv:capture', { id }),
+    capture: (id, rect, maxWidth) => ipcRenderer.invoke('wcv:capture', { id, rect, maxWidth }),
     onEvent: (cb) => {
       const handler = (_e, payload) => cb(payload);
       ipcRenderer.on('wcv:event', handler);
