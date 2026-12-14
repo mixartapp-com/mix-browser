@@ -832,6 +832,12 @@ AES-256-GCM со случайным IV и auth tag; ключ через OS safeS
 - [x] `wcv:capture` переработан: ретраи пустого кадра, для скрытой вкладки — временный показ view на прежнем размере за пределами экрана (−10000) со снятием кадра и возвратом bounds/видимости; опциональный `maxWidth` (превью просит 360px). Шим `capturePage`/preload пробрасывают maxWidth.
 - [x] Проверено: unit 121/121; E2E 22/22, включая новые проверки «tab preview capture (active tab)» и «(inactive tab)» — обе возвращают реальный PNG-кадр.
 
+## Партия 90 (Linux/macOS в релизах) — выполнено в 1.2.110
+
+- [x] Раньше CI публиковал в GitHub-релиз только Windows (softprops в build-windows); Linux/macOS собирались лишь артефактами — автоапдейтер на этих ОС в релизах ничего не находил.
+- [x] Новый `publish-release` job на теге: скачивает все артефакты (download-artifact v8, merge-multiple), создаёт релиз при отсутствии и заливает exe/AppImage/deb/dmg/zip/blockmap/latest*.yml одним `gh release upload --clobber`. Linux/macOS артефакты дополнены latest*.yml. Публикация изолирована от best-effort сборки платформ (`always()`), softprops больше не используется.
+- [x] Проверено: YAML валиден (js-yaml), bash-сниппет — `bash -n` + прогон глобов на имитации merged-артефактов (12/12 файлов), unit 121/121.
+
 ## Предлагаемый порядок работ
 
 | Партия | Состав | Зачем |
