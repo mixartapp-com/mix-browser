@@ -182,6 +182,7 @@
     const elCfgTranslateEndpoint = document.getElementById('cfgTranslateEndpoint');
     const elCfgTranslateKey = document.getElementById('cfgTranslateKey');
     const elCfgTranslateTarget = document.getElementById('cfgTranslateTarget');
+    const elCfgTranslatePublicFallback = document.getElementById('cfgTranslatePublicFallback');
     const elCfgSyncDir = document.getElementById('cfgSyncDir');
     const elCfgWebdavUrl = document.getElementById('cfgWebdavUrl');
     const elCfgWebdavUser = document.getElementById('cfgWebdavUser');
@@ -5679,6 +5680,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elCfgTranslateEndpoint) elCfgTranslateEndpoint.value = config.translateEndpoint || '';
       if (elCfgTranslateKey) elCfgTranslateKey.value = config.translateApiKey || '';
       if (elCfgTranslateTarget) elCfgTranslateTarget.value = config.translateTarget || 'ru';
+      if (elCfgTranslatePublicFallback) elCfgTranslatePublicFallback.checked = config.translatePublicFallback !== false;
       if (elCfgSyncDir) elCfgSyncDir.value = config.syncDir || '';
       if (elCfgAutoSync) elCfgAutoSync.checked = config.autoSyncEnabled === true;
       if (elCfgAutoSyncInterval) elCfgAutoSyncInterval.value = String(config.autoSyncIntervalMin || 15);
@@ -5771,6 +5773,7 @@ elBtnCompressData.addEventListener('click', compressData);
         translateEndpoint: elCfgTranslateEndpoint ? elCfgTranslateEndpoint.value.trim() : '',
         translateApiKey: elCfgTranslateKey ? elCfgTranslateKey.value : '',
         translateTarget: elCfgTranslateTarget ? elCfgTranslateTarget.value : 'ru',
+        translatePublicFallback: elCfgTranslatePublicFallback ? elCfgTranslatePublicFallback.checked : true,
         syncDir: elCfgSyncDir ? elCfgSyncDir.value.trim() : '',
         autoSyncEnabled: elCfgAutoSync ? elCfgAutoSync.checked : false,
         autoSyncIntervalMin: elCfgAutoSyncInterval ? parseInt(elCfgAutoSyncInterval.value, 10) || 15 : 15,

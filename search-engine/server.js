@@ -361,7 +361,7 @@ app.get('/api/search', async (req, res) => {
       const { neuralAnswer } = require('./ai-provider');
       const neural = await neuralAnswer(cleanQuery, results.results);
       if (neural) results.aiAnswer = neural;
-    } catch (e2) { /* fall back to the local extractive answer */ }
+    } catch (e2) { /* локальный экстрактивный ответ уже сгенерирован при поиске */ }
 
     // Связанные запросы
     let related = [];

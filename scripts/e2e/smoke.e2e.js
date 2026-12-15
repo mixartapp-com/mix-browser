@@ -323,6 +323,14 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Публичный перевод без сервера: переключатель сохраняется в main.
+    await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('cfgTranslatePublicFallback').checked = false;
+      await saveSettings();
+    })()`);
+    record('settings: public translate fallback saved', !!(lastSetConfig && lastSetConfig.translatePublicFallback === false), { v: lastSetConfig && lastSetConfig.translatePublicFallback });
     // Фоновая синхронизация: настройки сохраняются, ручной запуск показывает статус.
     await js(`(async function(){
       elModal.classList.add('open');

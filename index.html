@@ -743,7 +743,11 @@
           <option value="zh">中文</option>
         </select>
       </div>
-      <div class="setting"><small class="si-12">Текст страницы отправляется на указанный вами сервер перевода. Пока сервер не задан, перевод выключен.</small></div>
+      <div class="setting">
+        <label>Публичный перевод без своего сервера<small>Если сервер перевода не задан, текст уходит в бесплатный публичный API (MyMemory). Выключите, чтобы текст не покидал устройство.</small></label>
+        <div class="toggle"><input type="checkbox" id="cfgTranslatePublicFallback"/><div class="slider"></div></div>
+      </div>
+      <div class="setting"><small class="si-12">Текст страницы отправляется на указанный вами сервер перевода или в публичный API (см. выше).</small></div>
       <div class="section-title" id="sec-doh">DNS-over-HTTPS (Secure DNS)</div>
       <div class="setting">
         <label>DoH-провайдер (применяется после перезапуска)</label>

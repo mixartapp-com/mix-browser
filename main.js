@@ -22,6 +22,7 @@ const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/u
 const { isAuthUrl } = require('./scripts/auth-policy');
 const containersMod = require('./scripts/containers');
 const filterMod = require('./scripts/filter-lists');
+const translateUtils = require('./scripts/translate-utils');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
 // profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
@@ -308,6 +309,8 @@ const CONFIG_DEFAULTS = {
   translateEndpoint: '',
   translateApiKey: '',
   translateTarget: 'ru',
+  // Без своего LibreTranslate-сервера перевод идёт через публичный API (текст покидает устройство).
+  translatePublicFallback: true,
   aiEndpoint: '',
   aiApiKey: '',
   aiModel: 'gpt-4o-mini',
@@ -1917,6 +1920,7 @@ ipcMain.handle('browser:get-config', () => {
   translateEndpoint: get('translateEndpoint'),
   translateApiKey: get('translateApiKey'),
   translateTarget: get('translateTarget'),
+  translatePublicFallback: get('translatePublicFallback') !== false,
   aiEndpoint: get('aiEndpoint'),
   aiApiKey: get('aiApiKey'),
   aiModel: get('aiModel'),
@@ -2023,6 +2027,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.translateEndpoint !== undefined) set('translateEndpoint', String(config.translateEndpoint || '').trim());
   if (config.translateApiKey !== undefined) set('translateApiKey', String(config.translateApiKey || ''));
   if (config.translateTarget !== undefined) set('translateTarget', String(config.translateTarget || 'ru').slice(0, 8));
+  if (config.translatePublicFallback !== undefined) set('translatePublicFallback', !!config.translatePublicFallback);
   if (config.aiEndpoint !== undefined) set('aiEndpoint', String(config.aiEndpoint || '').trim());
   if (config.aiApiKey !== undefined) set('aiApiKey', String(config.aiApiKey || ''));
   if (config.aiModel !== undefined) set('aiModel', String(config.aiModel || 'gpt-4o-mini').trim());
@@ -2796,7 +2801,36 @@ ipcMain.handle('browser:translate', async (e, { texts, target } = {}) => {
   if (clean.reduce((n, s) => n + s.length, 0) > 100000) return { ok: false, error: 'too-large' };
 
   const endpoint = String(get('translateEndpoint') || '').trim().replace(/\/+$/, '');
-  if (!endpoint) return { ok: false, error: 'not-configured' };
+  const targetLangFallback = String(target || get('translateTarget') || 'ru').slice(0, 8);
+  if (!endpoint) {
+    // Встроенный перевод без своего сервера: публичный MyMemory API.
+    // Пользователь может отключить (текст уходит третьей стороне).
+    if (get('translatePublicFallback') === false) return { ok: false, error: 'not-configured' };
+    try {
+      const out = [];
+      let requests = 0;
+      for (const text of clean) {
+        if (!text.trim()) { out.push(text); continue; }
+        const src = translateUtils.guessLang(text);
+        if (src === targetLangFallback) { out.push(text); continue; }
+        for (const chunk of translateUtils.splitForPublicTranslate(text)) {
+          if (requests++ >= 60) { out.push(chunk); continue; }
+          try {
+            const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(chunk) + '&langpair=' + encodeURIComponent(src + '|' + targetLangFallback);
+            const res = await net.fetch(url, { signal: AbortSignal.timeout(15000) });
+            if (!res.ok) { out.push(chunk); continue; }
+            const data = await res.json();
+            const tr = data && data.responseData && typeof data.responseData.translatedText === 'string' ? data.responseData.translatedText : '';
+            const bad = !tr || data.responseStatus !== 200 || /MYMEMORY WARNING|QUOTA|INVALID/i.test(tr);
+            out.push(bad ? chunk : tr);
+          } catch { out.push(chunk); }
+        }
+      }
+      return { ok: true, translations: out, provider: 'mymemory', target: targetLangFallback };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : 'translate-failed' };
+    }
+  }
   let base;
   try { base = new URL(endpoint); } catch { return { ok: false, error: 'bad-endpoint' }; }
   if (base.protocol !== 'https:' && base.hostname !== '127.0.0.1' && base.hostname !== 'localhost') {

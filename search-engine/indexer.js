@@ -211,6 +211,9 @@ async function search(query, options = {}) {
         localResults: safeResults,
         internetResults: internetResults,
       });
+      // Источник ответа: встроенный экстрактивный (без endpoint/ключей).
+      // Нейросетевой ответ (если настроен) заменяет его в server.js.
+      if (aiAnswer) aiAnswer.provider = 'local';
     } catch (e) {
       console.error('[AI Answer] Error:', e.message);
     }
