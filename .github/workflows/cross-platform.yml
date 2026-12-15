@@ -122,13 +122,51 @@ jobs:
             release/latest*.yml
           if-no-files-found: warn
 
+  # Android APK (debug, подписан debug-ключом Gradle): android/ в CI
+  # генерируется заново, в репозитории его нет. На PR пропускается.
+  build-android:
+    name: Android APK (debug)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm ci
+      - run: npx cap add android
+      - run: npm run mobile:sync -- android
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Assemble debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Stage APK for release
+        run: |
+          mkdir -p release
+          V=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release/MIX.Browser-$V-android-debug.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mix-browser-android
+          path: release/*.apk
+          if-no-files-found: warn
+
   # Единственная точка публикации релиза на теге: собирает артефакты всех
   # платформ в один GitHub-релиз (Windows exe/blockmap/latest.yml +
   # Linux AppImage/deb/latest*.yml + macOS dmg/zip/latest-mac.yml), чтобы
   # автоапдейтер на каждой ОС находил свой ассет и latest-файл.
   publish-release:
     name: Publish GitHub release
-    needs: [build-windows, build-linux, build-macos]
+    needs: [build-windows, build-linux, build-macos, build-android]
     if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -148,7 +186,7 @@ jobs:
             gh release create "$TAG" --title "MIX Browser $TAG" --generate-notes
           fi
           shopt -s nullglob
-          FILES=(release/*.exe release/*.AppImage release/*.deb release/*.dmg release/*.zip release/*.blockmap release/latest*.yml)
+          FILES=(release/*.exe release/*.AppImage release/*.deb release/*.dmg release/*.zip release/*.apk release/*.blockmap release/latest*.yml)
           echo "Publishing ${#FILES[@]} assets:"
           printf '  %s\n' "${FILES[@]}"
           gh release upload "$TAG" "${FILES[@]}" --clobber

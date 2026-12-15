@@ -906,6 +906,12 @@ AES-256-GCM со случайным IV и auth tag; ключ через OS safeS
 - [x] Открытие: правый клик по «+» → «Новая Tor-вкладка», меню вкладки → «Открыть через Tor» / «Открыть без Tor». Бейдж 🧅 на вкладке. proxyMode сохраняется в сессии и в закрытых вкладках (Ctrl+Shift+T).
 - [x] Проверки: unit 145/145 (buildTorProxy), E2E 33/33 (изолированная сессия, бейдж, без контейнера).
 
+## Партия 101 (Android-сборка в CI) — выполнено в 1.2.121
+
+- [x] Новый джоб `build-android` (только не-PR): генерирует android/ (`cap add android`), синхронизирует www/, собирает debug-APK на JDK 21 + preinstalled Android SDK (`gradlew assembleDebug`), публикует `MIX.Browser-<ver>-android-debug.apk` артефактом и в GitHub-релиз (publish-job ждёт его и включает `release/*.apk`).
+- [x] Локально проверено: `cap add android` + `mobile:sync` + `gradlew assembleDebug` → BUILD SUCCESSFUL, app-debug.apk 7.6 МБ. YAML валиден (js-yaml).
+- [x] `android/` остаётся вне репозитория (генерируется), деплой-пайплайн не затронут.
+
 ## Предлагаемый порядок работ
 
 | Партия | Состав | Зачем |
