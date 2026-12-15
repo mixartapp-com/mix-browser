@@ -328,6 +328,10 @@ const CONFIG_DEFAULTS = {
   webdavUrl: '',
   webdavUser: '',
   webdavPassword: null,
+  // Фоновая синхронизация WebDAV (union-слияние, настройки не перезаписываются).
+  autoSyncEnabled: false,
+  autoSyncIntervalMin: 15,
+  syncPassphrase: null,
   theme: 'dark',
   lang: 'ru',
   verticalTabs: false,
@@ -1722,6 +1726,8 @@ if (!gotTheLock) {
     loadExtensionsForSession(session.defaultSession).catch(() => {});
     // Ad/tracker blocking, Tor, приватность и загрузки — на всех сессиях.
     try { configureSession(session.defaultSession); } catch (e2) {}
+    // Фоновая синхронизация: таймер по сохранённым настройкам (первый прогон — после старта окна).
+    try { restartAutoSync(); } catch (e2) { /* ignore */ }
     // Защита webview / webContents (гостевые страницы).
     try {
       app.on('web-contents-created', (event, contents) => {
@@ -1933,6 +1939,9 @@ ipcMain.handle('browser:get-config', () => {
   webdavUrl: get('webdavUrl'),
   webdavUser: get('webdavUser'),
   hasWebdavPassword: !!get('webdavPassword', null),
+  hasSyncPassphrase: !!get('syncPassphrase', null),
+  autoSyncEnabled: get('autoSyncEnabled') === true,
+  autoSyncIntervalMin: Number(get('autoSyncIntervalMin')) || 15,
   theme: get('theme'),
   lang: get('lang'),
   verticalTabs: get('verticalTabs'),
@@ -2037,6 +2046,15 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.webdavUser !== undefined) set('webdavUser', String(config.webdavUser || ''));
   if (config.webdavPassword !== undefined && String(config.webdavPassword).length) set('webdavPassword', protectSecret(config.webdavPassword));
   if (config.webdavPasswordClear) set('webdavPassword', null);
+  if (config.autoSyncEnabled !== undefined) set('autoSyncEnabled', !!config.autoSyncEnabled);
+  if (config.autoSyncIntervalMin !== undefined) {
+    set('autoSyncIntervalMin', Math.min(1440, Math.max(5, parseInt(config.autoSyncIntervalMin, 10) || 15)));
+  }
+  if (config.syncPassphrase !== undefined && String(config.syncPassphrase).length) set('syncPassphrase', protectSecret(config.syncPassphrase));
+  if (config.syncPassphraseClear) set('syncPassphrase', null);
+  if (config.autoSyncEnabled !== undefined || config.autoSyncIntervalMin !== undefined) {
+    try { restartAutoSync(); } catch { /* ignore */ }
+  }
   if (config.theme !== undefined) set('theme', config.theme === 'light' ? 'light' : 'dark');
   if (config.lang !== undefined) {
     const code = String(config.lang || '').toLowerCase();
@@ -3081,6 +3099,124 @@ ipcMain.handle('browser:webdav-download', async (e, { passphrase } = {}) => {
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : 'download-failed' };
   }
+});
+
+// --- Фоновая автосинхронизация (WebDAV по расписанию) ---
+// Политика конфликтов: union-слияние (planMerge) — локальные записи никогда не
+// удаляются, совпадения объединяются (max визитов/последняя дата), настройки в
+// фоне НЕ перезаписываются (их переносит ручной импорт).
+function applySyncedBundle(bundle) {
+  const plan = profileSync.planMerge({
+    bookmarks: profileSync.flattenBookmarks(ieExportBookmarksData().items),
+    history: browserHistory.data || [],
+    searchQueries: (searchHistory.searches || []).map((s) => s.query),
+  }, bundle);
+  let addedBookmarks = 0, addedHistory = 0, addedSearch = 0;
+  for (const item of plan.bookmarksToAdd) {
+    try { const r = bookmarks.addBookmark(item.url, item.title, 'root'); if (r && r.success) addedBookmarks++; } catch { /* ignore */ }
+  }
+  for (const entry of plan.historyToAdd) {
+    try { const r = browserHistory.importEntry(entry); if (r && r.ok) addedHistory++; } catch { /* ignore */ }
+  }
+  for (const q of plan.searchToAdd) {
+    try { searchHistory.add(q, 1, 'sync'); addedSearch++; } catch { /* ignore */ }
+  }
+  if (addedBookmarks) { try { broadcastToShells('bookmarks:changed'); } catch { /* ignore */ } }
+  return {
+    added: { bookmarks: addedBookmarks, history: addedHistory, searchHistory: addedSearch },
+    conflicts: plan.conflicts,
+  };
+}
+
+let autoSyncTimer = null;
+let autoSyncBusy = false;
+let autoSyncLast = null;
+function autoSyncStatus() { return autoSyncLast || { ok: null }; }
+function setAutoSyncStatus(st) {
+  autoSyncLast = st;
+  try { broadcastToShells('sync:status', st); } catch { /* ignore */ }
+}
+
+async function runAutoSync(trigger) {
+  if (autoSyncBusy) return { ok: false, error: 'busy' };
+  const target = webdavTarget();
+  if (!target) {
+    const st = { ok: false, error: 'no-url', at: Date.now(), trigger };
+    setAutoSyncStatus(st);
+    return st;
+  }
+  autoSyncBusy = true;
+  try {
+    const pass = unprotectSecret(get('syncPassphrase', null));
+    // 1) Тянем удалённый бандл (404 = первый запуск, синхронизировать нечего).
+    let remoteBundle = null;
+    try {
+      const res = await net.fetch(target, { headers: webdavHeaders({}) });
+      if (res.ok) {
+        let text = await res.text();
+        let raw = null;
+        try { raw = JSON.parse(text); } catch { raw = null; }
+        if (profileSync.isEncryptedBundle(raw)) {
+          if (!pass) {
+            const st = { ok: false, error: 'passphrase-required', at: Date.now(), trigger };
+            setAutoSyncStatus(st);
+            return st;
+          }
+          try { text = profileSync.decryptBundle(raw, pass); } catch {
+            const st = { ok: false, error: 'bad-passphrase', at: Date.now(), trigger };
+            setAutoSyncStatus(st);
+            return st;
+          }
+        }
+        const parsed = profileSync.parseBundle(text);
+        if (parsed.ok) remoteBundle = parsed.bundle;
+      } else if (res.status !== 404) {
+        const st = { ok: false, error: 'http-' + res.status, at: Date.now(), trigger };
+        setAutoSyncStatus(st);
+        return st;
+      }
+    } catch {
+      const st = { ok: false, error: 'download-failed', at: Date.now(), trigger };
+      setAutoSyncStatus(st);
+      return st;
+    }
+    // 2) Сливаем удалённое в локальное (без диалогов и без настройки).
+    const merged = remoteBundle
+      ? applySyncedBundle(remoteBundle)
+      : { added: { bookmarks: 0, history: 0, searchHistory: 0 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 } };
+    // 3) Выгружаем объединённое состояние обратно.
+    const bundle = buildSyncBundle();
+    let text = JSON.stringify(bundle, null, 2);
+    if (pass) text = JSON.stringify(profileSync.encryptBundle(text, pass));
+    const up = await net.fetch(target, { method: 'PUT', headers: webdavHeaders({ 'Content-Type': 'application/json' }), body: text });
+    const st = {
+      ok: !!up.ok, at: Date.now(), trigger,
+      added: merged.added, conflicts: merged.conflicts, encrypted: !!pass,
+      error: up.ok ? undefined : 'http-' + up.status,
+    };
+    setAutoSyncStatus(st);
+    return st;
+  } finally {
+    autoSyncBusy = false;
+  }
+}
+
+function restartAutoSync() {
+  if (autoSyncTimer) { clearInterval(autoSyncTimer); autoSyncTimer = null; }
+  if (get('autoSyncEnabled') !== true) return;
+  const interval = Math.max(5, Number(get('autoSyncIntervalMin')) || 15) * 60000;
+  autoSyncTimer = setInterval(() => { runAutoSync('timer').catch(() => {}); }, interval);
+  // Первый прогон после старта, когда окно уже поднято.
+  setTimeout(() => { try { runAutoSync('startup').catch(() => {}); } catch { /* ignore */ } }, 30000);
+}
+
+ipcMain.handle('browser:auto-sync-now', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return runAutoSync('manual');
+});
+ipcMain.handle('browser:auto-sync-status', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return autoSyncStatus();
 });
 
 // --- Автообновление ---

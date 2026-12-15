@@ -188,6 +188,10 @@
     const elCfgWebdavPass = document.getElementById('cfgWebdavPass');
     const elBtnWebdavUpload = document.getElementById('btnWebdavUpload');
     const elBtnWebdavDownload = document.getElementById('btnWebdavDownload');
+    const elBtnAutoSyncNow = document.getElementById('btnAutoSyncNow');
+    const elCfgAutoSync = document.getElementById('cfgAutoSync');
+    const elCfgAutoSyncInterval = document.getElementById('cfgAutoSyncInterval');
+    const elCfgSyncPassphrase = document.getElementById('cfgSyncPassphrase');
     const elCfgNewTabMode = document.getElementById('cfgNewTabMode');
     const elCfgCrashUrl = document.getElementById('cfgCrashUrl');
     const elBtnCrashRefresh = document.getElementById('btnCrashRefresh');
@@ -305,6 +309,31 @@
     }
     if (elBtnWebdavUpload) elBtnWebdavUpload.addEventListener('click', () => webdavAction('upload'));
     if (elBtnWebdavDownload) elBtnWebdavDownload.addEventListener('click', () => webdavAction('download'));
+
+    // Фоновая синхронизация: ручной запуск и статус (от main / по событию).
+    function renderSyncStatus(st) {
+      if (!elSyncStatus || !st) return;
+      if (st.ok === null || st.ok === undefined) return;
+      if (st.ok) {
+        const a = st.added || {};
+        elSyncStatus.textContent = '✅ Синхронизация: закладки +' + (a.bookmarks || 0) + ', история +' + (a.history || 0)
+          + ', поиск +' + (a.searchHistory || 0) + (st.encrypted ? ' (зашифровано)' : '');
+      } else {
+        const map = { 'no-url': 'укажите WebDAV URL', 'passphrase-required': 'файл зашифрован — задайте пароль синхронизации', 'bad-passphrase': 'неверный пароль синхронизации', busy: 'синхронизация уже идёт' };
+        elSyncStatus.textContent = '❌ ' + (map[st.error] || st.error || 'ошибка');
+      }
+    }
+    if (elBtnAutoSyncNow) {
+      elBtnAutoSyncNow.addEventListener('click', async () => {
+        await syncSaveSettings();
+        if (elSyncStatus) elSyncStatus.textContent = 'Синхронизация…';
+        let st = null;
+        try { st = await mixApi.autoSyncNow(); } catch (e2) { st = { ok: false, error: e2 && e2.message }; }
+        renderSyncStatus(st);
+        try { config = await mixApi.getConfig(); } catch (e2) { /* ignore */ }
+      });
+    }
+    if (mixApi.onSyncStatus) mixApi.onSyncStatus((st) => renderSyncStatus(st));
     if (elBtnSyncExport) {
       elBtnSyncExport.addEventListener('click', async () => {
         const pass = await askFolderName('Пароль шифрования синхронизации (пусто — без шифрования):', 'password');
@@ -5651,6 +5680,12 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elCfgTranslateKey) elCfgTranslateKey.value = config.translateApiKey || '';
       if (elCfgTranslateTarget) elCfgTranslateTarget.value = config.translateTarget || 'ru';
       if (elCfgSyncDir) elCfgSyncDir.value = config.syncDir || '';
+      if (elCfgAutoSync) elCfgAutoSync.checked = config.autoSyncEnabled === true;
+      if (elCfgAutoSyncInterval) elCfgAutoSyncInterval.value = String(config.autoSyncIntervalMin || 15);
+      if (elCfgSyncPassphrase) {
+        elCfgSyncPassphrase.value = '';
+        elCfgSyncPassphrase.placeholder = config.hasSyncPassphrase ? 'сохранён — оставьте пустым, чтобы не менять' : 'необязательно';
+      }
       if (elCfgCrashUrl) elCfgCrashUrl.value = config.crashReportUrl || '';
       if (elCfgNewTabMode) elCfgNewTabMode.value = config.newTabMode === 'home' ? 'home' : 'start';
       elCfgSafeSearch.value = config.searchSafeSearch || 'moderate';
@@ -5737,6 +5772,9 @@ elBtnCompressData.addEventListener('click', compressData);
         translateApiKey: elCfgTranslateKey ? elCfgTranslateKey.value : '',
         translateTarget: elCfgTranslateTarget ? elCfgTranslateTarget.value : 'ru',
         syncDir: elCfgSyncDir ? elCfgSyncDir.value.trim() : '',
+        autoSyncEnabled: elCfgAutoSync ? elCfgAutoSync.checked : false,
+        autoSyncIntervalMin: elCfgAutoSyncInterval ? parseInt(elCfgAutoSyncInterval.value, 10) || 15 : 15,
+        ...(elCfgSyncPassphrase && elCfgSyncPassphrase.value ? { syncPassphrase: elCfgSyncPassphrase.value } : {}),
         crashReportUrl: elCfgCrashUrl ? elCfgCrashUrl.value.trim() : '',
         newTabMode: elCfgNewTabMode ? elCfgNewTabMode.value : 'start',
         searchSafeSearch: elCfgSafeSearch.value,

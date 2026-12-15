@@ -67,6 +67,8 @@ ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
 });
 ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shieldsStubState)) delete shieldsStubState[k]; return { ok: true, site: {} }; });
 ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
+ipcMain.handle('browser:auto-sync-now', () => ({ ok: true, added: { bookmarks: 2, history: 3, searchHistory: 1 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 }, encrypted: false, at: Date.now(), trigger: 'manual' }));
+ipcMain.handle('browser:auto-sync-status', () => ({ ok: null }));
 ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
   byId: Object.fromEntries((ids || []).map((id) => [id, { pid: id, type: 'Tab', cpu: 1.5, memoryMB: 100 }])),
   total: { cpu: 3, memoryMB: 200, processes: 2 },
@@ -321,6 +323,27 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Фоновая синхронизация: настройки сохраняются, ручной запуск показывает статус.
+    await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('cfgAutoSync').checked = true;
+      document.getElementById('cfgAutoSyncInterval').value = '30';
+      await saveSettings();
+    })()`);
+    // Снимаем конфиг сразу: ручной запуск ниже сохраняет настройки ещё раз (WebDAV-поля).
+    const savedAuto = !!(lastSetConfig && lastSetConfig.autoSyncEnabled === true && lastSetConfig.autoSyncIntervalMin === 30);
+    await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('btnAutoSyncNow').click();
+      await new Promise(function(r){ setTimeout(r, 300); });
+      elModal.classList.remove('open');
+    })()`);
+    const syncStatusText = await js(`(document.getElementById('syncStatus') || {}).textContent || ''`);
+    record('auto-sync: settings saved and manual run status',
+      savedAuto && /закладки \+2/.test(syncStatusText),
+      { savedAuto, syncStatusText });
     // Диспетчер задач: строки по вкладкам, сводка, Shift+Esc открывает/закрывает.
     const tm = await js(`(async function(){
       openTaskManager();

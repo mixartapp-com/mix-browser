@@ -1,5 +1,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+
+test('profile-sync: planMerge unions data and counts conflicts', () => {
+  const profileSync = require('../scripts/profile-sync');
+  const local = {
+    bookmarks: [{ url: 'https://a.test', title: 'A' }, { url: 'https://b.test', title: 'B' }],
+    history: [{ url: 'https://a.test', visitCount: 2, lastVisit: 10 }],
+    searchQueries: ['кот'],
+  };
+  const remote = {
+    bookmarks: [{ url: 'https://b.test', title: 'B2' }, { url: 'https://c.test', title: 'C' }],
+    history: [{ url: 'https://a.test', visitCount: 5, lastVisit: 20 }, { url: 'https://d.test', visitCount: 1 }],
+    searchHistory: [{ query: 'кот' }, { query: 'пёс' }],
+  };
+  const plan = profileSync.planMerge(local, remote);
+  assert.deepEqual(plan.bookmarksToAdd, [{ url: 'https://c.test', title: 'C' }]);
+  assert.deepEqual(plan.historyToAdd.map((h) => h.url), ['https://d.test']);
+  assert.deepEqual(plan.searchToAdd, ['пёс']);
+  assert.equal(plan.conflicts.bookmarks, 1);
+  assert.equal(plan.conflicts.searchHistory, 1);
+  // Пустые входы не падают.
+  const empty = profileSync.planMerge({}, {});
+  assert.deepEqual(empty.bookmarksToAdd, []);
+  assert.deepEqual(empty.historyToAdd, []);
+  assert.deepEqual(empty.searchToAdd, []);
+});
 const sync = require('../scripts/profile-sync');
 
 test('profile-sync: config whitelist drops secrets and machine-specific settings', () => {

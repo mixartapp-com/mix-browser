@@ -149,6 +149,38 @@ function mergeSearchHistory(localQueries, remoteEntries) {
   return add;
 }
 
+// План слияния локального и удалённого состояния для фоновой синхронизации.
+// Политика разрешения конфликтов: объединение без удалений (union) —
+// локальные записи никогда не теряются; совпавшие по URL записи считаются
+// конфликтами и разрешаются в пользу объединённого значения (max visits,
+// последняя дата). Настройки в фоне не перезаписываются.
+function planMerge(local, remote) {
+  const l = local || {};
+  const r = remote || {};
+  const localBookmarks = Array.isArray(l.bookmarks) ? l.bookmarks : [];
+  const remoteBookmarks = flattenBookmarks(r.bookmarks);
+  const bookmarksToAdd = mergeBookmarks(localBookmarks, remoteBookmarks);
+
+  const localHistory = Array.isArray(l.history) ? l.history : [];
+  const localHistoryUrls = new Set(localHistory.map((h) => h.url));
+  const historyToAdd = mergeHistory(localHistory, r.history).filter((h) => !localHistoryUrls.has(h.url));
+
+  const localQueries = Array.isArray(l.searchQueries) ? l.searchQueries : [];
+  const searchToAdd = mergeSearchHistory(localQueries, r.searchHistory);
+
+  const localBookmarkUrls = new Set(localBookmarks.map((b) => String(b.url || '')));
+  return {
+    bookmarksToAdd,
+    historyToAdd,
+    searchToAdd,
+    conflicts: {
+      bookmarks: remoteBookmarks.filter((b) => localBookmarkUrls.has(b.url)).length,
+      history: Math.max(0, (Array.isArray(r.history) ? r.history.length : 0) - historyToAdd.length),
+      searchHistory: Math.max(0, (Array.isArray(r.searchHistory) ? r.searchHistory.length : 0) - searchToAdd.length),
+    },
+  };
+}
+
 // Опциональное шифрование бандла парольной фразой (scrypt + AES-256-GCM).
 function encryptBundle(text, passphrase) {
   const salt = crypto.randomBytes(16);
@@ -190,4 +222,5 @@ module.exports = {
   mergeBookmarks,
   mergeHistory,
   mergeSearchHistory,
+  planMerge,
 };

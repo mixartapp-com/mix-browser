@@ -802,6 +802,24 @@
       <div class="ie-row">
         <button type="button" class="btn-ghost" id="btnWebdavUpload">Загрузить на сервер</button>
         <button type="button" class="btn-ghost" id="btnWebdavDownload">Скачать с сервера</button>
+        <button type="button" class="btn-ghost" id="btnAutoSyncNow">Синхронизировать сейчас</button>
+      </div>
+      <div class="setting">
+        <label>Фоновая синхронизация<small>WebDAV по расписанию: объединение закладок, истории и поиска без удалений; настройки не перезаписываются</small></label>
+        <div class="toggle"><input type="checkbox" id="cfgAutoSync"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Интервал синхронизации</label>
+        <select id="cfgAutoSyncInterval">
+          <option value="5">5 минут</option>
+          <option value="15">15 минут</option>
+          <option value="30">30 минут</option>
+          <option value="60">1 час</option>
+        </select>
+      </div>
+      <div class="setting">
+        <label>Пароль синхронизации<small>Хранится зашифрованным в системе; нужен для шифрования бандла</small></label>
+        <input type="password" id="cfgSyncPassphrase" placeholder="необязательно" autocomplete="off" />
       </div>
       <div class="section-title" id="sec-data">Импорт/Экспорт</div>
       <div class="ie-grid">

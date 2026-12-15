@@ -183,6 +183,15 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Favicon proxy (main fetch → data: URL, обход CSP img-src) ===
   favicon: (url) => ipcRenderer.invoke('browser:favicon', { url }),
 
+  // === Фоновая синхронизация (WebDAV) ===
+  autoSyncNow: () => ipcRenderer.invoke('browser:auto-sync-now'),
+  autoSyncStatus: () => ipcRenderer.invoke('browser:auto-sync-status'),
+  onSyncStatus: (cb) => {
+    const handler = (_e, st) => cb(st);
+    ipcRenderer.on('sync:status', handler);
+    return () => ipcRenderer.removeListener('sync:status', handler);
+  },
+
   // === Диспетчер задач вкладок ===
   processMetrics: (ids) => ipcRenderer.invoke('browser:process-metrics', { ids: ids || [] }),
 
