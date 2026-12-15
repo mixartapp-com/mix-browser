@@ -3301,6 +3301,58 @@ function getPrivacyStats() {
   };
 }
 
+// --- Аналитика в настройках: поиск (локальный сервер) + данные браузера ---
+function readSearchAnalyticsFile() {
+  try {
+    const p = path.join(app.getPath('userData'), 'search-data', 'search-analytics.json');
+    if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch { /* ignore */ }
+  try { return searchAnalytics._read(); } catch { return {}; }
+}
+ipcMain.handle('browser:analytics', (e) => {
+  if (!isTrustedShellSender(e)) return { error: 'forbidden' };
+  try {
+    const data = readSearchAnalyticsFile() || {};
+    const queries = Array.isArray(data.queries) ? data.queries : [];
+    const topQueries = queries.slice()
+      .sort((a, b) => (b.count || 0) - (a.count || 0))
+      .slice(0, 10)
+      .map((q) => ({ query: q.query, count: q.count || 0, avgResults: q.avgResults || 0 }));
+    const empty = Array.isArray(data.emptyResults) ? data.emptyResults : [];
+    const emptyByQuery = {};
+    for (const x of empty) {
+      const k = (x && x.query) || '?';
+      emptyByQuery[k] = (emptyByQuery[k] || 0) + 1;
+    }
+    const emptyTop = Object.entries(emptyByQuery)
+      .sort((a, b) => b[1] - a[1]).slice(0, 10)
+      .map(([query, count]) => ({ query, count }));
+    const blocked = { ads: 0, trackers: 0, cookies: 0, scripts: 0 };
+    for (const c of blockedCounts.values()) {
+      for (const k of Object.keys(blocked)) blocked[k] += c[k] || 0;
+    }
+    let historyCount = 0;
+    let bookmarksCount = 0;
+    let downloadsCount = 0;
+    try { historyCount = (browserHistory.data || []).length; } catch { /* ignore */ }
+    try { bookmarksCount = ieExportBookmarksData().items.length; } catch { /* ignore */ }
+    try { downloadsCount = downloads.getCompletedDownloads().length; } catch { /* ignore */ }
+    return {
+      search: {
+        totalSearches: data.totalSearches || 0,
+        uniqueQueries: queries.length,
+        emptyResultsCount: empty.length,
+        lastUpdated: data.lastUpdated || 0,
+      },
+      topQueries,
+      emptyTop,
+      browser: { history: historyCount, bookmarks: bookmarksCount, downloads: downloadsCount, blocked },
+    };
+  } catch (err) {
+    return { error: err && err.message ? err.message : 'analytics-failed' };
+  }
+});
+
 ipcMain.handle('privacy:safe-search-change', (e, value) => {
   set('searchSafeSearch', value);
   return { ok: true, safeSearch: value };

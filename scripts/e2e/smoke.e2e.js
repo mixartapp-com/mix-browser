@@ -67,6 +67,12 @@ ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
 });
 ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shieldsStubState)) delete shieldsStubState[k]; return { ok: true, site: {} }; });
 ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
+ipcMain.handle('browser:analytics', () => ({
+  search: { totalSearches: 42, uniqueQueries: 10, emptyResultsCount: 3, lastUpdated: Date.now() },
+  topQueries: [{ query: 'кот', count: 5 }, { query: 'пёс', count: 2 }],
+  emptyTop: [{ query: 'нет', count: 2 }],
+  browser: { history: 100, bookmarks: 7, downloads: 1, blocked: { ads: 10, trackers: 5, cookies: 2, scripts: 1 } },
+}));
 ipcMain.handle('browser:auto-sync-now', () => ({ ok: true, added: { bookmarks: 2, history: 3, searchHistory: 1 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 }, encrypted: false, at: Date.now(), trigger: 'manual' }));
 ipcMain.handle('browser:auto-sync-status', () => ({ ok: null }));
 ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
@@ -323,6 +329,19 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Аналитика: карточки, бар-чарт топ-запросов, суммарно заблокировано щитом.
+    const an = await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var cards = document.querySelectorAll('#anCards .an-card').length;
+      var text = ((document.getElementById('anCards') || {}).textContent || '').replace(/\\s+/g, '');
+      var bars = document.querySelectorAll('#anTop .an-bar').length;
+      var shield18 = Array.prototype.some.call(document.querySelectorAll('#anCards .an-card'), function(c){ return c.textContent.indexOf('18') !== -1 && c.textContent.indexOf('щит') !== -1; });
+      elModal.classList.remove('open');
+      return { cards: cards, hasSearches: text.indexOf('42Поисков') !== -1, bars: bars, shield18: shield18 };
+    })()`);
+    record('analytics dashboard: cards, bars, blocked totals', an && an.cards === 7 && an.hasSearches && an.bars === 2 && an.shield18, an);
     // Публичный перевод без сервера: переключатель сохраняется в main.
     await js(`(async function(){
       elModal.classList.add('open');

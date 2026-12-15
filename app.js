@@ -390,6 +390,10 @@
     const elShieldsReset = document.getElementById('shieldsReset');
     const elShieldsUpdateLists = document.getElementById('shieldsUpdateLists');
     const elShieldsStatus = document.getElementById('shieldsStatus');
+    const elAnCards = document.getElementById('anCards');
+    const elAnTop = document.getElementById('anTop');
+    const elAnEmpty = document.getElementById('anEmpty');
+    const elBtnAnalyticsRefresh = document.getElementById('btnAnalyticsRefresh');
     const elTaskManagerModal = document.getElementById('taskManagerModal');
     const elTmSummary = document.getElementById('tmSummary');
     const elTmList = document.getElementById('tmList');
@@ -3367,6 +3371,78 @@ elBtnCompressData.addEventListener('click', compressData);
       });
     }
 
+    // --- Дашборд аналитики в настройках (поиск + данные браузера) ---
+    async function renderAnalytics() {
+      if (!elAnCards || !mixApi.analytics) return;
+      let d = null;
+      try { d = await mixApi.analytics(); } catch (e2) { d = null; }
+      if (!d || d.error) { elAnCards.textContent = 'Нет данных'; return; }
+      const s = d.search || {};
+      const b = d.browser || {};
+      const bl = b.blocked || {};
+      const cards = [
+        ['Поисков', s.totalSearches || 0],
+        ['Уникальных запросов', s.uniqueQueries || 0],
+        ['Пустых выдач', s.emptyResultsCount || 0],
+        ['Заблокировано щитом', (bl.ads || 0) + (bl.trackers || 0) + (bl.cookies || 0) + (bl.scripts || 0)],
+        ['История', b.history || 0],
+        ['Закладки', b.bookmarks || 0],
+        ['Загрузки', b.downloads || 0],
+      ];
+      elAnCards.textContent = '';
+      for (const [label, num] of cards) {
+        const card = document.createElement('div');
+        card.className = 'an-card';
+        const n = document.createElement('div');
+        n.className = 'an-num';
+        n.textContent = String(num);
+        const l = document.createElement('div');
+        l.className = 'an-label';
+        l.textContent = label;
+        card.appendChild(n);
+        card.appendChild(l);
+        elAnCards.appendChild(card);
+      }
+      if (elAnTop) {
+        elAnTop.textContent = '';
+        const list = d.topQueries || [];
+        const max = Math.max(1, ...list.map((x) => x.count || 0));
+        if (!list.length) elAnTop.textContent = 'Нет данных';
+        for (const x of list) {
+          const row = document.createElement('div');
+          row.className = 'an-bar';
+          const q = document.createElement('span');
+          q.className = 'an-q';
+          q.textContent = x.query;
+          q.title = x.query;
+          const track = document.createElement('span');
+          track.className = 'an-track';
+          const fill = document.createElement('span');
+          fill.className = 'an-fill';
+          fill.style.width = Math.round(((x.count || 0) / max) * 100) + '%';
+          track.appendChild(fill);
+          const c = document.createElement('span');
+          c.className = 'an-c';
+          c.textContent = String(x.count || 0);
+          row.appendChild(q);
+          row.appendChild(track);
+          row.appendChild(c);
+          elAnTop.appendChild(row);
+        }
+      }
+      if (elAnEmpty) {
+        elAnEmpty.textContent = '';
+        const list = d.emptyTop || [];
+        if (!list.length) elAnEmpty.textContent = 'Нет данных';
+        for (const x of list) {
+          const sp = document.createElement('span');
+          sp.textContent = x.query + ' ×' + x.count;
+          elAnEmpty.appendChild(sp);
+        }
+      }
+    }
+    if (elBtnAnalyticsRefresh) elBtnAnalyticsRefresh.addEventListener('click', () => renderAnalytics().catch(() => {}));
+
     // --- Диспетчер задач вкладок (Shift+Esc) ---
     let tmTimer = null;
     function taskManagerOpen() { return !!(elTaskManagerModal && elTaskManagerModal.classList.contains('open')); }
@@ -5737,6 +5813,7 @@ elBtnCompressData.addEventListener('click', compressData);
       renderPermissions().catch(() => {});
       renderProfiles().catch(() => {});
       initContainersDraft();
+      renderAnalytics().catch(() => {});
       renderShortcutSettings();
       if (mixApi.appVersion) {
         mixApi.appVersion().then((v) => {

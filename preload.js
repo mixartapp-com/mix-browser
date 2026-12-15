@@ -183,6 +183,9 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Favicon proxy (main fetch → data: URL, обход CSP img-src) ===
   favicon: (url) => ipcRenderer.invoke('browser:favicon', { url }),
 
+  // === Аналитика (дашборд в настройках) ===
+  analytics: () => ipcRenderer.invoke('browser:analytics'),
+
   // === Фоновая синхронизация (WebDAV) ===
   autoSyncNow: () => ipcRenderer.invoke('browser:auto-sync-now'),
   autoSyncStatus: () => ipcRenderer.invoke('browser:auto-sync-status'),

@@ -347,6 +347,20 @@
     .shields-panel .sh-actions { display: flex; gap: 8px; justify-content: flex-end; }
     .shields-panel .sh-status { font-size: 11px; color: var(--text-muted); min-height: 14px; }
 
+    /* Дашборд аналитики в настройках */
+    .an-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .an-card { padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+    .an-card .an-num { font-size: 18px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+    .an-card .an-label { font-size: 11px; color: var(--text-muted); }
+    .an-block { margin: 8px 0 12px; }
+    .an-block strong { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .4px; }
+    .an-bar { display: grid; grid-template-columns: minmax(90px, 40%) 1fr 42px; gap: 8px; align-items: center; font-size: 12px; margin: 3px 0; }
+    .an-bar .an-q { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+    .an-bar .an-track { height: 8px; border-radius: 4px; background: var(--surface); overflow: hidden; }
+    .an-bar .an-fill { height: 100%; border-radius: 4px; background: var(--accent); }
+    .an-bar .an-c { color: var(--text-muted); text-align: right; font-variant-numeric: tabular-nums; }
+    .an-empty { font-size: 12px; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 6px 14px; }
+
     /* Диспетчер задач вкладок */
     .tm-card { max-width: 720px; width: 94%; }
     .tm-summary { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }

@@ -825,6 +825,13 @@
         <label>Пароль синхронизации<small>Хранится зашифрованным в системе; нужен для шифрования бандла</small></label>
         <input type="password" id="cfgSyncPassphrase" placeholder="необязательно" autocomplete="off" />
       </div>
+      <div class="section-title" id="sec-analytics">Аналитика</div>
+      <div class="setting">
+        <div class="an-cards" id="anCards" aria-live="polite"></div>
+        <div class="an-block"><strong>Топ запросов</strong><div class="an-bars" id="anTop"></div></div>
+        <div class="an-block"><strong>Пустые выдачи</strong><div class="an-empty" id="anEmpty"></div></div>
+        <div class="ie-row"><button type="button" class="btn-ghost" id="btnAnalyticsRefresh">Обновить</button></div>
+      </div>
       <div class="section-title" id="sec-data">Импорт/Экспорт</div>
       <div class="ie-grid">
         <div class="ie-row">
