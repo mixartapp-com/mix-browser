@@ -343,6 +343,20 @@
     const elBtnChooseDownloadDir = document.getElementById('btnChooseDownloadDir');
     const elVtabsResizer = document.getElementById('vtabsResizer');
     const elTabPreview = document.getElementById('tabPreview');
+    const elBtnShields = document.getElementById('btnShields');
+    const elShieldsCount = document.getElementById('shieldsCount');
+    const elShieldsPanel = document.getElementById('shieldsPanel');
+    const elShieldsOrigin = document.getElementById('shieldsOrigin');
+    const elShieldsCounts = document.getElementById('shieldsCounts');
+    const elShAdBlock = document.getElementById('shAdBlock');
+    const elShTrackerBlock = document.getElementById('shTrackerBlock');
+    const elShScripts = document.getElementById('shScripts');
+    const elShFingerprint = document.getElementById('shFingerprint');
+    const elShHttpsUpgrade = document.getElementById('shHttpsUpgrade');
+    const elShCookieMode = document.getElementById('shCookieMode');
+    const elShieldsReset = document.getElementById('shieldsReset');
+    const elShieldsUpdateLists = document.getElementById('shieldsUpdateLists');
+    const elShieldsStatus = document.getElementById('shieldsStatus');
     const elSplitResizer = document.getElementById('splitResizer');
     const elBtnAppMenu = document.getElementById('btnAppMenu');
     const elAppMenu = document.getElementById('appMenu');
@@ -2869,7 +2883,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && !e.shiftKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
       if (e.ctrlKey && e.shiftKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); toggleDownloads(); }
       else if (e.ctrlKey && !e.shiftKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
-      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); closeTabSearch(); closeAppMenu(); hideHttpsWarning(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
+      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeShieldsPanel(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); closeTabSearch(); closeAppMenu(); hideHttpsWarning(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
     });
 
     // Клик вне панелей закрывает их
@@ -2881,6 +2895,7 @@ elBtnCompressData.addEventListener('click', compressData);
     document.addEventListener('click', (e) => {
       if (!elAutocomplete.contains(e.target) && e.target !== elAddress) hideAutocomplete();
       if (!elWvMenu.contains(e.target)) closeWvMenu();
+      if (elShieldsPanel && !elShieldsPanel.hidden && !elShieldsPanel.contains(e.target) && !(elBtnShields && elBtnShields.contains(e.target))) closeShieldsPanel();
       if (elOnboardBackdrop && elOnboardBackdrop.style.display === 'flex' && !elOnboardBackdrop.contains(e.target)) closeOnboard();
       if (!elBkMenu.contains(e.target)) closeBkMenu();
       if (!elHistMenu.contains(e.target)) closeHistMenu();
@@ -3084,6 +3099,142 @@ elBtnCompressData.addEventListener('click', compressData);
       });
     }
 
+    // --- Щит (Brave Shields-стиль): кнопка в адресной строке, панель, счётчики ---
+    let shieldsRefreshTimer = null;
+    function originOfUrl(raw) {
+      try {
+        const u = new URL(String(raw || ''));
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+        return u.origin;
+      } catch { return ''; }
+    }
+    function siteShieldEntry(origin) {
+      const all = config && config.shields;
+      return (all && origin && all[origin]) || {};
+    }
+    // Посайтовые решения, которые применяет рендерер (остальное — в main).
+    function shieldsForUrl(rawUrl) {
+      const site = siteShieldEntry(originOfUrl(rawUrl));
+      return { fingerprint: site.fingerprint !== undefined ? site.fingerprint : true };
+    }
+    function wcIdOfTab(t) {
+      try { return t && t.webview && typeof t.webview.getWebContentsId === 'function' ? t.webview.getWebContentsId() : null; } catch (e2) { return null; }
+    }
+    function renderShieldsPanel(d) {
+      if (!d || d.error) return;
+      const c = d.counts || {};
+      const eff = d.effective || {};
+      if (elShieldsOrigin) elShieldsOrigin.textContent = d.origin || '';
+      if (elShieldsCounts) {
+        elShieldsCounts.textContent = 'Заблокировано — реклама: ' + (c.ads || 0) + ' · трекеры: ' + (c.trackers || 0)
+          + ' · куки: ' + (c.cookies || 0) + ' · скрипты: ' + (c.scripts || 0);
+      }
+      if (elShAdBlock) elShAdBlock.checked = eff.adBlock !== false;
+      if (elShTrackerBlock) elShTrackerBlock.checked = eff.trackerBlock !== false;
+      if (elShScripts) elShScripts.checked = eff.scripts !== false;
+      if (elShFingerprint) elShFingerprint.checked = eff.fingerprint !== false;
+      if (elShHttpsUpgrade) elShHttpsUpgrade.checked = eff.httpsUpgrade !== false;
+      if (elShCookieMode) elShCookieMode.value = eff.cookieModeSite || 'default';
+    }
+    function refreshShieldsBadge() {
+      if (!elBtnShields) return;
+      const t = curTab();
+      const origin = t ? originOfUrl(t.url) : '';
+      if (!origin || !mixApi.shieldsGet) {
+        elBtnShields.classList.remove('active');
+        if (elShieldsCount) elShieldsCount.hidden = true;
+        return;
+      }
+      mixApi.shieldsGet(origin, wcIdOfTab(t)).then((d) => {
+        if (!d || d.error) return;
+        const c = d.counts || {};
+        const total = (c.ads || 0) + (c.trackers || 0) + (c.cookies || 0) + (c.scripts || 0);
+        elBtnShields.classList.toggle('active', total > 0);
+        if (elShieldsCount) {
+          elShieldsCount.textContent = total > 99 ? '99+' : String(total);
+          elShieldsCount.hidden = total === 0;
+        }
+        if (elShieldsPanel && !elShieldsPanel.hidden) renderShieldsPanel(d);
+      }).catch(() => { /* ignore */ });
+    }
+    function positionShieldsPanel() {
+      if (!elShieldsPanel || !elBtnShields) return;
+      const r = elBtnShields.getBoundingClientRect();
+      const w = elShieldsPanel.offsetWidth || 320;
+      const h = elShieldsPanel.offsetHeight || 300;
+      elShieldsPanel.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + 'px';
+      elShieldsPanel.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - h - 8)) + 'px';
+    }
+    function openShieldsPanel() {
+      if (!elShieldsPanel) return;
+      elShieldsPanel.hidden = false;
+      if (elBtnShields) elBtnShields.setAttribute('aria-expanded', 'true');
+      positionShieldsPanel();
+      refreshShieldsBadge();
+      if (shieldsRefreshTimer) clearInterval(shieldsRefreshTimer);
+      shieldsRefreshTimer = setInterval(() => { if (elShieldsPanel.hidden) return; refreshShieldsBadge(); }, 2000);
+    }
+    function closeShieldsPanel() {
+      if (!elShieldsPanel) return;
+      elShieldsPanel.hidden = true;
+      if (elBtnShields) elBtnShields.setAttribute('aria-expanded', 'false');
+      if (shieldsRefreshTimer) { clearInterval(shieldsRefreshTimer); shieldsRefreshTimer = null; }
+    }
+    function applyShieldResponse(origin, res) {
+      if (!res || !res.ok) return;
+      config.shields = config.shields || {};
+      if (res.site && Object.keys(res.site).length) config.shields[origin] = res.site;
+      else delete config.shields[origin];
+    }
+    function shieldToggle(input, key) {
+      if (!input) return;
+      input.addEventListener('change', () => {
+        const t = curTab();
+        const origin = t ? originOfUrl(t.url) : '';
+        if (!origin || !mixApi.shieldsSet) return;
+        mixApi.shieldsSet(origin, key, input.checked).then((res) => { applyShieldResponse(origin, res); refreshShieldsBadge(); }).catch(() => { /* ignore */ });
+      });
+    }
+    shieldToggle(elShAdBlock, 'adBlock');
+    shieldToggle(elShTrackerBlock, 'trackerBlock');
+    shieldToggle(elShScripts, 'scripts');
+    shieldToggle(elShFingerprint, 'fingerprint');
+    shieldToggle(elShHttpsUpgrade, 'httpsUpgrade');
+    if (elShCookieMode) {
+      elShCookieMode.addEventListener('change', () => {
+        const t = curTab();
+        const origin = t ? originOfUrl(t.url) : '';
+        if (!origin || !mixApi.shieldsSet) return;
+        mixApi.shieldsSet(origin, 'cookieMode', elShCookieMode.value).then((res) => { applyShieldResponse(origin, res); refreshShieldsBadge(); }).catch(() => { /* ignore */ });
+      });
+    }
+    if (elShieldsReset) {
+      elShieldsReset.addEventListener('click', () => {
+        const t = curTab();
+        const origin = t ? originOfUrl(t.url) : '';
+        if (!origin || !mixApi.shieldsResetSite) return;
+        mixApi.shieldsResetSite(origin).then(() => {
+          if (config.shields) delete config.shields[origin];
+          refreshShieldsBadge();
+        }).catch(() => { /* ignore */ });
+      });
+    }
+    if (elShieldsUpdateLists) {
+      elShieldsUpdateLists.addEventListener('click', () => {
+        if (!mixApi.shieldsUpdateLists) return;
+        if (elShieldsStatus) elShieldsStatus.textContent = 'Обновление списков…';
+        mixApi.shieldsUpdateLists().then((res) => {
+          if (elShieldsStatus) elShieldsStatus.textContent = res && res.ok ? 'Списки обновлены' : ('Не удалось: ' + ((res && res.error) || 'ошибка'));
+        }).catch(() => { if (elShieldsStatus) elShieldsStatus.textContent = 'Не удалось обновить списки'; });
+      });
+    }
+    if (elBtnShields) {
+      elBtnShields.addEventListener('click', () => {
+        if (elShieldsPanel && elShieldsPanel.hidden) openShieldsPanel();
+        else closeShieldsPanel();
+      });
+    }
+
     if (elPageErrorRetry) {
       elPageErrorRetry.addEventListener('click', () => {
         const t = curTab();
@@ -3120,7 +3271,7 @@ elBtnCompressData.addEventListener('click', compressData);
 
     function isShellOverlayOpen() {
       try {
-        if (document.querySelector('.app-menu.open, .modal-backdrop.open, .feature-panel.open, .wv-menu.open, .bk-menu.open, .tab-context-menu.open, .ts-backdrop.open, .backdrop.open, .sc-panel:not([hidden]), .cd-panel:not([hidden]), .ac-dropdown.open, .tab-preview.open')) return true;
+        if (document.querySelector('.app-menu.open, .modal-backdrop.open, .feature-panel.open, .wv-menu.open, .bk-menu.open, .tab-context-menu.open, .ts-backdrop.open, .backdrop.open, .sc-panel:not([hidden]), .cd-panel:not([hidden]), .ac-dropdown.open, .tab-preview.open, .shields-panel:not([hidden])')) return true;
         const ob = document.getElementById('onboardBackdrop');
         if (ob && ob.style.display === 'flex') return true;
         const pe = document.getElementById('pageError');
@@ -3308,6 +3459,7 @@ elBtnCompressData.addEventListener('click', compressData);
           updateTorBtnState(!!config.torEnabled);
           updateBookmarkStar(u);
           updateAuthHint();
+          refreshShieldsBadge();
         }
         updateTabTitle(id);
         // Переход на PDF — открываем во вкладке просмотрщика
@@ -3363,6 +3515,9 @@ elBtnCompressData.addEventListener('click', compressData);
         if (activeTabId === id) {
           elWrap.classList.remove('empty-show');
           if (elEmpty) elEmpty.hidden = true;
+          refreshShieldsBadge();
+          // Счётчики щита пополняются сабресурсами и после did-finish-load.
+          setTimeout(() => { if (activeTabId === id) refreshShieldsBadge(); }, 1500);
         }
         layoutWebviews();
       });
@@ -3486,7 +3641,8 @@ elBtnCompressData.addEventListener('click', compressData);
         updateTabTitle(id);
         // Защита от фингерпринтинга (Canvas, AudioContext, WebGL, navigator).
         // На страницах входа — никогда: это триггер блокировки провайдерами.
-        if (!isAuthTabUrl(t ? t.url : '')) {
+        // И не запускаем, если щит для сайта отключил фингерпринт-защиту.
+        if (!isAuthTabUrl(t ? t.url : '') && shieldsForUrl(t ? t.url : '').fingerprint) {
         try { wv.executeJavaScript(FINGERPRINT_SCRIPT.replace(/__CHROME_MAJOR__/g, String(config.chromeMajor || 134))); } catch (e2) { /* ignore */ }
         }
         // Косметическая фильтрация рекламных контейнеров (если блокировка включена).
@@ -3634,6 +3790,7 @@ elBtnCompressData.addEventListener('click', compressData);
         updateZoomIndicator();
       }
       updateAuthHint();
+      refreshShieldsBadge();
       saveSessionState();
     }
 

@@ -93,6 +93,10 @@
         <button type="button" class="security-chip unknown" id="chipSecurity" title="Информация о сайте" aria-label="Информация о сайте и безопасность">
           <svg class="ui-icon" aria-hidden="true"><use href="#ui-shield"></use></svg>
         </button>
+        <button type="button" class="shields-btn" id="btnShields" title="Щит: блокировка рекламы, трекеров и кук для этого сайта" aria-label="Щит" aria-haspopup="dialog" aria-expanded="false">
+          <svg class="ui-icon" aria-hidden="true"><use href="#ui-shield"></use></svg>
+          <span class="shields-count" id="shieldsCount" hidden>0</span>
+        </button>
         <input type="text" id="address" placeholder="Введите адрес, поиск или URL" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Адресная строка" />
         <button type="button" class="address-clear" id="addressClear" title="Очистить адресную строку" aria-label="Очистить адресную строку"><span>×</span></button>
         <button type="button" class="bookmark-star" id="bookmarkStar" title="Добавить/убрать закладку" aria-label="Добавить/убрать закладку"><svg class="ui-icon" aria-hidden="true"><use href="#ui-star"></use></svg></button>
@@ -955,6 +959,33 @@
       <div class="zoom-row"><button class="zoom-btn" id="zoomMinus" aria-label="Уменьшить масштаб">−</button><span class="zoom-val" id="zoomPct">100%</span><button class="zoom-btn" id="zoomPlus" aria-label="Увеличить масштаб">+</button></div>
       <div class="zoom-row"><input type="range" id="zoomSlider" class="zoom-slider" min="25" max="300" step="5" value="100" aria-label="Масштаб страницы, %" /></div>
       <button class="zoom-btn zoom-reset" id="zoomReset" aria-label="Сбросить масштаб до 100%">100%</button>
+    </div>
+
+    <!-- Щит (Brave Shields-стиль): посайтовые тумблеры и счётчики -->
+    <div class="shields-panel" id="shieldsPanel" role="dialog" aria-modal="true" aria-label="Щит для сайта" hidden>
+      <div class="sh-header">
+        <strong class="sh-title">Щит</strong>
+        <span class="sh-origin" id="shieldsOrigin"></span>
+      </div>
+      <div class="sh-counts" id="shieldsCounts" aria-live="polite"></div>
+      <label class="sh-row"><span>Блокировка рекламы</span><span class="toggle"><input type="checkbox" id="shAdBlock"/><span class="slider"></span></span></label>
+      <label class="sh-row"><span>Блокировка трекеров</span><span class="toggle"><input type="checkbox" id="shTrackerBlock"/><span class="slider"></span></span></label>
+      <label class="sh-row"><span>Блокировка скриптов<small>Ломает часть сайтов</small></span><span class="toggle"><input type="checkbox" id="shScripts"/><span class="slider"></span></span></label>
+      <label class="sh-row"><span>Фингерпринт-защита</span><span class="toggle"><input type="checkbox" id="shFingerprint"/><span class="slider"></span></span></label>
+      <label class="sh-row"><span>HTTPS-апгрейд</span><span class="toggle"><input type="checkbox" id="shHttpsUpgrade"/><span class="slider"></span></span></label>
+      <label class="sh-row"><span>Куки</span>
+        <select id="shCookieMode" aria-label="Режим кук для сайта">
+          <option value="default">По настройкам браузера</option>
+          <option value="allow">Разрешить все</option>
+          <option value="block3p">Блокировать сторонние</option>
+          <option value="blockall">Блокировать все</option>
+        </select>
+      </label>
+      <div class="sh-actions">
+        <button type="button" class="btn-ghost" id="shieldsReset">Сбросить для сайта</button>
+        <button type="button" class="btn-ghost" id="shieldsUpdateLists">Обновить списки</button>
+      </div>
+      <div class="sh-status" id="shieldsStatus" aria-live="polite"></div>
     </div>
 
     <!-- Панель поиска по данным пользователя (Книги, История, Пароли) -->

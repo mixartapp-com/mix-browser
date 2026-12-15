@@ -21,6 +21,7 @@ const { PRIVACY_PRESETS, normalizePrivacyProfile, normalizeReferrerPolicy, apply
 const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/ua');
 const { isAuthUrl } = require('./scripts/auth-policy');
 const containersMod = require('./scripts/containers');
+const filterMod = require('./scripts/filter-lists');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
 // profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
@@ -338,6 +339,8 @@ const CONFIG_DEFAULTS = {
   extensions: [],
   // Контейнеры вкладок: [{id, name, color}] — изолированные партиции внутри профиля.
   containers: [],
+  // Щит: посайтовые перекрытия глобальных тумблеров (origin → {adBlock, trackerBlock, cookieMode, scripts, httpsUpgrade, fingerprint}).
+  shields: {},
   windowState: { maximized: false, width: 1280, height: 850 },
 };
 
@@ -564,9 +567,15 @@ function setSitePermission(origin, permission, granted) {
 // Локальные адреса не трогаем. Возвращает новый URL или null, если апгрейд не нужен.
 function upgradeToHttps(raw) {
   try {
-    if (!get('forceHttps')) return null;
     const u = new URL(String(raw || ''));
     if (u.protocol !== 'http:') return null;
+    // Посайтовое перекрытие щита (httpsUpgrade) поверх глобального forceHttps.
+    const eff = filterMod.effectiveShield(
+      { forceHttps: get('forceHttps') },
+      get('shields') || {},
+      'https://' + u.host
+    );
+    if (!eff.httpsUpgrade) return null;
     const h = u.hostname.toLowerCase();
     if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || h.endsWith('.local') || h.endsWith('.localhost')) return null;
     u.protocol = 'https:';
@@ -1344,6 +1353,65 @@ registerWcvIpc({
   guestPreload: () => (get('oauthCompat') !== false ? path.join(__dirname, 'guest-preload.js') : undefined),
 });
 
+// --- Щит: движок фильтров (EasyList/EasyPrivacy) и посайтовые счётчики ---
+// Списки: бандл assets/filter-lists, либо обновлённые копии в userData/filter-lists.
+let filterEngine = null;
+function filterListsDir() {
+  try {
+    const userDir = path.join(app.getPath('userData'), 'filter-lists');
+    if (fs.existsSync(path.join(userDir, 'easylist.txt'))) return userDir;
+  } catch { /* ignore */ }
+  return path.join(__dirname, 'assets', 'filter-lists');
+}
+function loadFilterEngine(force) {
+  if (filterEngine && !force) return filterEngine;
+  const dir = filterListsDir();
+  const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
+  const adList = read('easylist.txt');
+  const trackerList = read('easyprivacy.txt');
+  const adMatcher = filterMod.compile([adList]);
+  const trackerMatcher = filterMod.compile([trackerList]);
+  filterEngine = { adMatcher, trackerMatcher, dir, loadedAt: Date.now() };
+  console.log('[SHIELDS] Списки загружены из', dir, '| ad-правил:', adMatcher.stats.hostRules, '| tracker-правил:', trackerMatcher.stats.hostRules);
+  return filterEngine;
+}
+
+// Счётчики заблокированного по webContentsId вкладки: {ads, trackers, cookies, scripts}.
+const blockedCounts = new Map();
+function bumpCount(wcId, kind) {
+  if (wcId === undefined || wcId === null) return;
+  let c = blockedCounts.get(wcId);
+  if (!c) { c = { ads: 0, trackers: 0, cookies: 0, scripts: 0 }; blockedCounts.set(wcId, c); }
+  c[kind] = (c[kind] || 0) + 1;
+}
+function resetCount(wcId) { blockedCounts.delete(wcId); }
+function getCounts(wcId) { return blockedCounts.get(wcId) || { ads: 0, trackers: 0, cookies: 0, scripts: 0 }; }
+
+function originOf(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl));
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.origin;
+  } catch { return ''; }
+}
+// Посайтовый щит: origin верхней страницы (или самого запроса как fallback).
+function shieldForRequest(details) {
+  // Для навигации верхнего уровня «верхняя страница» — это новый URL,
+  // а не старый getURL() вкладки.
+  const top = (details && details.resourceType === 'mainFrame' && details.url)
+    || topUrlFor(details) || (details && details.url) || '';
+  const origin = originOf(top);
+  const globalCfg = {
+    adBlockEnabled: get('adBlockEnabled'),
+    trackerBlockEnabled: get('trackerBlockEnabled'),
+    noCookies: get('noCookies'),
+    blockThirdPartyCookies: get('blockThirdPartyCookies'),
+    forceHttps: get('forceHttps'),
+    blockScripts: get('blockScripts'),
+  };
+  return { origin, eff: filterMod.effectiveShield(globalCfg, get('shields') || {}, origin) };
+}
+
 // Последнее применённое состояние фильтра на сессию: чтобы смена настроек
 // (adBlock/trackerBlock) применялась сразу, а не после перезапуска.
 const configuredFilterState = new WeakMap();
@@ -1358,20 +1426,22 @@ function setupWebRequestFilter(ses) {
   if (configuredFilterState.get(ses) === signature) return;
   configuredFilterState.set(ses, signature);
 
-  if (!blockList.length && !stripEnabled) {
-    try { ses.webRequest.onBeforeRequest(null); } catch { /* ignore */ }
-    return;
-  }
-
-  // Один слушатель на сессию: блокировка доменов + удаление рекламных меток
-  // в mainFrame-навигации (redirectURL безопасен только для GET).
   const matchesBlock = createBlockMatcher(blockList);
+  const engine = loadFilterEngine();
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
     try {
+      // Новая навигация верхнего уровня = новая страница: счётчики щита с нуля.
+      if (details.resourceType === 'mainFrame' && details.webContentsId !== undefined) resetCount(details.webContentsId);
       // Чистый вход: запросы страниц входа и их сабресурсов не блокируем и
       // не переписываем — иначе OAuth-редиректы ломаются.
       if (isAuthUrl(details.url) || isAuthUrl(topUrlFor(details))) return callback({});
-      if (blockList.length && matchesBlock(details.url)) return callback({ cancel: true });
+      const { eff } = shieldForRequest(details);
+      const wcId = details.webContentsId;
+      // Тумблер скриптов (посайтово): блокируем загрузку скриптов как Brave Shield.
+      if (!eff.scripts && details.resourceType === 'script') { bumpCount(wcId, 'scripts'); return callback({ cancel: true }); }
+      const isAd = eff.adBlock && (matchesBlock(details.url) || filterMod.matches(engine.adMatcher, details.url));
+      if (isAd) { bumpCount(wcId, 'ads'); return callback({ cancel: true }); }
+      if (eff.trackerBlock && filterMod.matches(engine.trackerMatcher, details.url)) { bumpCount(wcId, 'trackers'); return callback({ cancel: true }); }
       if (stripEnabled && details.resourceType === 'mainFrame' && String(details.method || 'GET').toUpperCase() === 'GET') {
         const cleaned = stripTrackingParams(details.url);
         if (cleaned !== details.url) return callback({ redirectURL: cleaned });
@@ -1441,7 +1511,10 @@ function installPrivacyHeaders(ses) {
       // Referrer и DNT не трогаем (OAuth живёт на кросс-сайтовых редиректах).
       // sec-ch-ua ниже всё равно приводится к UA сессии — это нужно для согласованности.
       const cleanAuth = isAuthUrl(details.url) || isAuthUrl(topUrlFor(details));
-      if (!cleanAuth && get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
+      // Режим кук: посайтово (allow | block3p | blockall), Brave-стиль.
+      const cookieMode = cleanAuth ? 'allow' : shieldForRequest(details).eff.cookieMode;
+      const thirdPartyReq = /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url);
+      if ((cookieMode === 'blockall') || (cookieMode === 'block3p' && thirdPartyReq)) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'cookie') delete headers[key];
         }
@@ -1467,25 +1540,19 @@ function installPrivacyHeaders(ses) {
           }
         }
       }
-      if (!cleanAuth && get('noCookies')) {
-        for (const key of Object.keys(headers)) {
-          if (key.toLowerCase() === 'cookie') delete headers[key];
-        }
-      }
       callback({ requestHeaders: headers });
     });
     ses.webRequest.onHeadersReceived((details, callback) => {
       const headers = { ...(details.responseHeaders || {}) };
       const cleanAuthResp = isAuthUrl(details.url) || isAuthUrl(topUrlFor(details));
-      if (!cleanAuthResp && get('noCookies')) {
+      const cookieMode = cleanAuthResp ? 'allow' : shieldForRequest(details).eff.cookieMode;
+      const thirdPartyResp = /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url);
+      if ((cookieMode === 'blockall') || (cookieMode === 'block3p' && thirdPartyResp)) {
+        let stripped = 0;
         for (const key of Object.keys(headers)) {
-          if (key.toLowerCase() === 'set-cookie') delete headers[key];
+          if (key.toLowerCase() === 'set-cookie') { delete headers[key]; stripped++; }
         }
-      }
-      if (!cleanAuthResp && get('blockThirdPartyCookies') && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
-        for (const key of Object.keys(headers)) {
-          if (key.toLowerCase() === 'set-cookie') delete headers[key];
-        }
+        if (stripped) bumpCount(details.webContentsId, 'cookies');
       }
       callback({ responseHeaders: headers });
     });
@@ -1637,6 +1704,8 @@ if (!gotTheLock) {
     try {
       app.on('web-contents-created', (event, contents) => {
         try { configureSession(contents.session); } catch (e2) {}
+        // Счётчики щита живут по webContentsId: освобождаем при уничтожении вкладки.
+        try { contents.once('destroyed', () => { try { blockedCounts.delete(contents.id); } catch (e2) { /* ignore */ } }); } catch (e2) {}
         // HTTPS-апгрейд для переходов по http-ссылкам (не только для адресной строки).
         try {
           contents.on('will-navigate', (event, targetUrl) => {
@@ -1860,6 +1929,8 @@ ipcMain.handle('browser:get-config', () => {
   platform: process.platform,
   profilePartition: profiles.partitionFor(ACTIVE_PROFILE.id),
   containers: get('containers') || [],
+  shields: get('shields') || {},
+  blockScripts: get('blockScripts') === true,
   profile: { id: ACTIVE_PROFILE.id, name: ACTIVE_PROFILE.name, color: ACTIVE_PROFILE.color },
   };
 });
@@ -1905,6 +1976,8 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.httpsInterstitial !== undefined) set('httpsInterstitial', !!config.httpsInterstitial);
   if (config.oauthCompat !== undefined) set('oauthCompat', !!config.oauthCompat);
   if (config.containers !== undefined) set('containers', containersMod.normalizeContainers(config.containers));
+  if (config.shields !== undefined) set('shields', filterMod.normalizeShields(config.shields));
+  if (config.blockScripts !== undefined) set('blockScripts', !!config.blockScripts);
   if (config.forceHttps !== undefined) set('forceHttps', !!config.forceHttps);
   if (config.homepage !== undefined) set('homepage', config.homepage);
   if (config.searchEnabled !== undefined) set('searchEnabled', !!config.searchEnabled);
@@ -2038,6 +2111,97 @@ ipcMain.handle('browser:open-external', (e, url) => {
     shell.openExternal(url);
   } catch (e2) {
     console.error('[MAIN] Ошибка открытия внешнего URL:', e2.message);
+  }
+});
+
+// --- Щит (Brave Shields-стиль): статистика, посайтовые настройки, списки ---
+function globalShieldCfg() {
+  return {
+    adBlockEnabled: get('adBlockEnabled'),
+    trackerBlockEnabled: get('trackerBlockEnabled'),
+    noCookies: get('noCookies'),
+    blockThirdPartyCookies: get('blockThirdPartyCookies'),
+    forceHttps: get('forceHttps'),
+    blockScripts: get('blockScripts'),
+  };
+}
+ipcMain.handle('shields:get', (e, { origin, wcId } = {}) => {
+  if (!isTrustedShellSender(e)) return { error: 'forbidden' };
+  const o = originOf(origin || '');
+  const shields = get('shields') || {};
+  return {
+    origin: o,
+    effective: filterMod.effectiveShield(globalShieldCfg(), shields, o),
+    site: shields[o] || {},
+    counts: getCounts(wcId),
+    listsDir: filterEngine ? filterEngine.dir : filterListsDir(),
+  };
+});
+ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
+  if (!isTrustedShellSender(e)) return { error: 'forbidden' };
+  const o = originOf(origin || '');
+  if (!o) return { error: 'bad-origin' };
+  const shields = { ...(get('shields') || {}) };
+  const entry = { ...(shields[o] || {}) };
+  if (['adBlock', 'trackerBlock', 'scripts', 'httpsUpgrade', 'fingerprint'].includes(key)) {
+    if (value === null || value === undefined) delete entry[key];
+    else entry[key] = !!value;
+  } else if (key === 'cookieMode') {
+    if (!value || value === 'default') delete entry.cookieMode;
+    else if (filterMod.COOKIE_MODES.includes(value)) entry.cookieMode = value;
+    else return { error: 'bad-value' };
+  } else {
+    return { error: 'bad-key' };
+  }
+  if (Object.keys(entry).length) shields[o] = entry; else delete shields[o];
+  set('shields', shields);
+  return { ok: true, origin: o, site: entry, effective: filterMod.effectiveShield(globalShieldCfg(), shields, o) };
+});
+ipcMain.handle('shields:reset-site', (e, { origin } = {}) => {
+  if (!isTrustedShellSender(e)) return { error: 'forbidden' };
+  const o = originOf(origin || '');
+  if (!o) return { error: 'bad-origin' };
+  const shields = { ...(get('shields') || {}) };
+  delete shields[o];
+  set('shields', shields);
+  return { ok: true, effective: filterMod.effectiveShield(globalShieldCfg(), shields, o), site: {} };
+});
+// Обновление списков фильтров с официальных источников в userData/filter-lists.
+ipcMain.handle('shields:update-lists', async (e) => {
+  if (!isTrustedShellSender(e)) return { error: 'forbidden' };
+  const dir = path.join(app.getPath('userData'), 'filter-lists');
+  const sources = [
+    ['easylist.txt', 'https://easylist.to/easylist/easylist.txt'],
+    ['easyprivacy.txt', 'https://easylist.to/easylist/easyprivacy.txt'],
+  ];
+  const download = (url) => new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: 60000, headers: { 'User-Agent': buildUserAgent(process.platform) } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        download(new URL(res.headers.location, url).href).then(resolve, reject);
+        return;
+      }
+      if (res.statusCode !== 200) { res.resume(); reject(new Error('http-' + res.statusCode)); return; }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+  });
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const sizes = {};
+    for (const [file, url] of sources) {
+      const buf = await download(url);
+      fs.writeFileSync(path.join(dir, file), buf);
+      sizes[file] = buf.length;
+    }
+    loadFilterEngine(true);
+    return { ok: true, dir, sizes, at: Date.now() };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'update-failed' };
   }
 });
 

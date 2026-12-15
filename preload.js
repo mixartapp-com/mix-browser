@@ -183,6 +183,12 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Favicon proxy (main fetch → data: URL, обход CSP img-src) ===
   favicon: (url) => ipcRenderer.invoke('browser:favicon', { url }),
 
+  // === Щит (Brave Shields-стиль): посайтовые настройки и счётчики ===
+  shieldsGet: (origin, wcId) => ipcRenderer.invoke('shields:get', { origin, wcId }),
+  shieldsSet: (origin, key, value) => ipcRenderer.invoke('shields:set', { origin, key, value }),
+  shieldsResetSite: (origin) => ipcRenderer.invoke('shields:reset-site', { origin }),
+  shieldsUpdateLists: () => ipcRenderer.invoke('shields:update-lists'),
+
   // === Разрешения per-site ===
   permissionGet: (origin, permission) => ipcRenderer.invoke('browser:permission-get', { origin, permission }),
   permissionSet: (origin, permission, granted) => ipcRenderer.invoke('browser:permission-set', { origin, permission, granted }),

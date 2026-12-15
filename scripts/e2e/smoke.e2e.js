@@ -52,6 +52,20 @@ ipcMain.handle('browser:app-version', () => ({ version: 'e2e', isPackaged: false
 ipcMain.handle('browser:tor-status', () => ({ available: false, enabled: false, proxy: '' }));
 ipcMain.handle('browser:titlebar-overlay', noop);
 ipcMain.handle('browser:log-error', noop);
+// Щит: заглушка с тем же контрактом, что у main (логика фильтров — в unit-тестах).
+const shieldsStubState = {};
+ipcMain.handle('shields:get', () => ({
+  origin: 'https://e2e.test',
+  effective: { adBlock: true, trackerBlock: true, scripts: true, fingerprint: true, httpsUpgrade: true, cookieMode: 'block3p', cookieModeSite: 'default' },
+  counts: { ads: 3, trackers: 2, cookies: 1, scripts: 0 },
+  site: { ...shieldsStubState },
+}));
+ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
+  shieldsStubState[key] = value;
+  return { ok: true, origin, site: { ...shieldsStubState }, effective: {} };
+});
+ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shieldsStubState)) delete shieldsStubState[k]; return { ok: true, site: {} }; });
+ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
 ipcMain.handle('browser:favicon', () => ({ ok: false }));
 ipcMain.handle('browser:save-window-state', noop);
 
@@ -255,6 +269,34 @@ app.whenReady().then(async () => {
       return { n: n, names: names };
     })()`);
     record('settings: add containers to draft', contUi && contUi.n === 2 && contUi.names === 'Тест,Вторая', contUi);
+    // Щит: панель показывает счётчики, бейдж, тумблеры сохраняют посайтовое решение.
+    const shServer = http.createServer((req, res) => { res.setHeader('content-type', 'text/html; charset=utf-8'); res.end('<!doctype html><title>SH</title>sh'); });
+    await new Promise((r) => shServer.listen(0, '127.0.0.1', r));
+    const shUrl = 'http://127.0.0.1:' + shServer.address().port + '/';
+    const shieldsUi = await js(`(async function(){
+      var id = await newTab('${shUrl}');
+      await new Promise(function(r){ setTimeout(r, 1500); });
+      openShieldsPanel();
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var counts = (document.getElementById('shieldsCounts') || {}).textContent || '';
+      var badge = { hidden: document.getElementById('shieldsCount').hidden, text: document.getElementById('shieldsCount').textContent };
+      document.getElementById('shAdBlock').checked = false;
+      document.getElementById('shAdBlock').dispatchEvent(new Event('change'));
+      document.getElementById('shCookieMode').value = 'blockall';
+      document.getElementById('shCookieMode').dispatchEvent(new Event('change'));
+      await new Promise(function(r){ setTimeout(r, 300); });
+      var origin = new URL(tabs.find(function(x){return x.id===id;}).url).origin;
+      var entry = (config.shields && config.shields[origin]) || {};
+      closeShieldsPanel();
+      closeTab(id);
+      return { counts: counts, badge: badge, adBlock: entry.adBlock, cookieMode: entry.cookieMode, origin: origin };
+    })()`);
+    record('shields panel: counts, badge, per-site toggles',
+      shieldsUi && /реклама: 3/.test(shieldsUi.counts) && shieldsUi.badge.text === '6'
+      && shieldsUi.adBlock === false && shieldsUi.cookieMode === 'blockall',
+      shieldsUi);
+    shServer.closeAllConnections && shServer.closeAllConnections();
+    await new Promise((r) => shServer.close(r));
     await js(`(function(){ config.useWebContentsView = false; closeTab('${wcvTabId}'); })()`);
     record('WebContentsView tab (flag on)', wcv && wcv.title === 'WCV' && wcvGuestH === wcv.rectH && wcv.wcId, { ...wcv, guestH: wcvGuestH });
 
