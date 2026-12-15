@@ -608,6 +608,7 @@ function isShellShortcut(input) {
   if (!ctrl && !alt) {
     if (!shift && (key === 'F3' || key === 'F5' || key === 'F8' || key === 'F12')) return true;
     if (shift && key === 'F3') return true;
+    if (shift && k === 'escape') return true; // диспетчер задач вкладок
   }
   return false;
 }
@@ -2139,6 +2140,37 @@ ipcMain.handle('browser:open-external', (e, url) => {
     shell.openExternal(url);
   } catch (e2) {
     console.error('[MAIN] Ошибка открытия внешнего URL:', e2.message);
+  }
+});
+
+// --- Диспетчер задач вкладок: CPU/память по процессам webContents ---
+ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => {
+  if (!isTrustedShellSender(e)) return { error: 'forbidden' };
+  try {
+    const byPid = new Map();
+    for (const m of app.getAppMetrics()) {
+      byPid.set(m.pid, {
+        pid: m.pid,
+        type: String((m.type && (m.type.split(':')[0] || m.type)) || ''),
+        cpu: Number((m.cpu && m.cpu.percentCPUUsage) || 0),
+        memoryMB: Math.round(((m.memory && m.memory.workingSetSize) || 0) / 1024),
+      });
+    }
+    const byId = {};
+    for (const id of Array.isArray(ids) ? ids : []) {
+      try {
+        const wc = webContents.fromId(Number(id));
+        if (!wc || wc.isDestroyed()) continue;
+        const pid = wc.getOSProcessId();
+        const m = byPid.get(pid);
+        byId[id] = m || { pid, type: 'Tab', cpu: 0, memoryMB: 0 };
+      } catch { /* ignore */ }
+    }
+    let cpu = 0, memoryMB = 0;
+    for (const m of byPid.values()) { cpu += m.cpu; memoryMB += m.memoryMB; }
+    return { byId, total: { cpu: Math.round(cpu * 10) / 10, memoryMB, processes: byPid.size } };
+  } catch (err) {
+    return { error: err && err.message ? err.message : 'metrics-failed' };
   }
 });
 

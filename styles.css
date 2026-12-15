@@ -347,6 +347,22 @@
     .shields-panel .sh-actions { display: flex; gap: 8px; justify-content: flex-end; }
     .shields-panel .sh-status { font-size: 11px; color: var(--text-muted); min-height: 14px; }
 
+    /* Диспетчер задач вкладок */
+    .tm-card { max-width: 720px; width: 94%; }
+    .tm-summary { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
+    .tm-head, .tm-row {
+      display: grid; grid-template-columns: 1fr 90px 90px 130px; gap: 8px; align-items: center;
+      padding: 5px 8px; font-size: 12.5px;
+    }
+    .tm-head { color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: .4px; border-bottom: 1px solid var(--border); }
+    .tm-list { max-height: 52vh; overflow: auto; }
+    .tm-row { border-bottom: 1px solid var(--border); }
+    .tm-row .tm-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tm-row .tm-title small { display: block; color: var(--text-muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; }
+    .tm-row .tm-num { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .tm-row .tm-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .tm-row .tm-actions button { padding: 2px 8px; font-size: 11px; }
+
     .address-clear {
       width: 26px; height: 26px; min-width: 26px; flex-shrink: 0;
       background: transparent; border: 1px solid transparent; border-radius: 8px;

@@ -67,6 +67,10 @@ ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
 });
 ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shieldsStubState)) delete shieldsStubState[k]; return { ok: true, site: {} }; });
 ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
+ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
+  byId: Object.fromEntries((ids || []).map((id) => [id, { pid: id, type: 'Tab', cpu: 1.5, memoryMB: 100 }])),
+  total: { cpu: 3, memoryMB: 200, processes: 2 },
+}));
 ipcMain.handle('browser:favicon', () => ({ ok: false }));
 ipcMain.handle('browser:save-window-state', noop);
 
@@ -317,6 +321,23 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Диспетчер задач: строки по вкладкам, сводка, Shift+Esc открывает/закрывает.
+    const tm = await js(`(async function(){
+      openTaskManager();
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var rows = document.querySelectorAll('#tmList .tm-row').length;
+      var summary = (document.getElementById('tmSummary') || {}).textContent || '';
+      closeTaskManager();
+      var openAfter = document.getElementById('taskManagerModal').classList.contains('open');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', shiftKey: true, bubbles: true, cancelable: true }));
+      await new Promise(function(r){ setTimeout(r, 150); });
+      var openByKey = document.getElementById('taskManagerModal').classList.contains('open');
+      closeTaskManager();
+      var withWc = tabs.filter(function(t){ return !!wcIdOfTab(t); }).length;
+      return { rows: rows, withWc: withWc, tabCount: tabs.length, summary: summary, openAfter: openAfter, openByKey: openByKey };
+    })()`);
+    // Строка на каждую вкладку с живым процессом; сводка и Shift+Esc работают.
+    record('task manager: rows, summary, Shift+Esc', tm && tm.rows === tm.withWc && tm.rows > 0 && /CPU/.test(tm.summary) && !tm.openAfter && tm.openByKey, tm);
     shServer.closeAllConnections && shServer.closeAllConnections();
     await new Promise((r) => shServer.close(r));
     await js(`(function(){ config.useWebContentsView = false; closeTab('${wcvTabId}'); })()`);

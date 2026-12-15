@@ -360,6 +360,10 @@
     const elShieldsReset = document.getElementById('shieldsReset');
     const elShieldsUpdateLists = document.getElementById('shieldsUpdateLists');
     const elShieldsStatus = document.getElementById('shieldsStatus');
+    const elTaskManagerModal = document.getElementById('taskManagerModal');
+    const elTmSummary = document.getElementById('tmSummary');
+    const elTmList = document.getElementById('tmList');
+    const elTmClose = document.getElementById('tmClose');
     const elSplitResizer = document.getElementById('splitResizer');
     const elBtnAppMenu = document.getElementById('btnAppMenu');
     const elAppMenu = document.getElementById('appMenu');
@@ -2844,6 +2848,8 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && !e.shiftKey && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); elAddress.focus(); }
       // Alt+D — фокус в адресную строку (стандарт)
       if (e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); elAddress.focus(); elAddress.select(); }
+      // Shift+Esc — диспетчер задач вкладок (до общего обработчика Escape ниже).
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && e.key === 'Escape') { e.preventDefault(); toggleTaskManager(); return; }
       // Ctrl+T — новая вкладка
       if (e.ctrlKey && !e.shiftKey && (e.key === 'T' || e.key === 't')) { e.preventDefault(); newTab(); }
       // F5 / Ctrl+R — обновить страницу; Ctrl+Shift+R — жёсткая перезагрузка без кэша
@@ -2886,7 +2892,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && !e.shiftKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
       if (e.ctrlKey && e.shiftKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); toggleDownloads(); }
       else if (e.ctrlKey && !e.shiftKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
-      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeShieldsPanel(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); closeTabSearch(); closeAppMenu(); hideHttpsWarning(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
+      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeShieldsPanel(); closeTaskManager(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); closeTabSearch(); closeAppMenu(); hideHttpsWarning(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
     });
 
     // Клик вне панелей закрывает их
@@ -3329,6 +3335,79 @@ elBtnCompressData.addEventListener('click', compressData);
         if (elShieldsPanel && elShieldsPanel.hidden) openShieldsPanel();
         else closeShieldsPanel();
       });
+    }
+
+    // --- Диспетчер задач вкладок (Shift+Esc) ---
+    let tmTimer = null;
+    function taskManagerOpen() { return !!(elTaskManagerModal && elTaskManagerModal.classList.contains('open')); }
+    async function refreshTaskManager() {
+      if (!taskManagerOpen() || !elTmList || !mixApi.processMetrics) return;
+      const list = tabs.map((t) => ({ t, wcId: wcIdOfTab(t) })).filter((x) => x.wcId);
+      let metrics = null;
+      try { metrics = await mixApi.processMetrics(list.map((x) => x.wcId)); } catch (e2) { metrics = null; }
+      if (!taskManagerOpen()) return;
+      const byId = (metrics && metrics.byId) || {};
+      const rows = list.map(({ t, wcId }) => ({ t, m: byId[wcId] || {} }))
+        .sort((a, b) => (b.m.memoryMB || 0) - (a.m.memoryMB || 0));
+      if (elTmSummary) {
+        const tot = (metrics && metrics.total) || {};
+        elTmSummary.textContent = 'Все процессы: CPU ' + (tot.cpu || 0) + '% · память ' + (tot.memoryMB || 0) + ' МБ · ' + (tot.processes || 0) + ' пр.';
+      }
+      elTmList.textContent = '';
+      for (const { t, m } of rows) {
+        const row = document.createElement('div');
+        row.className = 'tm-row';
+        const title = document.createElement('div');
+        title.className = 'tm-title';
+        title.textContent = t.title || 'Новая вкладка';
+        const sub = document.createElement('small');
+        sub.textContent = t.url || '';
+        title.appendChild(sub);
+        const cpu = document.createElement('span');
+        cpu.className = 'tm-num';
+        cpu.textContent = (Math.round((m.cpu || 0) * 10) / 10) + '%';
+        const mem = document.createElement('span');
+        mem.className = 'tm-num';
+        mem.textContent = (m.memoryMB || 0) + ' МБ';
+        const actions = document.createElement('div');
+        actions.className = 'tm-actions';
+        const sleepBtn = document.createElement('button');
+        sleepBtn.type = 'button';
+        sleepBtn.className = 'btn-ghost';
+        sleepBtn.textContent = 'Усыпить';
+        sleepBtn.addEventListener('click', () => { hibernateTab(t, { force: true }); refreshTaskManager(); });
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'btn-ghost';
+        closeBtn.textContent = 'Закрыть';
+        closeBtn.addEventListener('click', () => { closeTab(t.id); refreshTaskManager(); });
+        actions.appendChild(sleepBtn);
+        actions.appendChild(closeBtn);
+        row.appendChild(title);
+        row.appendChild(cpu);
+        row.appendChild(mem);
+        row.appendChild(actions);
+        elTmList.appendChild(row);
+      }
+    }
+    function openTaskManager() {
+      if (!elTaskManagerModal) return;
+      elTaskManagerModal.classList.add('open');
+      refreshTaskManager();
+      if (tmTimer) clearInterval(tmTimer);
+      tmTimer = setInterval(() => {
+        if (!taskManagerOpen()) { clearInterval(tmTimer); tmTimer = null; return; }
+        refreshTaskManager();
+      }, 2000);
+    }
+    function closeTaskManager() {
+      if (elTaskManagerModal) elTaskManagerModal.classList.remove('open');
+      if (tmTimer) { clearInterval(tmTimer); tmTimer = null; }
+    }
+    function toggleTaskManager() { if (taskManagerOpen()) closeTaskManager(); else openTaskManager(); }
+    if (elTmClose) elTmClose.addEventListener('click', closeTaskManager);
+    if (elTaskManagerModal) {
+      elTaskManagerModal.addEventListener('click', (e) => { if (e.target === elTaskManagerModal) closeTaskManager(); });
     }
 
     if (elPageErrorRetry) {

@@ -966,6 +966,17 @@
       <button class="zoom-btn zoom-reset" id="zoomReset" aria-label="Сбросить масштаб до 100%">100%</button>
     </div>
 
+    <!-- Диспетчер задач вкладок (Shift+Esc) -->
+    <div class="modal-backdrop" id="taskManagerModal" role="dialog" aria-modal="true" aria-label="Диспетчер задач">
+      <div class="modal-card tm-card">
+        <h3>Диспетчер задач</h3>
+        <div class="tm-summary" id="tmSummary" aria-live="polite"></div>
+        <div class="tm-head" aria-hidden="true"><span>Вкладка</span><span>Процессор</span><span>Память</span><span></span></div>
+        <div class="tm-list" id="tmList" aria-live="polite"></div>
+        <div class="modal-actions"><button type="button" class="btn" id="tmClose">Закрыть</button></div>
+      </div>
+    </div>
+
     <!-- Щит (Brave Shields-стиль): посайтовые тумблеры и счётчики -->
     <div class="shields-panel" id="shieldsPanel" role="dialog" aria-modal="true" aria-label="Щит для сайта" hidden>
       <div class="sh-header">
