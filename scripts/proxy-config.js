@@ -135,6 +135,18 @@ function buildElectronProxy(cfg) {
   return { mode: 'direct' };
 }
 
+// Аргумент setProxy для изолированной Tor-сессии вкладки: всегда SOCKS5 на
+// Tor-порт, независимо от глобального режима прокси.
+function buildTorProxy(torProxy, bypass) {
+  const parsed = parseHostPort(torProxy) || parseHostPort(DEFAULT_TOR_PROXY);
+  if (!parsed) return { mode: 'direct' };
+  return {
+    mode: 'fixed_servers',
+    proxyRules: 'socks5://' + parsed.host + ':' + parsed.port,
+    proxyBypassRules: sanitizeBypass(bypass),
+  };
+}
+
 // В renderer пароль не отдаём никогда — только флаг наличия.
 function maskProxyForRenderer(cfg, hasPassword) {
   const c = cfg && typeof cfg === 'object' ? cfg : {};
@@ -163,5 +175,6 @@ module.exports = {
   normalizeProxy,
   resolveEffectiveProxy,
   buildElectronProxy,
+  buildTorProxy,
   maskProxyForRenderer,
 };

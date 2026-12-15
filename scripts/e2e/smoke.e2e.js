@@ -270,6 +270,17 @@ app.whenReady().then(async () => {
       return res;
     })()`);
     record('containers isolate storage', contResult && contResult.inA === 'yes' && contResult.inB === null && contResult.contOfA === 'c-work' && contResult.contOfB === null, contResult);
+    // Tor-вкладка: изолированная партиция persist:mix-tor и бейдж на вкладке.
+    const torTab = await js(`(async function(){
+      var id = await newTab('${contUrl}', false, false, null, 'tor');
+      await new Promise(function(r){ setTimeout(r, 1200); });
+      var t = tabs.find(function(x){ return x.id === id; });
+      var el = document.querySelector('.tab[data-tab-id="' + id + '"]');
+      var res = { proxyMode: t.proxyMode, badge: !!(el && el.querySelector('.tor-badge')), containerId: t.containerId || null };
+      closeTab(id);
+      return res;
+    })()`);
+    record('tor tab: isolated session and badge', torTab && torTab.proxyMode === 'tor' && torTab.badge === true && torTab.containerId === null, torTab);
     contServer.closeAllConnections && contServer.closeAllConnections();
     await new Promise((r) => contServer.close(r));
     // Настройки: добавление контейнеров через UI черновика.

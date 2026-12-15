@@ -1503,10 +1503,18 @@ function torProxyEnv() {
   return cfg.mode === 'tor' ? String(cfg.torProxy || '') : '';
 }
 
+// Изолированная партиция Tor-вкладок: у неё всегда Tor-прокси, независимо
+// от глобального режима (вкладка «через Tor» при обычном браузере и наоборот).
+const TOR_TAB_PARTITION = 'persist:mix-tor';
 function applyProxy(ses) {
   if (!ses) return;
   try {
-    ses.setProxy(proxyConfigMod.buildElectronProxy(getProxyConfig())).catch(() => {});
+    const isTorTab = ses === session.fromPartition(TOR_TAB_PARTITION);
+    const cfg = getProxyConfig();
+    const arg = isTorTab
+      ? proxyConfigMod.buildTorProxy(String(cfg.torProxy || get('torProxy') || ''), cfg.bypass)
+      : proxyConfigMod.buildElectronProxy(cfg);
+    ses.setProxy(arg).catch(() => {});
   } catch { /* ignore */ }
 }
 

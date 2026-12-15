@@ -1497,7 +1497,7 @@
       // чтобы её можно было восстановить, включив настройку позже.
       sessionSavePaused = !restoreEnabled && !openOnStart.length;
       startupPageUrl = firstUrl;
-      const firstId = await newTab(firstUrl, false, false, (savedFirstEntry && savedFirstEntry.containerId) || null);
+      const firstId = await newTab(firstUrl, false, false, (savedFirstEntry && savedFirstEntry.containerId) || null, (savedFirstEntry && savedFirstEntry.proxyMode) || null);
       const firstTab = tabs.find((x) => x.id === firstId);
       if (firstTab && savedFirstEntry && savedFirstEntry.groupId && groupById(savedFirstEntry.groupId)) {
         firstTab.groupId = savedFirstEntry.groupId;
@@ -1518,11 +1518,11 @@
           if (!u || isTransientPage(u) || seenExtras.has(u)) continue;
           seenExtras.add(u);
           const gid = saved[i].groupId && groupById(saved[i].groupId) ? saved[i].groupId : null;
-          extras.push({ url: u, groupId: gid, containerId: saved[i].containerId || null });
+          extras.push({ url: u, groupId: gid, containerId: saved[i].containerId || null, proxyMode: saved[i].proxyMode || null });
         }
       }
       for (const item of extras) {
-        const eid = await newTab(item.url, false, false, item.containerId || null);
+        const eid = await newTab(item.url, false, false, item.containerId || null, item.proxyMode || null);
         const et = tabs.find((x) => x.id === eid);
         if (et && item.groupId) et.groupId = item.groupId;
       }
@@ -3894,7 +3894,8 @@ elBtnCompressData.addEventListener('click', compressData);
       return el;
     }
 
-    async function newTab(url = newTabUrl(), tor = false, incognito = false, containerId = null) {
+    // proxyMode: 'tor' → вкладка в изолированной Tor-партиции (свой прокси на вкладку).
+    async function newTab(url = newTabUrl(), tor = false, incognito = false, containerId = null, proxyMode = null) {
       // Открытие ещё одной вкладки — действие пользователя: снова сохраняем сессию.
       if (tabs.length > 0) sessionSavePaused = false;
       // Домашняя страница открывается как встроенная ссылка https://suruuk.ru,
@@ -3904,9 +3905,11 @@ elBtnCompressData.addEventListener('click', compressData);
       // Изолированная сессия на вкладку; incognito без persist; отдельно от shell.
       // Контейнер (если задан и существует) — своя persist-партиция внутри профиля.
       const cid = (!incognito && containerId && containerById(containerId)) ? containerId : null;
+      // Tor-партиция приоритетнее контейнера: у неё в main всегда Tor-прокси.
+      const torTab = !incognito && proxyMode === 'tor';
       const partition = incognito
         ? ('mix-incognito-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
-        : containerPartitionFor(cid);
+        : (torTab ? 'persist:mix-tor' : containerPartitionFor(cid));
       const wv = (!config.legacyWebview && WCV_ENABLED)
         ? await createWcvElement(partition)
         : document.createElement('webview');
@@ -4116,7 +4119,7 @@ elBtnCompressData.addEventListener('click', compressData);
       // вкладке и при старте окна поверх ещё не загрузившегося гостя.
       // Во время загрузки достаточно самого гостя и спиннера на вкладке.
       if (elEmpty) elEmpty.hidden = true;
-      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, containerId: cid, zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
+      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, containerId: cid, proxyMode: torTab ? 'tor' : null, zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
       tabs.push(tab);
       renderTabs();
       setActiveTab(id);
@@ -4158,7 +4161,7 @@ elBtnCompressData.addEventListener('click', compressData);
       const isActive = activeTabId === id;
       const t = tabs[idx];
       if (t.url) {
-        closedTabsStack.push({ url: t.url, title: t.title, tor: t.tor, incognito: !!t.incognito, pinned: !!t.pinned, groupId: t.groupId || null, containerId: t.containerId || null });
+        closedTabsStack.push({ url: t.url, title: t.title, tor: t.tor, incognito: !!t.incognito, pinned: !!t.pinned, groupId: t.groupId || null, containerId: t.containerId || null, proxyMode: t.proxyMode || null });
         if (closedTabsStack.length > 20) closedTabsStack.shift();
       }
       const wasSplit = splitTabId === id;
@@ -4558,6 +4561,7 @@ elBtnCompressData.addEventListener('click', compressData);
         const groupBadge = grp ? `<span class="tab-group-dot" title="${escapeAttr(grp.name)}"></span>` : '';
         const cont = t.containerId ? containerById(t.containerId) : null;
         const containerBadge = cont ? `<span class="tab-container-dot" title="${escapeAttr(cont.name)}"></span>` : '';
+        const torBadge = t.proxyMode === 'tor' ? '<span class="tor-badge" title="Через Tor" aria-hidden="true">🧅</span>' : '';
         const splitBadge = t.id === splitTabId ? '<span class="split-badge" aria-hidden="true" title="Разделённый экран">▥</span>' : '';
         // Favicon вкладки (data: URL из main proxy; CSP img-src data: + safe). Иначе универсальная иконка.
         const faviconHtml = t.favicon
@@ -4568,7 +4572,7 @@ elBtnCompressData.addEventListener('click', compressData);
           ? `<span class="audio-badge" aria-hidden="true" title="${t.muted ? 'Звук приглушён' : 'Воспроизводится'}">${t.muted ? '🔇' : '🔊'}</span>`
           : '';
 
-        div.innerHTML = `${groupBadge}${containerBadge}${pinIcon}${faviconHtml}<span class="tab-title">${titleText}</span>${sleepBadge}${splitBadge}${audioBadge}${incognitoBadge}${pdfBadge}${closeBtn}`;
+        div.innerHTML = `${groupBadge}${containerBadge}${torBadge}${pinIcon}${faviconHtml}<span class="tab-title">${titleText}</span>${sleepBadge}${splitBadge}${audioBadge}${incognitoBadge}${pdfBadge}${closeBtn}`;
         if (grp) {
           const gd = div.querySelector('.tab-group-dot');
           if (gd) gd.style.background = grp.color; // CSSOM, не inline-атрибут
@@ -4712,18 +4716,21 @@ elBtnCompressData.addEventListener('click', compressData);
       box.textContent = '';
       const t = tabs.find(x => x.id === contextMenuTabId);
       const list = containersList();
-      const has = list.length > 0 || !!(t && t.containerId);
-      if (sep) sep.hidden = !has;
-      if (!has) return;
-      const addItem = (label, color, cid) => {
+      if (sep) sep.hidden = !t;
+      if (!t) return;
+      const addItem = (label, color, cid, proxyMode, iconText) => {
         const d = document.createElement('div');
         d.className = 'ctx-item';
         const icon = document.createElement('span');
         icon.className = 'icon';
-        const dot = document.createElement('span');
-        dot.className = 'tab-container-dot';
-        dot.style.background = color || 'transparent';
-        icon.appendChild(dot);
+        if (iconText) {
+          icon.textContent = iconText;
+        } else {
+          const dot = document.createElement('span');
+          dot.className = 'tab-container-dot';
+          dot.style.background = color || 'transparent';
+          icon.appendChild(dot);
+        }
         const lab = document.createElement('span');
         lab.className = 'label';
         lab.textContent = label;
@@ -4731,41 +4738,51 @@ elBtnCompressData.addEventListener('click', compressData);
         d.appendChild(lab);
         d.addEventListener('click', () => {
           elTabContextMenu.classList.remove('open');
-          if (t) newTab(t.url, t.tor, t.incognito, cid);
+          newTab(t.url, t.tor, t.incognito, cid, proxyMode);
         });
         box.appendChild(d);
       };
-      if (t && t.containerId) addItem('Без контейнера', 'transparent', null);
+      if (t.containerId) addItem('Без контейнера', 'transparent', null);
       for (const c of list) {
-        if (t && t.containerId === c.id) continue;
+        if (t.containerId === c.id) continue;
         addItem(c.name, c.color, c.id);
       }
+      // Прокси на вкладку: Tor-изолированная сессия или обычная.
+      if (t.proxyMode === 'tor') addItem('Открыть без Tor', null, null, null, '🌐');
+      else addItem('Открыть через Tor', null, null, 'tor', '🧅');
     }
 
-    // Меню кнопки «+» по правому клику: обычная вкладка или в контейнере.
+    // Меню кнопки «+» по правому клику: обычная/Tor-вкладка или в контейнере.
     function showNewTabContainerMenu(e) {
       const list = containersList();
-      if (!list.length) return;
       elWvMenu.innerHTML = '';
-      const addItem = (label, color, cid) => {
+      const addItem = (label, color, cid, proxyMode, iconText) => {
         const d = document.createElement('div');
         d.className = 'wv-menu-item';
         d.setAttribute('role', 'menuitem');
         const icon = document.createElement('span');
         icon.className = 'wv-menu-icon';
-        const dot = document.createElement('span');
-        dot.className = 'tab-container-dot';
-        dot.style.background = color || 'transparent';
-        icon.appendChild(dot);
+        if (iconText) {
+          icon.textContent = iconText;
+        } else {
+          const dot = document.createElement('span');
+          dot.className = 'tab-container-dot';
+          dot.style.background = color || 'transparent';
+          icon.appendChild(dot);
+        }
         const lab = document.createElement('span');
         lab.textContent = label;
         d.appendChild(icon);
         d.appendChild(lab);
-        d.addEventListener('click', () => { closeWvMenu(); newTab(undefined, false, false, cid); });
+        d.addEventListener('click', () => { closeWvMenu(); newTab(undefined, false, false, cid, proxyMode); });
         elWvMenu.appendChild(d);
       };
       addItem('Новая обычная вкладка', 'transparent', null);
       for (const c of list) addItem(c.name, c.color, c.id);
+      const sep = document.createElement('div');
+      sep.className = 'wv-menu-sep';
+      elWvMenu.appendChild(sep);
+      addItem('Новая Tor-вкладка', null, null, 'tor', '🧅');
       elWvMenu.classList.add('open');
       const w = elWvMenu.offsetWidth || 220;
       const h = elWvMenu.offsetHeight || 160;
@@ -4943,7 +4960,7 @@ elBtnCompressData.addEventListener('click', compressData);
     let startupPageUrl = '';
     async function sendSessionState() {
       try {
-        await mixApi.sessionSave(tabs.map(t => ({ url: t.url, title: t.title, isPinned: !!t.pinned, incognito: !!t.incognito, groupId: t.groupId || null, containerId: t.containerId || null })));
+        await mixApi.sessionSave(tabs.map(t => ({ url: t.url, title: t.title, isPinned: !!t.pinned, incognito: !!t.incognito, groupId: t.groupId || null, containerId: t.containerId || null, proxyMode: t.proxyMode || null })));
       } catch {}
     }
     function saveSessionState() {
@@ -4954,7 +4971,7 @@ elBtnCompressData.addEventListener('click', compressData);
     async function restoreClosedTab() {
       const tab = closedTabsStack.pop();
       if (!tab) return;
-      const id = await newTab(tab.url, tab.tor, !!tab.incognito, tab.containerId || null);
+      const id = await newTab(tab.url, tab.tor, !!tab.incognito, tab.containerId || null, tab.proxyMode || null);
       const t = tabs.find((x) => x.id === id);
       if (t) { if (tab.pinned) t.pinned = true; renderTabs(); saveSessionState(); }
     }

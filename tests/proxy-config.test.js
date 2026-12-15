@@ -81,6 +81,14 @@ test('proxy: buildElectronProxy for each mode', () => {
   );
 });
 
+test('proxy: buildTorProxy always targets Tor SOCKS5 for isolated tab', () => {
+  assert.deepEqual(px.buildTorProxy('127.0.0.1:9150', '<local>'),
+    { mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:9150', proxyBypassRules: '<local>' });
+  assert.deepEqual(px.buildTorProxy('junk', undefined),
+    { mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:9050', proxyBypassRules: '<local>' });
+  assert.equal(px.buildTorProxy('10.0.0.5:9050', 'localhost').proxyRules, 'socks5://10.0.0.5:9050');
+});
+
 test('proxy: buildElectronProxy falls back to direct for invalid tor/custom', () => {
   assert.deepEqual(px.buildElectronProxy(px.normalizeProxy({ mode: 'tor', torProxy: 'junk' })), { mode: 'direct' });
   assert.deepEqual(px.buildElectronProxy(px.normalizeProxy({ mode: 'custom', host: '', port: 0 })), { mode: 'direct' });
