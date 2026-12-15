@@ -38,7 +38,8 @@ ipcMain.handle('browser:get-config', () => ({
   searchSuggest: false, extensions: [], domain: { enabled: false, url: '' }, platform: 'win32',
   dnsOverHttps: 'none', noCookies: false, dnt: true, anonymizeIP: true,
 }));
-ipcMain.handle('browser:set-config', noop);
+let lastSetConfig = null;
+ipcMain.handle('browser:set-config', (e, cfg) => { lastSetConfig = cfg; return { ok: true }; });
 ipcMain.handle('browser:session-get', () => ({ tabs: [] }));
 ipcMain.handle('browser:session-save', noop);
 ipcMain.handle('browser:history-add', noop);
@@ -56,7 +57,7 @@ ipcMain.handle('browser:log-error', noop);
 const shieldsStubState = {};
 ipcMain.handle('shields:get', () => ({
   origin: 'https://e2e.test',
-  effective: { adBlock: true, trackerBlock: true, scripts: true, fingerprint: true, httpsUpgrade: true, cookieMode: 'block3p', cookieModeSite: 'default' },
+  effective: { adBlock: true, trackerBlock: true, scripts: true, fingerprint: true, httpsUpgrade: true, aggressive: false, cookieMode: 'block3p', cookieModeSite: 'default' },
   counts: { ads: 3, trackers: 2, cookies: 1, scripts: 0 },
   site: { ...shieldsStubState },
 }));
@@ -284,17 +285,38 @@ app.whenReady().then(async () => {
       document.getElementById('shAdBlock').dispatchEvent(new Event('change'));
       document.getElementById('shCookieMode').value = 'blockall';
       document.getElementById('shCookieMode').dispatchEvent(new Event('change'));
+      document.getElementById('shAggressive').checked = true;
+      document.getElementById('shAggressive').dispatchEvent(new Event('change'));
       await new Promise(function(r){ setTimeout(r, 300); });
       var origin = new URL(tabs.find(function(x){return x.id===id;}).url).origin;
       var entry = (config.shields && config.shields[origin]) || {};
       closeShieldsPanel();
       closeTab(id);
-      return { counts: counts, badge: badge, adBlock: entry.adBlock, cookieMode: entry.cookieMode, origin: origin };
+      return { counts: counts, badge: badge, adBlock: entry.adBlock, cookieMode: entry.cookieMode, aggressive: entry.aggressive, origin: origin };
     })()`);
     record('shields panel: counts, badge, per-site toggles',
       shieldsUi && /реклама: 3/.test(shieldsUi.counts) && shieldsUi.badge.text === '6'
-      && shieldsUi.adBlock === false && shieldsUi.cookieMode === 'blockall',
+      && shieldsUi.adBlock === false && shieldsUi.cookieMode === 'blockall' && shieldsUi.aggressive === true,
       shieldsUi);
+    // Пикер элемента: селектор для #address и вложенного элемента.
+    const pickerSel = await js(`(function(){
+      if (!window.mixPicker) return { api: false };
+      return {
+        api: true,
+        byId: window.mixPicker.selectorFor(document.getElementById('address')),
+        nested: window.mixPicker.selectorFor(document.querySelector('.empty h2')),
+      };
+    })()`);
+    record('element picker selector', pickerSel && pickerSel.byId === '#address'
+      && /#webviewWrap/.test(pickerSel.nested || '') && /h2$/.test(pickerSel.nested || ''), pickerSel);
+    // Пользовательские фильтры: сохраняются через настройки в main.
+    await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('cfgUserFilters').value = '||e2e-ads.test^';
+      await saveSettings();
+    })()`);
+    record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
     shServer.closeAllConnections && shServer.closeAllConnections();
     await new Promise((r) => shServer.close(r));
     await js(`(function(){ config.useWebContentsView = false; closeTab('${wcvTabId}'); })()`);

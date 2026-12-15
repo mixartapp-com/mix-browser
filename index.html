@@ -773,6 +773,11 @@
         </div>
         <small class="si-17">Отдельные сессии с куками: несколько входов в одни сервисы одновременно, без переключения профиля. Вкладка в контейнере — из меню кнопки «+» (правый клик) или меню вкладки.</small>
       </div>
+      <div class="section-title" id="sec-userfilters">Пользовательские фильтры</div>
+      <div class="setting si-14">
+        <label>Свои правила блокировки<small>Синтаксис Adblock Plus: ||ads.example.com^, ##.banner, @@исключение. Применяются вместе с EasyList.</small></label>
+        <textarea id="cfgUserFilters" rows="6" placeholder="||ads.example.com^" spellcheck="false"></textarea>
+      </div>
       <div class="section-title" id="sec-sync">Синхронизация профиля</div>
       <div class="setting si-18">
         <label class="si-19">Папка синхронизации<small>Общая папка (OneDrive, Диск, Dropbox, сетевая) для переноса профиля</small></label>
@@ -973,6 +978,7 @@
       <label class="sh-row"><span>Блокировка скриптов<small>Ломает часть сайтов</small></span><span class="toggle"><input type="checkbox" id="shScripts"/><span class="slider"></span></span></label>
       <label class="sh-row"><span>Фингерпринт-защита</span><span class="toggle"><input type="checkbox" id="shFingerprint"/><span class="slider"></span></span></label>
       <label class="sh-row"><span>HTTPS-апгрейд</span><span class="toggle"><input type="checkbox" id="shHttpsUpgrade"/><span class="slider"></span></span></label>
+      <label class="sh-row"><span>Агрессивный режим<small>Сторонние ping/CSP-репорты, чистка меток везде</small></span><span class="toggle"><input type="checkbox" id="shAggressive"/><span class="slider"></span></span></label>
       <label class="sh-row"><span>Куки</span>
         <select id="shCookieMode" aria-label="Режим кук для сайта">
           <option value="default">По настройкам браузера</option>
@@ -982,6 +988,7 @@
         </select>
       </label>
       <div class="sh-actions">
+        <button type="button" class="btn-ghost" id="shieldsPickElement">Заблокировать элемент</button>
         <button type="button" class="btn-ghost" id="shieldsReset">Сбросить для сайта</button>
         <button type="button" class="btn-ghost" id="shieldsUpdateLists">Обновить списки</button>
       </div>

@@ -339,8 +339,12 @@ const CONFIG_DEFAULTS = {
   extensions: [],
   // Контейнеры вкладок: [{id, name, color}] — изолированные партиции внутри профиля.
   containers: [],
-  // Щит: посайтовые перекрытия глобальных тумблеров (origin → {adBlock, trackerBlock, cookieMode, scripts, httpsUpgrade, fingerprint}).
+  // Щит: посайтовые перекрытия глобальных тумблеров (origin → {adBlock, trackerBlock, cookieMode, scripts, httpsUpgrade, fingerprint, aggressive}).
   shields: {},
+  // Агрессивный режим щита по умолчанию (посайтово перекрывается).
+  aggressiveMode: false,
+  // Пользовательские фильтры (ABP-синтаксис) в дополнение к EasyList.
+  userFilters: '',
   windowState: { maximized: false, width: 1280, height: 850 },
 };
 
@@ -1369,7 +1373,8 @@ function loadFilterEngine(force) {
   const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
   const adList = read('easylist.txt');
   const trackerList = read('easyprivacy.txt');
-  const adMatcher = filterMod.compile([adList]);
+  const userFilters = filterMod.normalizeUserFilters(get('userFilters') || '');
+  const adMatcher = filterMod.compile([adList, userFilters]);
   const trackerMatcher = filterMod.compile([trackerList]);
   filterEngine = { adMatcher, trackerMatcher, dir, loadedAt: Date.now() };
   console.log('[SHIELDS] Списки загружены из', dir, '| ad-правил:', adMatcher.stats.hostRules, '| tracker-правил:', trackerMatcher.stats.hostRules);
@@ -1408,6 +1413,7 @@ function shieldForRequest(details) {
     blockThirdPartyCookies: get('blockThirdPartyCookies'),
     forceHttps: get('forceHttps'),
     blockScripts: get('blockScripts'),
+    aggressiveMode: get('aggressiveMode'),
   };
   return { origin, eff: filterMod.effectiveShield(globalCfg, get('shields') || {}, origin) };
 }
@@ -1427,8 +1433,10 @@ function setupWebRequestFilter(ses) {
   configuredFilterState.set(ses, signature);
 
   const matchesBlock = createBlockMatcher(blockList);
-  const engine = loadFilterEngine();
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, callback) => {
+    // Движок читаем на каждый запрос (внутри — кэш): обновление списков или
+    // пользовательских фильтров применяется без пересоздания слушателя.
+    const engine = loadFilterEngine();
     try {
       // Новая навигация верхнего уровня = новая страница: счётчики щита с нуля.
       if (details.resourceType === 'mainFrame' && details.webContentsId !== undefined) resetCount(details.webContentsId);
@@ -1442,6 +1450,19 @@ function setupWebRequestFilter(ses) {
       const isAd = eff.adBlock && (matchesBlock(details.url) || filterMod.matches(engine.adMatcher, details.url));
       if (isAd) { bumpCount(wcId, 'ads'); return callback({ cancel: true }); }
       if (eff.trackerBlock && filterMod.matches(engine.trackerMatcher, details.url)) { bumpCount(wcId, 'trackers'); return callback({ cancel: true }); }
+      // Агрессивный режим: режем сторонние ping/beacon и CSP-репорты (слежка
+      // «мимо» обычной блокировки) и чистим рекламные метки во ВСЕХ запросах.
+      if (eff.aggressive) {
+        if ((details.resourceType === 'ping' || details.resourceType === 'cspReport')
+          && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
+          bumpCount(wcId, 'trackers');
+          return callback({ cancel: true });
+        }
+        if (/^https?:/i.test(details.url || '') && String(details.method || 'GET').toUpperCase() === 'GET') {
+          const cleanedAgg = stripTrackingParams(details.url);
+          if (cleanedAgg !== details.url) return callback({ redirectURL: cleanedAgg });
+        }
+      }
       if (stripEnabled && details.resourceType === 'mainFrame' && String(details.method || 'GET').toUpperCase() === 'GET') {
         const cleaned = stripTrackingParams(details.url);
         if (cleaned !== details.url) return callback({ redirectURL: cleaned });
@@ -1931,6 +1952,8 @@ ipcMain.handle('browser:get-config', () => {
   containers: get('containers') || [],
   shields: get('shields') || {},
   blockScripts: get('blockScripts') === true,
+  aggressiveMode: get('aggressiveMode') === true,
+  userFilters: get('userFilters') || '',
   profile: { id: ACTIVE_PROFILE.id, name: ACTIVE_PROFILE.name, color: ACTIVE_PROFILE.color },
   };
 });
@@ -1978,6 +2001,11 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.containers !== undefined) set('containers', containersMod.normalizeContainers(config.containers));
   if (config.shields !== undefined) set('shields', filterMod.normalizeShields(config.shields));
   if (config.blockScripts !== undefined) set('blockScripts', !!config.blockScripts);
+  if (config.aggressiveMode !== undefined) set('aggressiveMode', !!config.aggressiveMode);
+  if (config.userFilters !== undefined) {
+    set('userFilters', filterMod.normalizeUserFilters(config.userFilters));
+    filterEngine = null; // пересобрать движок с новыми правилами
+  }
   if (config.forceHttps !== undefined) set('forceHttps', !!config.forceHttps);
   if (config.homepage !== undefined) set('homepage', config.homepage);
   if (config.searchEnabled !== undefined) set('searchEnabled', !!config.searchEnabled);
@@ -2143,7 +2171,7 @@ ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
   if (!o) return { error: 'bad-origin' };
   const shields = { ...(get('shields') || {}) };
   const entry = { ...(shields[o] || {}) };
-  if (['adBlock', 'trackerBlock', 'scripts', 'httpsUpgrade', 'fingerprint'].includes(key)) {
+  if (['adBlock', 'trackerBlock', 'scripts', 'httpsUpgrade', 'fingerprint', 'aggressive'].includes(key)) {
     if (value === null || value === undefined) delete entry[key];
     else entry[key] = !!value;
   } else if (key === 'cookieMode') {

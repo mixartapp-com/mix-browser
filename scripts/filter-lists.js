@@ -199,6 +199,16 @@ function cosmeticCss(compiled, url, maxChars = 180000) {
   return css;
 }
 
+// Пользовательские фильтры (ABP-синтаксис, как в uBlock/Brave): нормализуем
+// текст, режем размер, выкидываем пустые строки-комментарии не трогаем.
+const MAX_USER_FILTERS_CHARS = 200000;
+function normalizeUserFilters(text) {
+  const s = String(text == null ? '' : text);
+  if (!s) return '';
+  const lines = s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.join('\n').slice(0, MAX_USER_FILTERS_CHARS);
+}
+
 // --- Посайтовые настройки щита (хранятся в config.shields по origin) ---
 const SHIELD_DEFAULTS = {
   adBlock: true,
@@ -207,13 +217,14 @@ const SHIELD_DEFAULTS = {
   scripts: true,
   httpsUpgrade: true,
   fingerprint: true,
+  aggressive: false,
 };
 const COOKIE_MODES = ['default', 'allow', 'block3p', 'blockall'];
 
 function normalizeShieldEntry(entry) {
   const out = {};
   if (!entry || typeof entry !== 'object') return out;
-  for (const key of ['adBlock', 'trackerBlock', 'scripts', 'httpsUpgrade', 'fingerprint']) {
+  for (const key of ['adBlock', 'trackerBlock', 'scripts', 'httpsUpgrade', 'fingerprint', 'aggressive']) {
     if (typeof entry[key] === 'boolean') out[key] = entry[key];
   }
   if (COOKIE_MODES.includes(entry.cookieMode)) out.cookieMode = entry.cookieMode;
@@ -248,11 +259,12 @@ function effectiveShield(globalCfg, shields, origin) {
     scripts: site.scripts !== undefined ? site.scripts : g.blockScripts === true,
     httpsUpgrade: site.httpsUpgrade !== undefined ? site.httpsUpgrade : g.forceHttps !== false,
     fingerprint: site.fingerprint !== undefined ? site.fingerprint : true,
+    aggressive: site.aggressive !== undefined ? site.aggressive : g.aggressiveMode === true,
   };
 }
 
 module.exports = {
   parseText, compile, matches, cosmeticCss, suffixList,
-  normalizeShields, normalizeShieldEntry, effectiveShield,
-  SHIELD_DEFAULTS, COOKIE_MODES,
+  normalizeShields, normalizeShieldEntry, effectiveShield, normalizeUserFilters,
+  SHIELD_DEFAULTS, COOKIE_MODES, MAX_USER_FILTERS_CHARS,
 };

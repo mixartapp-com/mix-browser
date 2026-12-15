@@ -173,6 +173,7 @@
     const elCfgHttpsInterstitial = document.getElementById('cfgHttpsInterstitial');
     const elCfgSpoofUA = document.getElementById('cfgSpoofUA');
     const elCfgOauthCompat = document.getElementById('cfgOauthCompat');
+    const elCfgUserFilters = document.getElementById('cfgUserFilters');
     const elCfgContainersList = document.getElementById('cfgContainersList');
     const elCfgContainerName = document.getElementById('cfgContainerName');
     const elCfgContainerColor = document.getElementById('cfgContainerColor');
@@ -353,7 +354,9 @@
     const elShScripts = document.getElementById('shScripts');
     const elShFingerprint = document.getElementById('shFingerprint');
     const elShHttpsUpgrade = document.getElementById('shHttpsUpgrade');
+    const elShAggressive = document.getElementById('shAggressive');
     const elShCookieMode = document.getElementById('shCookieMode');
+    const elShieldsPickElement = document.getElementById('shieldsPickElement');
     const elShieldsReset = document.getElementById('shieldsReset');
     const elShieldsUpdateLists = document.getElementById('shieldsUpdateLists');
     const elShieldsStatus = document.getElementById('shieldsStatus');
@@ -3134,6 +3137,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elShScripts) elShScripts.checked = eff.scripts !== false;
       if (elShFingerprint) elShFingerprint.checked = eff.fingerprint !== false;
       if (elShHttpsUpgrade) elShHttpsUpgrade.checked = eff.httpsUpgrade !== false;
+      if (elShAggressive) elShAggressive.checked = eff.aggressive === true;
       if (elShCookieMode) elShCookieMode.value = eff.cookieModeSite || 'default';
     }
     function refreshShieldsBadge() {
@@ -3200,6 +3204,98 @@ elBtnCompressData.addEventListener('click', compressData);
     shieldToggle(elShScripts, 'scripts');
     shieldToggle(elShFingerprint, 'fingerprint');
     shieldToggle(elShHttpsUpgrade, 'httpsUpgrade');
+    shieldToggle(elShAggressive, 'aggressive');
+
+    // --- «Заблокировать элемент»: пикер в гостевой странице ---
+    // Строит короткий CSS-селектор для элемента (#id, .класс, путь с nth-of-type).
+    function mixSelectorFor(el) {
+      if (!el || el.nodeType !== 1) return '';
+      const parts = [];
+      let cur = el;
+      let depth = 0;
+      while (cur && cur.nodeType === 1 && cur !== document.documentElement && depth < 4) {
+        if (cur.id && /^[A-Za-z][\w-]*$/.test(cur.id)) { parts.unshift('#' + cur.id); break; }
+        const tag = cur.tagName.toLowerCase();
+        const cls = Array.prototype.slice.call(cur.classList || [])
+          .filter((c) => /^[A-Za-z_-][\w-]*$/.test(c)).slice(0, 2);
+        let seg = tag + (cls.length ? '.' + cls.join('.') : '');
+        const parent = cur.parentElement;
+        if (parent) {
+          const same = Array.prototype.filter.call(parent.children, (s) => s.tagName === cur.tagName);
+          if (same.length > 1) seg += ':nth-of-type(' + (same.indexOf(cur) + 1) + ')';
+        }
+        parts.unshift(seg);
+        cur = parent;
+        depth++;
+      }
+      return parts.join(' > ');
+    }
+    try { window.mixPicker = { selectorFor: mixSelectorFor }; } catch (e2) { /* ignore */ }
+
+    function pickerScript() {
+      return `(function(){
+  var selectorFor = (${mixSelectorFor.toString()});
+  return new Promise(function (resolve) {
+    if (window.__mixPicker) return resolve(null);
+    window.__mixPicker = true;
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border:2px solid #f59e0b;background:rgba(245,158,11,.15);border-radius:3px;';
+    var tip = document.createElement('div');
+    tip.textContent = 'Нажмите на элемент, чтобы заблокировать. Esc — отмена.';
+    tip.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483647;pointer-events:none;background:#111;color:#fff;font:12px sans-serif;padding:6px 10px;border-radius:6px;';
+    document.documentElement.appendChild(box);
+    document.documentElement.appendChild(tip);
+    function cleanup() {
+      try { box.remove(); tip.remove(); } catch (e) {}
+      window.__mixPicker = false;
+      document.removeEventListener('mousemove', onMove, true);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('keydown', onKey, true);
+    }
+    function onMove(e) {
+      var el = document.elementFromPoint(e.clientX, e.clientY);
+      if (!el || el === box || el === tip) return;
+      var r = el.getBoundingClientRect();
+      box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+      box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+      window.__mixPickerEl = el;
+    }
+    function onClick(e) {
+      e.preventDefault(); e.stopPropagation();
+      var el = window.__mixPickerEl;
+      var sel = el ? selectorFor(el) : '';
+      cleanup();
+      resolve(sel || null);
+    }
+    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); cleanup(); resolve(null); } }
+    document.addEventListener('mousemove', onMove, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKey, true);
+  });
+})();`;
+    }
+    if (elShieldsPickElement) {
+      elShieldsPickElement.addEventListener('click', async () => {
+        closeShieldsPanel();
+        const t = curTab();
+        if (!t || !t.webview || typeof t.webview.executeJavaScript !== 'function') return;
+        const origin = originOfUrl(t.url);
+        if (!origin) return;
+        let selector = null;
+        try { selector = await t.webview.executeJavaScript(pickerScript(), true); } catch (e2) { selector = null; }
+        if (!selector) return;
+        let host = '';
+        try { host = new URL(origin).hostname; } catch (e2) { return; }
+        const rule = host + '##' + selector;
+        const current = String((config && config.userFilters) || '');
+        const next = (current.trim() ? current.trim() + '\n' : '') + rule;
+        config.userFilters = next;
+        if (elCfgUserFilters) elCfgUserFilters.value = next;
+        try { await mixApi.setConfig({ userFilters: next }); } catch (e2) { /* ignore */ }
+        try { t.webview.insertCSS(selector + ' { display: none !important; }'); } catch (e2) { /* ignore */ }
+        showShotToast('🛡 Элемент заблокирован');
+      });
+    }
     if (elShCookieMode) {
       elShCookieMode.addEventListener('change', () => {
         const t = curTab();
@@ -5518,6 +5614,7 @@ elBtnCompressData.addEventListener('click', compressData);
 
       if (elCfgDockPanels) elCfgDockPanels.checked = config.dockPanels === true;
       elCfgDomainUrl.value = (config.domain && config.domain.url) || '';
+      if (elCfgUserFilters) elCfgUserFilters.value = config.userFilters || '';
       elCfgZenMode.checked = config.zenMode === true;
       elCfgDnsDoH.value = config.dnsOverHttps || 'none';
       renderExtensions().catch(() => {});
@@ -5573,6 +5670,7 @@ elBtnCompressData.addEventListener('click', compressData);
         spoofUserAgent: elCfgSpoofUA ? elCfgSpoofUA.checked : true,
         oauthCompat: elCfgOauthCompat ? elCfgOauthCompat.checked : false,
         containers: containersDraft,
+        userFilters: elCfgUserFilters ? elCfgUserFilters.value : '',
         dnt: elCfgDnt.checked,
         anonymizeIP: elCfgAnonymizeIP.checked,
         privacyProfile: elCfgPrivacyProfile ? elCfgPrivacyProfile.value : 'custom',

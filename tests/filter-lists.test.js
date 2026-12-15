@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   parseText, compile, matches, cosmeticCss, suffixList,
-  normalizeShields, effectiveShield,
+  normalizeShields, effectiveShield, normalizeUserFilters,
 } = require('../scripts/filter-lists');
 
 const LIST = [
@@ -99,6 +99,25 @@ test('filter-lists: effectiveShield merges site over global', () => {
   const c = effectiveShield({ noCookies: true }, {}, 'https://c.test');
   assert.equal(c.cookieMode, 'blockall');
   assert.equal(c.scripts, false);
+});
+
+test('filter-lists: aggressive mode is a per-site override with global default', () => {
+  assert.equal(effectiveShield({}, {}, 'https://a.test').aggressive, false);
+  assert.equal(effectiveShield({ aggressiveMode: true }, {}, 'https://a.test').aggressive, true);
+  assert.equal(effectiveShield({ aggressiveMode: true }, { 'https://a.test': { aggressive: false } }, 'https://a.test').aggressive, false);
+  const norm = normalizeShields({ 'https://a.test': { aggressive: true } });
+  assert.deepEqual(norm, { 'https://a.test': { aggressive: true } });
+});
+
+test('filter-lists: user filters compile with the engine', () => {
+  const text = normalizeUserFilters('  ! my rule\n||my-ads.test^\n\n##.my-banner   \n');
+  assert.equal(text, '! my rule\n||my-ads.test^\n##.my-banner');
+  const c = compile(['||ads.example.com^', text]);
+  assert.equal(matches(c, 'https://my-ads.test/x.js'), true);
+  assert.equal(matches(c, 'https://ads.example.com/x.js'), true);
+  assert.ok(cosmeticCss(c, 'https://any.test/').includes('.my-banner'));
+  assert.equal(normalizeUserFilters(null), '');
+  assert.ok(normalizeUserFilters('x'.repeat(300000)).length <= 200000);
 });
 
 test('filter-lists: real bundled lists compile to a substantial matcher', () => {
