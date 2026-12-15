@@ -347,6 +347,13 @@
     .shields-panel .sh-actions { display: flex; gap: 8px; justify-content: flex-end; }
     .shields-panel .sh-status { font-size: 11px; color: var(--text-muted); min-height: 14px; }
 
+    /* Редактор скриншотов */
+    .se-card { max-width: 1000px; width: 96%; }
+    .se-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+    .se-tools .se-tool.active { outline: 2px solid var(--accent); color: var(--text); }
+    .se-canvas-wrap { max-height: 60vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: #0b1220; }
+    .se-canvas-wrap canvas { display: block; max-width: 100%; cursor: crosshair; }
+
     /* Дашборд аналитики в настройках */
     .an-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
     .an-card { padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }

@@ -67,6 +67,11 @@ ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
 });
 ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shieldsStubState)) delete shieldsStubState[k]; return { ok: true, site: {} }; });
 ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
+let lastShotSave = null;
+ipcMain.handle('browser:save-screenshot', (e, { dataUrl, copyOnly } = {}) => {
+  lastShotSave = { len: String(dataUrl || '').length, copyOnly: !!copyOnly };
+  return { ok: true, fileName: 'e2e.png' };
+});
 ipcMain.handle('browser:analytics', () => ({
   search: { totalSearches: 42, uniqueQueries: 10, emptyResultsCount: 3, lastUpdated: Date.now() },
   topQueries: [{ query: 'кот', count: 5 }, { query: 'пёс', count: 2 }],
@@ -329,6 +334,23 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Редактор скриншотов: открыть, добавить пометку, сохранить.
+    const se = await js(`(async function(){
+      var png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+      window.mixShotEditor.open(png);
+      await new Promise(function(r){ setTimeout(r, 400); });
+      window.mixShotEditor.addShape({ tool: 'rect', a: { x: 0, y: 0 }, b: { x: 1, y: 1 }, color: '#f00' });
+      var shapes = window.mixShotEditor.shapes();
+      var out = window.mixShotEditor.png();
+      document.getElementById('seSave').click();
+      await new Promise(function(r){ setTimeout(r, 300); });
+      var openAfter = document.getElementById('shotEditorModal').classList.contains('open');
+      window.mixShotEditor.close();
+      return { shapes: shapes, pngPrefix: out.slice(0, 15), openAfter: openAfter };
+    })()`);
+    record('screenshot editor: open, annotate, save',
+      se && se.shapes === 1 && se.pngPrefix === 'data:image/png;' && se.openAfter === false && lastShotSave && lastShotSave.len > 100,
+      { ...se, saved: lastShotSave });
     // Аналитика: карточки, бар-чарт топ-запросов, суммарно заблокировано щитом.
     const an = await js(`(async function(){
       elModal.classList.add('open');

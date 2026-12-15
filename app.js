@@ -544,6 +544,13 @@
     const elFindCaseBtn = document.getElementById('findCaseBtn');
     const elBtnShot = document.getElementById('btnShot');
     const elBtnShotArea = document.getElementById('btnShotArea');
+    const elShotEditorModal = document.getElementById('shotEditorModal');
+    const elSeCanvas = document.getElementById('seCanvas');
+    const elSeColor = document.getElementById('seColor');
+    const elSeUndo = document.getElementById('seUndo');
+    const elSeCopy = document.getElementById('seCopy');
+    const elSeSave = document.getElementById('seSave');
+    const elSeCancel = document.getElementById('seCancel');
     const elShotToast = document.getElementById('shotToast');
     const elIeStatus = document.getElementById('ieStatus');
     const elShortcutsPanel = document.getElementById('shortcutsPanel');
@@ -641,6 +648,22 @@
       elShotToast.classList.add('show');
       setTimeout(() => elShotToast.classList.remove('show'), 3200);
     }
+    // Полный кадр вкладки как data: URL (для редактора; без уменьшения).
+    async function captureActiveTabDataUrl(rect) {
+      const t = curTab();
+      if (!t || !t.webview) return '';
+      const wv = t.webview;
+      const wcvId = wv.dataset && wv.dataset.wcvId;
+      if (wcvId && mixApi.wcv && mixApi.wcv.capture) {
+        const r = await mixApi.wcv.capture(wcvId, rect || null, 0);
+        return r && r.dataUrl ? r.dataUrl : '';
+      }
+      if (typeof wv.capturePage === 'function') {
+        const img = await wv.capturePage(rect);
+        return img && typeof img.toDataURL === 'function' ? img.toDataURL() : '';
+      }
+      return '';
+    }
     function onShot(area) {
       const t = activeTabId ? tabs.find((x) => x.id === activeTabId) : null;
       const wv = t && t.webview;
@@ -652,13 +675,204 @@
           rect = { x: 0, y: 0, width: Math.max(1, Math.round(r.width)), height: Math.max(1, Math.round(r.height)) };
         }
       }
-      mixApi.screenshot(wv.getWebContentsId(), rect)
-        .then((res) => {
-          if (res && res.error) { showShotToast('❌ ' + res.error); return; }
-          showShotToast('📷 Скриншот сохранён', res && res.fileName ? res.fileName : '');
+      captureActiveTabDataUrl(rect)
+        .then((dataUrl) => {
+          if (!dataUrl) { showShotToast('❌ Не удалось сделать скриншот'); return; }
+          openShotEditor(dataUrl);
         })
         .catch((e) => showShotToast('❌ ' + ((e && e.message) || 'Ошибка скриншота')));
     }
+
+    // --- Редактор скриншотов: обрезка + пометки (прямоугольник, стрелка, текст) ---
+    // Геометрия — общий модуль scripts/shot-editor.js (загружен до app.js).
+    const shotGeom = window.MIX_SHOT_GEOM || {};
+    const normalizeShotRect = shotGeom.normalizeRect || ((a, b) => ({
+      x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y),
+    }));
+    const clampShotRect = shotGeom.clampRect || ((r) => r);
+    const arrowShotGeometry = shotGeom.arrowGeometry || (() => ({
+      line: { x1: 0, y1: 0, x2: 0, y2: 0 },
+      head: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }],
+    }));
+    let seTool = 'rect';
+    let seShapes = [];
+    let seBase = null; // Image или canvas с текущим изображением
+    let seHistory = [];
+    let seDrag = null;
+    function seRedraw() {
+      if (!elSeCanvas || !seBase) return;
+      const ctx = elSeCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, elSeCanvas.width, elSeCanvas.height);
+      ctx.drawImage(seBase, 0, 0);
+      for (const s of seShapes) drawShotShape(ctx, s, false);
+      if (seDrag) drawShotShape(ctx, shotPreviewShape(seDrag), true);
+    }
+    function shotPreviewShape(d) {
+      const a = { x: d.x1, y: d.y1 };
+      const b = { x: d.x2, y: d.y2 };
+      if (seTool === 'crop') return { tool: 'crop', rect: clampShotRect(normalizeShotRect(a, b), elSeCanvas.width, elSeCanvas.height) };
+      return { tool: seTool, a, b, color: elSeColor ? elSeColor.value : '#f43f5e' };
+    }
+    function drawShotShape(ctx, s, preview) {
+      ctx.save();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = s.color || '#f43f5e';
+      ctx.fillStyle = s.color || '#f43f5e';
+      if (preview) ctx.setLineDash([6, 4]);
+      if (s.tool === 'rect') {
+        const r = normalizeShotRect(s.a, s.b);
+        ctx.strokeRect(r.x, r.y, r.w, r.h);
+      } else if (s.tool === 'arrow') {
+        const g = arrowShotGeometry(s.a, s.b);
+        ctx.beginPath();
+        ctx.moveTo(g.line.x1, g.line.y1);
+        ctx.lineTo(g.line.x2, g.line.y2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(g.head[0].x, g.head[0].y);
+        ctx.lineTo(g.head[1].x, g.head[1].y);
+        ctx.lineTo(g.head[2].x, g.head[2].y);
+        ctx.closePath();
+        ctx.fill();
+      } else if (s.tool === 'text') {
+        ctx.font = '18px sans-serif';
+        ctx.fillText(s.text || '', s.a.x, s.a.y);
+      } else if (s.tool === 'crop' && s.rect) {
+        ctx.strokeRect(s.rect.x, s.rect.y, s.rect.w, s.rect.h);
+      }
+      ctx.restore();
+    }
+    function shotPoint(ev) {
+      const r = elSeCanvas.getBoundingClientRect();
+      const sx = r.width ? elSeCanvas.width / r.width : 1;
+      const sy = r.height ? elSeCanvas.height / r.height : 1;
+      return { x: Math.round((ev.clientX - r.left) * sx), y: Math.round((ev.clientY - r.top) * sy) };
+    }
+    function sePushHistory() {
+      seHistory.push({ base: seBase, shapes: seShapes.map((s) => ({ ...s })), w: elSeCanvas.width, h: elSeCanvas.height });
+      if (seHistory.length > 30) seHistory.shift();
+    }
+    function applyShotShape(s) {
+      if (s.tool === 'crop') {
+        const r = s.rect;
+        if (!r || r.w < 2 || r.h < 2) return;
+        const nc = document.createElement('canvas');
+        nc.width = Math.round(r.w);
+        nc.height = Math.round(r.h);
+        nc.getContext('2d').drawImage(elSeCanvas, r.x, r.y, r.w, r.h, 0, 0, nc.width, nc.height);
+        seBase = nc;
+        seShapes = [];
+        elSeCanvas.width = nc.width;
+        elSeCanvas.height = nc.height;
+      } else {
+        seShapes.push(s);
+      }
+      seRedraw();
+    }
+    function openShotEditor(dataUrl) {
+      if (!elShotEditorModal || !elSeCanvas) return;
+      const img = new Image();
+      img.onload = () => {
+        seBase = img;
+        seShapes = [];
+        seHistory = [];
+        seDrag = null;
+        elSeCanvas.width = img.naturalWidth || 1;
+        elSeCanvas.height = img.naturalHeight || 1;
+        elShotEditorModal.classList.add('open');
+        seRedraw();
+      };
+      img.onerror = () => showShotToast('❌ Не удалось открыть скриншот');
+      img.src = String(dataUrl || '');
+    }
+    function closeShotEditor() {
+      if (elShotEditorModal) elShotEditorModal.classList.remove('open');
+      seDrag = null;
+    }
+    if (elSeCanvas) {
+      elSeCanvas.addEventListener('mousedown', (ev) => {
+        if (!seBase) return;
+        const p = shotPoint(ev);
+        seDrag = { x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+        seRedraw();
+      });
+      window.addEventListener('mousemove', (ev) => {
+        if (!seDrag || !elSeCanvas) return;
+        const p = shotPoint(ev);
+        seDrag.x2 = p.x;
+        seDrag.y2 = p.y;
+        seRedraw();
+      });
+      window.addEventListener('mouseup', async () => {
+        if (!seDrag) return;
+        const d = seDrag;
+        seDrag = null;
+        const moved = Math.abs(d.x2 - d.x1) > 3 || Math.abs(d.y2 - d.y1) > 3;
+        if (!moved) { seRedraw(); return; }
+        const a = { x: d.x1, y: d.y1 };
+        const b = { x: d.x2, y: d.y2 };
+        if (seTool === 'text') {
+          const text = await askFolderName('Текст пометки:', 'text');
+          if (text) { sePushHistory(); applyShotShape({ tool: 'text', a, text: text.slice(0, 200), color: elSeColor ? elSeColor.value : '#f43f5e' }); }
+          else seRedraw();
+          return;
+        }
+        sePushHistory();
+        if (seTool === 'crop') applyShotShape({ tool: 'crop', rect: clampShotRect(normalizeShotRect(a, b), elSeCanvas.width, elSeCanvas.height) });
+        else applyShotShape({ tool: seTool, a, b, color: elSeColor ? elSeColor.value : '#f43f5e' });
+      });
+    }
+    document.querySelectorAll('.se-tool').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        seTool = btn.getAttribute('data-tool') || 'rect';
+        document.querySelectorAll('.se-tool').forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      });
+    });
+    if (elSeUndo) {
+      elSeUndo.addEventListener('click', () => {
+        const prev = seHistory.pop();
+        if (!prev) return;
+        seBase = prev.base;
+        seShapes = prev.shapes;
+        elSeCanvas.width = prev.w;
+        elSeCanvas.height = prev.h;
+        seRedraw();
+      });
+    }
+    if (elSeSave) {
+      elSeSave.addEventListener('click', () => {
+        if (!seBase || !mixApi.saveScreenshot) return;
+        const dataUrl = elSeCanvas.toDataURL('image/png');
+        mixApi.saveScreenshot(dataUrl, false).then((res) => {
+          if (res && res.ok) { showShotToast('📷 Скриншот сохранён', res.fileName || ''); closeShotEditor(); }
+          else showShotToast('❌ ' + ((res && res.error) || 'не удалось сохранить'));
+        }).catch(() => showShotToast('❌ Не удалось сохранить'));
+      });
+    }
+    if (elSeCopy) {
+      elSeCopy.addEventListener('click', () => {
+        if (!seBase || !mixApi.saveScreenshot) return;
+        mixApi.saveScreenshot(elSeCanvas.toDataURL('image/png'), true).then((res) => {
+          showShotToast(res && res.ok ? '📋 Скриншот скопирован' : '❌ Не удалось скопировать');
+        }).catch(() => showShotToast('❌ Не удалось скопировать'));
+      });
+    }
+    if (elSeCancel) elSeCancel.addEventListener('click', closeShotEditor);
+    // Для e2e/отладки: программное открытие и проверка редактора.
+    try {
+      window.mixShotEditor = {
+        open: openShotEditor,
+        addShape: (s) => { sePushHistory(); applyShotShape(s); },
+        shapes: () => seShapes.length,
+        png: () => (elSeCanvas ? elSeCanvas.toDataURL('image/png') : ''),
+        close: closeShotEditor,
+      };
+    } catch (e2) { /* ignore */ }
 
     // --- Импорт/экспорт данных (настройки) ---
     function ieLabel(kind) {
@@ -2926,7 +3140,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (e.ctrlKey && !e.shiftKey && e.key === 'd') { e.preventDefault(); addBookmark(); }
       if (e.ctrlKey && e.shiftKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); toggleDownloads(); }
       else if (e.ctrlKey && !e.shiftKey && e.key === 'j') { e.preventDefault(); toggleDownloads(); }
-      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeShieldsPanel(); closeTaskManager(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); closeTabSearch(); closeAppMenu(); hideHttpsWarning(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
+      if (e.key === 'Escape') { closeAllPanels(); closeShortcuts(); closeClearData(); closeZoomPopover(); closeShieldsPanel(); closeTaskManager(); closeShotEditor(); closeSecurityViewer(); closeNewsFeed(); closeUserDataSearch(); closeTabSearch(); closeAppMenu(); hideHttpsWarning(); hideAutocomplete(); closeWvMenu(); closeOnboard(); }
     });
 
     // Клик вне панелей закрывает их

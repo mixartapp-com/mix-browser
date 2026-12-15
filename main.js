@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, webContents, net, crashReporter, WebContentsView } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, nativeImage, webContents, net, crashReporter, WebContentsView } = require('electron');
 const nodeCrypto = require('node:crypto');
 const path = require('node:path');
 const https = require('node:https');
@@ -2285,6 +2285,29 @@ ipcMain.handle('shields:update-lists', async (e) => {
     return { ok: true, dir, sizes, at: Date.now() };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : 'update-failed' };
+  }
+});
+
+// Скриншот из редактора (уже размеченный в renderer): PNG dataUrl → файл + клипборд,
+// либо только клипборд (copyOnly).
+ipcMain.handle('browser:save-screenshot', (e, { dataUrl, copyOnly } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  try {
+    const s = String(dataUrl || '');
+    if (!/^data:image\/png;base64,/i.test(s)) return { ok: false, error: 'bad-data' };
+    const img = nativeImage.createFromDataURL(s);
+    if (!img || img.isEmpty()) return { ok: false, error: 'empty-image' };
+    try { clipboard.writeImage(img); } catch (e2) { console.error('[MAIN] Ошибка клипборда:', e2 && e2.message); }
+    if (copyOnly) return { ok: true, copied: true };
+    const dir = path.join(app.getPath('userData'), 'screenshots');
+    fs.mkdirSync(dir, { recursive: true });
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const fileName = `Mix-edit-${ts}.png`;
+    const filePath = path.join(dir, fileName);
+    fs.writeFileSync(filePath, img.toPNG());
+    return { ok: true, path: filePath, fileName, size: img.getSize() };
+  } catch (err) {
+    return { ok: false, error: err && err.message ? err.message : 'save-failed' };
   }
 });
 

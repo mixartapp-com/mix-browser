@@ -995,6 +995,27 @@
       <button class="zoom-btn zoom-reset" id="zoomReset" aria-label="Сбросить масштаб до 100%">100%</button>
     </div>
 
+    <!-- Редактор скриншотов: обрезка и пометки перед сохранением -->
+    <div class="modal-backdrop" id="shotEditorModal" role="dialog" aria-modal="true" aria-label="Редактор скриншота">
+      <div class="modal-card se-card">
+        <h3>Редактор скриншота</h3>
+        <div class="se-tools">
+          <button type="button" class="btn-ghost se-tool active" data-tool="rect" aria-pressed="true">▭ Прямоугольник</button>
+          <button type="button" class="btn-ghost se-tool" data-tool="arrow" aria-pressed="false">↗ Стрелка</button>
+          <button type="button" class="btn-ghost se-tool" data-tool="text" aria-pressed="false">T Текст</button>
+          <button type="button" class="btn-ghost se-tool" data-tool="crop" aria-pressed="false">✂ Обрезка</button>
+          <input type="color" id="seColor" value="#f43f5e" aria-label="Цвет пометки" />
+          <button type="button" class="btn-ghost" id="seUndo">↶ Отменить</button>
+        </div>
+        <div class="se-canvas-wrap"><canvas id="seCanvas"></canvas></div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="seCopy">Копировать</button>
+          <button type="button" class="btn btn-primary" id="seSave">Сохранить</button>
+          <button type="button" class="btn-ghost" id="seCancel">Отмена</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Диспетчер задач вкладок (Shift+Esc) -->
     <div class="modal-backdrop" id="taskManagerModal" role="dialog" aria-modal="true" aria-label="Диспетчер задач">
       <div class="modal-card tm-card">
@@ -1052,6 +1073,6 @@
       </div>
     </div>
 
-<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="app.js"></script>
+<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="app.js"></script>
 </body>
 </html>

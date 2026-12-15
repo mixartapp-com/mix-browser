@@ -253,6 +253,9 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Печать (PDF-сохранение) ===
   savePdf: (base64, filename) => ipcRenderer.invoke('browser:save-pdf', { data: base64, filename }),
 
+  // === Скриншоты из редактора (PNG dataUrl → файл + клипборд) ===
+  saveScreenshot: (dataUrl, copyOnly) => ipcRenderer.invoke('browser:save-screenshot', { dataUrl, copyOnly: !!copyOnly }),
+
   // === Безопасность соединения (сертификат хоста) ===
   certificateInfo: (url) => ipcRenderer.invoke('browser:certificate-info', { url }),
 
