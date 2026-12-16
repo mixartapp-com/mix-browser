@@ -95,6 +95,12 @@
       cardsEl.appendChild(card('Пустых выдач', analytics.emptyResultsCount || 0, ''));
       cardsEl.appendChild(card('Кэш (диск)', (stats.diskCache && stats.diskCache.entries) || 0, ((stats.diskCache && Math.round((stats.diskCache.totalSizeBytes || 0) / 1024)) || 0) + ' КБ'));
       cardsEl.appendChild(card('HTTPS', cert && cert.httpsEnabled ? 'вкл' : 'выкл', cert && cert.certExists ? 'сертификат есть' : 'нет сертификата'));
+      const up = Number(stats.uptimeSec) || 0;
+      const upText = up >= 86400 ? Math.floor(up / 86400) + 'д ' + Math.floor((up % 86400) / 3600) + 'ч'
+        : up >= 3600 ? Math.floor(up / 3600) + 'ч ' + Math.floor((up % 3600) / 60) + 'м'
+          : Math.floor(up / 60) + 'м';
+      cardsEl.appendChild(card('Аптайм', upText, 'процесс'));
+      cardsEl.appendChild(card('Память', (Number(stats.memoryMB) || 0) + ' МБ', 'RSS'));
 
       listRows(topEl, trending, (x) => (x.query || '?') + '  ×' + (x.count || 0) + (x.avgResults !== undefined ? '  (рез. ' + x.avgResults + ')' : ''));
       listRows(emptyEl, empties, (x) => (x.query || '?') + (x.timestamp ? '  · ' + new Date(x.timestamp).toLocaleString() : ''));

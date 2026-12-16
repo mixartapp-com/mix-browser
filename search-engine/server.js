@@ -652,6 +652,9 @@ app.get('/api/stats', (req, res) => {
       diskCache: diskCacheStats,
       rateLimit: rateStats,
       analytics: analyticsStats,
+      // Мониторинг: аптайм и память процесса (для дашборда/health-проверок).
+      uptimeSec: Math.round(process.uptime()),
+      memoryMB: Math.round(process.memoryUsage().rss / (1024 * 1024)),
     });
   } catch (e) {
     res.json({ pages: 0, terms: 0, queue: [], cache: {}, diskCache: {}, rateLimit: {}, analytics: {} });
