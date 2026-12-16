@@ -4372,6 +4372,78 @@ elBtnCompressData.addEventListener('click', compressData);
     function groupById(id) { return id ? (tabGroups.find((g) => g.id === id) || null) : null; }
     function tabGroup(t) { return t && t.groupId ? groupById(t.groupId) : null; }
 
+    // --- Именованные сессии вкладок (сохранение/восстановление наборов) ---
+    function namedSessionsList() { return Array.isArray(config.namedSessions) ? config.namedSessions : []; }
+    function renderNamedSessions() {
+      const el = document.getElementById('namedSessionsList');
+      if (!el) return;
+      const list = namedSessionsList();
+      el.textContent = '';
+      if (!list.length) { el.textContent = 'Сохранённых сессий нет.'; return; }
+      for (const s of list) {
+        const row = document.createElement('div');
+        row.className = 'profile-row';
+        const name = document.createElement('strong');
+        name.className = 'profile-name';
+        name.textContent = s.name + ' · ' + ((s.tabs || []).length) + ' вкладок';
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'btn-ghost';
+        open.textContent = 'Открыть';
+        open.addEventListener('click', () => { openNamedSession(s.id); });
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn-ghost';
+        del.textContent = '×';
+        del.setAttribute('aria-label', 'Удалить сессию');
+        del.addEventListener('click', () => {
+          persistNamedSessions(namedSessionsList().filter((x) => x.id !== s.id));
+        });
+        row.appendChild(name);
+        row.appendChild(open);
+        row.appendChild(del);
+        el.appendChild(row);
+      }
+    }
+    async function persistNamedSessions(list) {
+      config.namedSessions = list;
+      renderNamedSessions();
+      try { await mixApi.setConfig({ namedSessions: list }); } catch (e2) { /* ignore */ }
+    }
+    async function saveNamedSession() {
+      const input = document.getElementById('cfgSessionName');
+      const name = input ? input.value.trim() : '';
+      if (!name) return;
+      const tabsData = tabs.map((t) => ({
+        url: t.url,
+        title: t.title || '',
+        pinned: !!t.pinned,
+        containerId: t.containerId || null,
+        proxyMode: t.proxyMode || null,
+      }));
+      if (!tabsData.length) return;
+      const id = 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5);
+      const list = [{ id, name: name.slice(0, 60), createdAt: Date.now(), tabs: tabsData }, ...namedSessionsList()].slice(0, 30);
+      if (input) input.value = '';
+      await persistNamedSessions(list);
+      showShotToast('💾 Сессия сохранена: ' + name);
+    }
+    async function openNamedSession(id) {
+      const s = namedSessionsList().find((x) => x.id === id);
+      if (!s) return;
+      for (const entry of (s.tabs || [])) {
+        const nid = await newTab(entry.url, false, false, entry.containerId || null, entry.proxyMode || null);
+        const t = tabs.find((x) => x.id === nid);
+        if (t && entry.pinned) t.pinned = true;
+      }
+      renderTabs();
+      showShotToast('📂 Сессия открыта: ' + s.name);
+    }
+    {
+      const elBtnSaveNamedSession = document.getElementById('btnSaveNamedSession');
+      if (elBtnSaveNamedSession) elBtnSaveNamedSession.addEventListener('click', () => saveNamedSession().catch(() => {}));
+    }
+
     // --- Контейнеры вкладок: изолированные партиции (куки/хранилище) внутри профиля ---
     // Формула партиции повторяет scripts/containers.js (main валидирует конфиг).
     function containersList() { return Array.isArray(config.containers) ? config.containers : []; }
@@ -6061,6 +6133,7 @@ elBtnCompressData.addEventListener('click', compressData);
       renderExtensions().catch(() => {});
       renderPermissions().catch(() => {});
       renderProfiles().catch(() => {});
+      renderNamedSessions();
       initContainersDraft();
       renderAnalytics().catch(() => {});
       renderShortcutSettings();

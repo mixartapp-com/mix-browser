@@ -346,6 +346,32 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Именованные сессии: сохранить текущие вкладки, открыть, удалить.
+    const ns = await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('cfgSessionName').value = 'Утро';
+      document.getElementById('btnSaveNamedSession').click();
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var listCount = (config.namedSessions || []).length;
+      var rowText = (document.querySelector('#namedSessionsList .profile-row') || {}).textContent || '';
+      var beforeIds = tabs.map(function(t){ return t.id; });
+      var before = tabs.length;
+      var openBtn = document.querySelector('#namedSessionsList .profile-row button');
+      openBtn.click();
+      await new Promise(function(r){ setTimeout(r, 2500); });
+      var after = tabs.length;
+      var added = tabs.filter(function(t){ return beforeIds.indexOf(t.id) === -1; });
+      added.forEach(function(t){ closeTab(t.id); });
+      var delBtn = document.querySelectorAll('#namedSessionsList .profile-row button')[1];
+      delBtn.click();
+      await new Promise(function(r){ setTimeout(r, 300); });
+      var afterDel = (config.namedSessions || []).length;
+      elModal.classList.remove('open');
+      return { listCount: listCount, rowText: rowText, before: before, after: after, addedCount: added.length, afterDel: afterDel };
+    })()`);
+    record('named sessions: save, restore, delete',
+      ns && ns.listCount === 1 && /Утро/.test(ns.rowText) && ns.after > ns.before && ns.afterDel === 0, ns);
     // Автообновление расширений: кнопка вызывает main и показывает сводку.
     const extUpd = await js(`(async function(){
       elModal.classList.add('open');

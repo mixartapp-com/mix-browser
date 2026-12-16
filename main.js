@@ -21,6 +21,7 @@ const { PRIVACY_PRESETS, normalizePrivacyProfile, normalizeReferrerPolicy, apply
 const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/ua');
 const { isAuthUrl } = require('./scripts/auth-policy');
 const containersMod = require('./scripts/containers');
+const namedSessionsMod = require('./scripts/named-sessions');
 const filterMod = require('./scripts/filter-lists');
 const translateUtils = require('./scripts/translate-utils');
 const versionCompare = require('./scripts/version-compare');
@@ -349,6 +350,8 @@ const CONFIG_DEFAULTS = {
   extensionsAutoUpdate: true,
   // Контейнеры вкладок: [{id, name, color}] — изолированные партиции внутри профиля.
   containers: [],
+  // Именованные сессии вкладок: [{id, name, createdAt, tabs:[{url,title,pinned,containerId,proxyMode}]}].
+  namedSessions: [],
   // Щит: посайтовые перекрытия глобальных тумблеров (origin → {adBlock, trackerBlock, cookieMode, scripts, httpsUpgrade, fingerprint, aggressive}).
   shields: {},
   // Агрессивный режим щита по умолчанию (посайтово перекрывается).
@@ -2046,6 +2049,7 @@ ipcMain.handle('browser:get-config', () => {
   platform: process.platform,
   profilePartition: profiles.partitionFor(ACTIVE_PROFILE.id),
   containers: get('containers') || [],
+  namedSessions: get('namedSessions') || [],
   shields: get('shields') || {},
   blockScripts: get('blockScripts') === true,
   aggressiveMode: get('aggressiveMode') === true,
@@ -2095,6 +2099,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.httpsInterstitial !== undefined) set('httpsInterstitial', !!config.httpsInterstitial);
   if (config.oauthCompat !== undefined) set('oauthCompat', !!config.oauthCompat);
   if (config.containers !== undefined) set('containers', containersMod.normalizeContainers(config.containers));
+  if (config.namedSessions !== undefined) set('namedSessions', namedSessionsMod.normalizeNamedSessions(config.namedSessions));
   if (config.shields !== undefined) set('shields', filterMod.normalizeShields(config.shields));
   if (config.blockScripts !== undefined) set('blockScripts', !!config.blockScripts);
   if (config.aggressiveMode !== undefined) set('aggressiveMode', !!config.aggressiveMode);
