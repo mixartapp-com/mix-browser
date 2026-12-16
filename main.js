@@ -23,6 +23,7 @@ const { isAuthUrl } = require('./scripts/auth-policy');
 const containersMod = require('./scripts/containers');
 const filterMod = require('./scripts/filter-lists');
 const translateUtils = require('./scripts/translate-utils');
+const versionCompare = require('./scripts/version-compare');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
 // profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
@@ -344,6 +345,8 @@ const CONFIG_DEFAULTS = {
   zenMode: false,
   dnsOverHttps: 'none',
   extensions: [],
+  // Автопроверка обновлений расширений из Chrome Web Store при старте.
+  extensionsAutoUpdate: true,
   // Контейнеры вкладок: [{id, name, color}] — изолированные партиции внутри профиля.
   containers: [],
   // Щит: посайтовые перекрытия глобальных тумблеров (origin → {adBlock, trackerBlock, cookieMode, scripts, httpsUpgrade, fingerprint, aggressive}).
@@ -857,21 +860,34 @@ ipcMain.handle('browser:extensions-toggle', async (e, { id, enabled }) => {
   }
 });
 
+// Chrome Web Store: URL CRX-обновления по ID расширения.
+function cwsCrxUrl(extensionId) {
+  return `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=120&x=id-${extensionId}-update&ucrt=installed`;
+}
+// Источник обновления расширения: явный cwsId или каталог userData/extensions/<id>.
+function cwsIdForExtension(ext) {
+  if (!ext) return '';
+  if (ext.cwsId && /^[a-p]{32}$/.test(ext.cwsId)) return ext.cwsId;
+  const base = path.basename(String(ext.path || ''));
+  return /^[a-p]{32}$/.test(base) ? base : '';
+}
+
 // Скачать из Chrome Web Store по ID (CRX → распаковка → загрузка)
 ipcMain.handle('browser:extensions-download-cws', async (e, { extensionId }) => {
   try {
     if (!extensionId || !/^[a-p]{32}$/.test(extensionId)) return { ok: false, error: 'invalid-id' };
-    const url = `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=120&x=id-${extensionId}-update&ucrt=installed`;
-    const crxBuf = await fetchCrx(url);
+    const crxBuf = await fetchCrx(cwsCrxUrl(extensionId));
     const destDir = path.join(app.getPath('userData'), 'extensions', extensionId);
     fs.rmSync(destDir, { recursive: true, force: true });
     await extractCrx(crxBuf, destDir);
     const ses = extensionsSession(e);
     const loaded = await ses.loadExtension(destDir);
+    let version = '';
+    try { version = JSON.parse(fs.readFileSync(path.join(destDir, 'manifest.json'), 'utf8')).version || ''; } catch { /* ignore */ }
     const exts = get('extensions') || [];
     const existing = exts.find((x) => x.id === loaded.id || x.path === destDir);
     if (!existing) {
-      exts.push({ id: loaded.id, name: loaded.name || extensionId, path: destDir, active: true });
+      exts.push({ id: loaded.id, name: loaded.name || extensionId, path: destDir, active: true, cwsId: extensionId, version });
       set('extensions', exts);
     }
     return { ok: true, added: loaded.name || extensionId, extensions: extensionsList() };
@@ -879,6 +895,59 @@ ipcMain.handle('browser:extensions-download-cws', async (e, { extensionId }) => 
     console.error('[MAIN] Ошибка скачивания расширения из Chrome Web Store:', err && err.message);
     return { ok: false, error: err && err.message ? err.message : 'download-error' };
   }
+});
+
+// --- Автообновление расширений из Chrome Web Store ---
+let updatingExtensions = false;
+async function updateAllExtensions() {
+  if (updatingExtensions) return { ok: false, error: 'busy' };
+  updatingExtensions = true;
+  const summary = { ok: true, checked: 0, updated: [], upToDate: 0, skipped: 0, errors: [] };
+  try {
+    const exts = get('extensions') || [];
+    for (const ext of exts) {
+      const cwsId = cwsIdForExtension(ext);
+      if (!cwsId) { summary.skipped++; continue; }
+      summary.checked++;
+      const tmpDir = ext.path + '.new';
+      try {
+        const crxBuf = await fetchCrx(cwsCrxUrl(cwsId));
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+        await extractCrx(crxBuf, tmpDir);
+        const newManifest = JSON.parse(fs.readFileSync(path.join(tmpDir, 'manifest.json'), 'utf8'));
+        let curVersion = String(ext.version || '0');
+        try { curVersion = JSON.parse(fs.readFileSync(path.join(ext.path, 'manifest.json'), 'utf8')).version || curVersion; } catch { /* ignore */ }
+        if (versionCompare.compareVersions(newManifest.version, curVersion) <= 0) {
+          summary.upToDate++;
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+          continue;
+        }
+        // Заменяем на диске и перезагружаем во всех известных сессиях.
+        for (const ses of [...knownSessions]) { try { ses.removeExtension(ext.id); } catch { /* not loaded */ } }
+        fs.rmSync(ext.path, { recursive: true, force: true });
+        fs.renameSync(tmpDir, ext.path);
+        for (const ses of [...knownSessions]) {
+          try { await ses.loadExtension(ext.path); } catch { /* ignore */ }
+        }
+        ext.cwsId = cwsId;
+        ext.version = newManifest.version;
+        ext.active = true;
+        summary.updated.push({ name: ext.name || ext.id, from: curVersion, to: newManifest.version });
+      } catch (err) {
+        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+        summary.errors.push({ name: ext.name || ext.id, error: err && err.message ? err.message : 'update-failed' });
+      }
+    }
+    set('extensions', exts);
+  } finally {
+    updatingExtensions = false;
+  }
+  return summary;
+}
+
+ipcMain.handle('browser:extensions-update-all', async (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  return updateAllExtensions();
 });
 
 // Сохранить страницу как PDF (base64 → userData/prints/)
@@ -1739,6 +1808,10 @@ if (!gotTheLock) {
     try { configureSession(session.defaultSession); } catch (e2) {}
     // Фоновая синхронизация: таймер по сохранённым настройкам (первый прогон — после старта окна).
     try { restartAutoSync(); } catch (e2) { /* ignore */ }
+    // Автопроверка обновлений расширений из Chrome Web Store (если включена).
+    setTimeout(() => {
+      try { if (get('extensionsAutoUpdate') !== false) updateAllExtensions().catch(() => {}); } catch { /* ignore */ }
+    }, 45000);
     // Защита webview / webContents (гостевые страницы).
     try {
       app.on('web-contents-created', (event, contents) => {
@@ -1969,6 +2042,7 @@ ipcMain.handle('browser:get-config', () => {
   askDownloadPath: get('askDownloadPath'),
   domain: get('domain'),
   extensions: get('extensions'),
+  extensionsAutoUpdate: get('extensionsAutoUpdate') !== false,
   platform: process.platform,
   profilePartition: profiles.partitionFor(ACTIVE_PROFILE.id),
   containers: get('containers') || [],
@@ -2024,6 +2098,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.shields !== undefined) set('shields', filterMod.normalizeShields(config.shields));
   if (config.blockScripts !== undefined) set('blockScripts', !!config.blockScripts);
   if (config.aggressiveMode !== undefined) set('aggressiveMode', !!config.aggressiveMode);
+  if (config.extensionsAutoUpdate !== undefined) set('extensionsAutoUpdate', !!config.extensionsAutoUpdate);
   if (config.userFilters !== undefined) {
     set('userFilters', filterMod.normalizeUserFilters(config.userFilters));
     filterEngine = null; // пересобрать движок с новыми правилами

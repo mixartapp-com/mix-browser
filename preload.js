@@ -249,6 +249,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   extensionsRemove: (id, path) => ipcRenderer.invoke('browser:extensions-remove', { id, path }),
   extensionsToggle: (id, enabled) => ipcRenderer.invoke('browser:extensions-toggle', { id, enabled }),
   extensionsDownloadCws: (extensionId) => ipcRenderer.invoke('browser:extensions-download-cws', { extensionId }),
+  extensionsUpdateAll: () => ipcRenderer.invoke('browser:extensions-update-all'),
 
   // === Печать (PDF-сохранение) ===
   savePdf: (base64, filename) => ipcRenderer.invoke('browser:save-pdf', { data: base64, filename }),

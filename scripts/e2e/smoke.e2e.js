@@ -67,6 +67,7 @@ ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
 });
 ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shieldsStubState)) delete shieldsStubState[k]; return { ok: true, site: {} }; });
 ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
+ipcMain.handle('browser:extensions-update-all', () => ({ ok: true, checked: 2, updated: [{ name: 'Ext', from: '1.0', to: '1.1' }], upToDate: 1, skipped: 0, errors: [] }));
 let lastShotSave = null;
 ipcMain.handle('browser:save-screenshot', (e, { dataUrl, copyOnly } = {}) => {
   lastShotSave = { len: String(dataUrl || '').length, copyOnly: !!copyOnly };
@@ -345,6 +346,17 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Автообновление расширений: кнопка вызывает main и показывает сводку.
+    const extUpd = await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('ieBtnUpdateExtensions').click();
+      await new Promise(function(r){ setTimeout(r, 300); });
+      var status = (document.getElementById('ieExtStatus') || {}).textContent || '';
+      elModal.classList.remove('open');
+      return status;
+    })()`);
+    record('extensions: update all shows summary', /обновлено: 1/.test(extUpd || '') && /актуальных: 1/.test(extUpd || ''), { status: extUpd });
     // Редактор скриншотов: открыть, добавить пометку, сохранить.
     const se = await js(`(async function(){
       var png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

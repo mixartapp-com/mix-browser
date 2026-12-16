@@ -604,6 +604,8 @@
     const elIeBtnAddExtension = document.getElementById('ieBtnAddExtension');
     const elIeCwsId = document.getElementById('ieCwsId');
     const elIeBtnDownloadCws = document.getElementById('ieBtnDownloadCws');
+    const elIeBtnUpdateExtensions = document.getElementById('ieBtnUpdateExtensions');
+    const elCfgExtensionsAutoUpdate = document.getElementById('cfgExtensionsAutoUpdate');
     const elIeExtensionsList = document.getElementById('ieExtensionsList');
     const elBtnShortcuts = document.getElementById('btnShortcuts');
     const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
@@ -1600,6 +1602,21 @@
       elDoClearData.addEventListener('click', () => doClearData());
       elIeBtnAddExtension.addEventListener('click', doExtensionsAdd);
       elIeBtnDownloadCws.addEventListener('click', doExtensionsCws);
+      if (elIeBtnUpdateExtensions) {
+        elIeBtnUpdateExtensions.addEventListener('click', async () => {
+          elIeExtStatus.textContent = 'Обновление расширений…';
+          let r = null;
+          try { r = await mixApi.extensionsUpdateAll(); } catch (e2) { r = { ok: false, error: e2 && e2.message }; }
+          if (!r || r.ok === false) { elIeExtStatus.textContent = '❌ ' + ((r && r.error) || 'Ошибка'); return; }
+          const upd = (r.updated || []).length;
+          const errs = (r.errors || []).length;
+          elIeExtStatus.textContent = '✅ Проверено: ' + (r.checked || 0) + ', обновлено: ' + upd
+            + ', актуальных: ' + (r.upToDate || 0) + (errs ? ', ошибок: ' + errs : '');
+          if (upd) showShotToast('🧩 Расширения обновлены: ' + (r.updated || []).map((x) => x.name + ' ' + x.from + '→' + x.to).join(', '));
+          await renderExtensions();
+          setTimeout(() => { elIeExtStatus.textContent = ''; }, 6000);
+        });
+      }
       
 
     // --- Сжатие данных пользователя (скриншоты, PDF) ---
@@ -6038,6 +6055,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elCfgDockPanels) elCfgDockPanels.checked = config.dockPanels === true;
       elCfgDomainUrl.value = (config.domain && config.domain.url) || '';
       if (elCfgUserFilters) elCfgUserFilters.value = config.userFilters || '';
+      if (elCfgExtensionsAutoUpdate) elCfgExtensionsAutoUpdate.checked = config.extensionsAutoUpdate !== false;
       elCfgZenMode.checked = config.zenMode === true;
       elCfgDnsDoH.value = config.dnsOverHttps || 'none';
       renderExtensions().catch(() => {});
@@ -6099,6 +6117,7 @@ elBtnCompressData.addEventListener('click', compressData);
         oauthCompat: elCfgOauthCompat ? elCfgOauthCompat.checked : false,
         containers: containersDraft,
         userFilters: elCfgUserFilters ? elCfgUserFilters.value : '',
+        extensionsAutoUpdate: elCfgExtensionsAutoUpdate ? elCfgExtensionsAutoUpdate.checked : true,
         dnt: elCfgDnt.checked,
         anonymizeIP: elCfgAnonymizeIP.checked,
         privacyProfile: elCfgPrivacyProfile ? elCfgPrivacyProfile.value : 'custom',
