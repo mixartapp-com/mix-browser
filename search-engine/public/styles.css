@@ -560,3 +560,27 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px s
 .mf-input { min-width:160px; }
 .mf-reset { background:none; border:1px solid var(--border, #26344d); color:var(--text); border-radius:8px; padding:6px 12px; font-size:13px; cursor:pointer; }
 .mf-reset:hover { border-color:var(--accent); color:var(--accent); }
+
+/* Admin dashboard (v1.2.126) */
+.admin-main { max-width: 1100px; margin: 0 auto; padding: 18px 16px 40px; }
+.admin-pill { margin-left: auto; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); }
+.admin-pill[data-state="ok"] { color: var(--success, #22c55e); border-color: currentColor; }
+.admin-pill[data-state="error"] { color: var(--danger, #f87171); border-color: currentColor; }
+.admin-token-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
+.admin-token-row .admin-token { margin: 0; flex: 1 1 320px; max-width: none; }
+.admin-token-state { font-size: 12px; color: var(--text-muted); }
+.admin-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.admin-card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 10px 12px; }
+.admin-card-value { font-size: 22px; font-weight: 700; }
+.admin-card-label { font-size: 12px; color: var(--text-muted); }
+.admin-card-hint { font-size: 11px; color: var(--text-muted); opacity: .75; margin-top: 2px; }
+.admin-panel { border: 1px solid var(--border); border-radius: 12px; background: var(--panel, var(--surface)); padding: 14px; margin-bottom: 16px; }
+.admin-panel h2 { font-size: 15px; margin: 6px 0 10px; }
+.admin-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.admin-field { font-size: 12px; color: var(--text-muted); display: flex; gap: 6px; align-items: center; }
+.admin-field input { width: 64px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.admin-crawl-status { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
+.admin-list { font-size: 13px; }
+.admin-list-row { padding: 4px 0; border-bottom: 1px dashed var(--border); }
+.admin-list-row:last-child { border-bottom: none; }
+.admin-updated { font-size: 11px; color: var(--text-muted); text-align: right; }
