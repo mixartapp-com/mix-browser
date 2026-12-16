@@ -348,6 +348,8 @@ const CONFIG_DEFAULTS = {
   extensions: [],
   // Автопроверка обновлений расширений из Chrome Web Store при старте.
   extensionsAutoUpdate: true,
+  // Автозаполнение сохранённых паролей в формах входа (только разблокированное хранилище).
+  passwordAutofill: true,
   // Контейнеры вкладок: [{id, name, color}] — изолированные партиции внутри профиля.
   containers: [],
   // Именованные сессии вкладок: [{id, name, createdAt, tabs:[{url,title,pinned,containerId,proxyMode}]}].
@@ -2046,6 +2048,7 @@ ipcMain.handle('browser:get-config', () => {
   domain: get('domain'),
   extensions: get('extensions'),
   extensionsAutoUpdate: get('extensionsAutoUpdate') !== false,
+  passwordAutofill: get('passwordAutofill') !== false,
   platform: process.platform,
   profilePartition: profiles.partitionFor(ACTIVE_PROFILE.id),
   containers: get('containers') || [],
@@ -2104,6 +2107,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.blockScripts !== undefined) set('blockScripts', !!config.blockScripts);
   if (config.aggressiveMode !== undefined) set('aggressiveMode', !!config.aggressiveMode);
   if (config.extensionsAutoUpdate !== undefined) set('extensionsAutoUpdate', !!config.extensionsAutoUpdate);
+  if (config.passwordAutofill !== undefined) set('passwordAutofill', !!config.passwordAutofill);
   if (config.userFilters !== undefined) {
     set('userFilters', filterMod.normalizeUserFilters(config.userFilters));
     filterEngine = null; // пересобрать движок с новыми правилами
@@ -3614,6 +3618,18 @@ ipcMain.handle('browser:passwords-list', (e) => {
 });
 
 // Get password (requires authentication)
+// Автозаполнение: какие логины сохранены для точного origin (пароли не отдаём).
+// Заблокированное хранилище не раскрывает даже имена пользователей.
+ipcMain.handle('browser:autofill-match', (e, { origin } = {}) => {
+  if (!isTrustedShellSender(e)) return { locked: false, usernames: [] };
+  const o = originOf(origin);
+  if (!o) return { locked: false, usernames: [] };
+  if (!isPasswordsUnlocked()) return { locked: true, usernames: [] };
+  try {
+    return { locked: false, usernames: passwordManager.getSitePasswords(o).map((p) => p.username).filter(Boolean) };
+  } catch { return { locked: false, usernames: [] }; }
+});
+
 ipcMain.handle('browser:password-get', (e, { origin, username }) => {
   if (!isTrustedShellSender(e)) return { success: false, error: 'forbidden' };
   if (!isPasswordsUnlocked()) return { success: false, error: 'locked' };

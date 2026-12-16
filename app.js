@@ -606,6 +606,7 @@
     const elIeBtnDownloadCws = document.getElementById('ieBtnDownloadCws');
     const elIeBtnUpdateExtensions = document.getElementById('ieBtnUpdateExtensions');
     const elCfgExtensionsAutoUpdate = document.getElementById('cfgExtensionsAutoUpdate');
+    const elCfgPasswordAutofill = document.getElementById('cfgPasswordAutofill');
     const elIeExtensionsList = document.getElementById('ieExtensionsList');
     const elBtnShortcuts = document.getElementById('btnShortcuts');
     const elCloseShortcuts = document.getElementById('btnCloseShortcuts');
@@ -3747,6 +3748,71 @@ elBtnCompressData.addEventListener('click', compressData);
       elTaskManagerModal.addEventListener('click', (e) => { if (e.target === elTaskManagerModal) closeTaskManager(); });
     }
 
+    // --- Автозаполнение паролей в формах входа ---
+    // Поля помечаются временными data-mix-af атрибутами: у форм часто нет
+    // стабильных id/name, а селектор по атрибуту надёжен. Пароль в page-скрипт
+    // попадает только после успешной расшифровки в main по точному origin.
+    const AUTOFILL_DETECT = `(function(){
+      try {
+        var pw = Array.prototype.filter.call(document.querySelectorAll('input[type=password]'), function(i){ return i.offsetParent !== null && !i.disabled && !i.readOnly; })[0];
+        if (!pw) return null;
+        var scope = pw.form || document;
+        var cands = scope.querySelectorAll('input[type=email], input[type=text], input[autocomplete=username], input[name*=user i], input[name*=login i], input[name*=email i], input[id*=user i], input[id*=login i]');
+        var user = null;
+        for (var i = 0; i < cands.length; i++) {
+          var c = cands[i];
+          if (c.offsetParent !== null && !c.disabled && !c.readOnly && c.type !== 'hidden' && c.type !== 'password') { user = c; break; }
+        }
+        pw.setAttribute('data-mix-af', 'p');
+        if (user) user.setAttribute('data-mix-af', 'u');
+        return { hasPassword: true, hasUser: !!user };
+      } catch (e) { return null; }
+    })()`;
+
+    function autofillFillScript(username, password) {
+      const data = JSON.stringify({ u: String(username || ''), p: String(password || '') });
+      return `(function(d){
+        function setValue(el, v){
+          if (!el) return;
+          try {
+            var desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+            if (desc && desc.set) desc.set.call(el, v); else el.value = v;
+          } catch (e) { el.value = v; }
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        var u = document.querySelector('[data-mix-af="u"]');
+        var p = document.querySelector('[data-mix-af="p"]');
+        setValue(u, d.u);
+        setValue(p, d.p);
+        [u, p].forEach(function(el){ if (el) el.removeAttribute('data-mix-af'); });
+        return { u: !!u, p: !!p };
+      })(${data})`;
+    }
+
+    async function maybeAutofill(t) {
+      try {
+        if (!t || t.incognito || t.sleeping || !t.webview || typeof t.webview.executeJavaScript !== 'function') return;
+        if (config.passwordAutofill === false) return;
+        const origin = originOfUrl(t.url);
+        if (!origin || !mixApi.autofillMatch) return;
+        if (t._autofilledFor === t.url) return;
+        t._autofilledFor = t.url;
+        const hasForm = await t.webview.executeJavaScript(AUTOFILL_DETECT);
+        if (!hasForm) return;
+        const m = await mixApi.autofillMatch(origin);
+        if (!m || !Array.isArray(m.usernames) || !m.usernames.length) {
+          if (m && m.locked) showShotToast('🔒 Хранилище паролей заблокировано', 'Разблокируйте его в меню «Пароли» для автозаполнения');
+          return;
+        }
+        const username = m.usernames[0];
+        const res = await mixApi.passwordGet(origin, username);
+        if (!res || !res.success || typeof res.password !== 'string') return;
+        const filled = await t.webview.executeJavaScript(autofillFillScript(username, res.password));
+        if (filled && filled.p) showShotToast('🔑 Пароль подставлен: ' + username);
+      } catch (e2) { /* ignore */ }
+    }
+
     if (elPageErrorRetry) {
       elPageErrorRetry.addEventListener('click', () => {
         const t = curTab();
@@ -4034,6 +4100,8 @@ elBtnCompressData.addEventListener('click', compressData);
           // Счётчики щита пополняются сабресурсами и после did-finish-load.
           setTimeout(() => { if (activeTabId === id) refreshShieldsBadge(); }, 1500);
         }
+        // Автозаполнение сохранённого пароля (если хранилище разблокировано).
+        maybeAutofill(t);
         layoutWebviews();
       });
       wv.addEventListener('did-fail-load', (e) => {
@@ -6128,6 +6196,7 @@ elBtnCompressData.addEventListener('click', compressData);
       elCfgDomainUrl.value = (config.domain && config.domain.url) || '';
       if (elCfgUserFilters) elCfgUserFilters.value = config.userFilters || '';
       if (elCfgExtensionsAutoUpdate) elCfgExtensionsAutoUpdate.checked = config.extensionsAutoUpdate !== false;
+      if (elCfgPasswordAutofill) elCfgPasswordAutofill.checked = config.passwordAutofill !== false;
       elCfgZenMode.checked = config.zenMode === true;
       elCfgDnsDoH.value = config.dnsOverHttps || 'none';
       renderExtensions().catch(() => {});
@@ -6191,6 +6260,7 @@ elBtnCompressData.addEventListener('click', compressData);
         containers: containersDraft,
         userFilters: elCfgUserFilters ? elCfgUserFilters.value : '',
         extensionsAutoUpdate: elCfgExtensionsAutoUpdate ? elCfgExtensionsAutoUpdate.checked : true,
+        passwordAutofill: elCfgPasswordAutofill ? elCfgPasswordAutofill.checked : true,
         dnt: elCfgDnt.checked,
         anonymizeIP: elCfgAnonymizeIP.checked,
         privacyProfile: elCfgPrivacyProfile ? elCfgPrivacyProfile.value : 'custom',

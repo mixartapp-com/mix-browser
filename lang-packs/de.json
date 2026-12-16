@@ -243,6 +243,8 @@
     "Блокировать все": "Alle blockieren",
     "Сбросить для сайта": "Für Website zurücksetzen",
     "Обновить списки": "Listen aktualisieren",
+    "Автозаполнение паролей": "Passwort-Autofill",
+    "Подставлять сохранённые логин/пароль в формы входа (только при разблокированном хранилище)": "Gespeicherten Benutzernamen/Passwort in Anmeldeformulare einsetzen (nur bei entsperrtem Speicher)",
     "Сессии вкладок": "Tab-Sitzungen",
     "Название сессии, например Утро": "Sitzungsname, z. B. Morgen",
     "Сохранить текущие вкладки": "Aktuelle Tabs speichern",

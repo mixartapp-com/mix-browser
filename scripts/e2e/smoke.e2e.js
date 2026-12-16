@@ -68,6 +68,8 @@ ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
 ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shieldsStubState)) delete shieldsStubState[k]; return { ok: true, site: {} }; });
 ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
 ipcMain.handle('browser:extensions-update-all', () => ({ ok: true, checked: 2, updated: [{ name: 'Ext', from: '1.0', to: '1.1' }], upToDate: 1, skipped: 0, errors: [] }));
+ipcMain.handle('browser:autofill-match', () => ({ locked: false, usernames: ['user@e2e.test'] }));
+ipcMain.handle('browser:password-get', () => ({ success: true, password: 'secret123' }));
 let lastShotSave = null;
 ipcMain.handle('browser:save-screenshot', (e, { dataUrl, copyOnly } = {}) => {
   lastShotSave = { len: String(dataUrl || '').length, copyOnly: !!copyOnly };
@@ -346,6 +348,25 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Автозаполнение паролей: форма входа в реальной странице заполняется
+    // логином/паролем из (заглушки) хранилища, временные атрибуты убраны.
+    const afServer = http.createServer((req, res) => {
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      res.end('<!doctype html><title>LOGIN</title><form><input name="username" id="u"><input type="password" id="p"></form>');
+    });
+    await new Promise((r) => afServer.listen(0, '127.0.0.1', r));
+    const afUrl = 'http://127.0.0.1:' + afServer.address().port + '/';
+    const af = await js(`(async function(){
+      var id = await newTab('${afUrl}');
+      await new Promise(function(r){ setTimeout(r, 2500); });
+      var t = tabs.find(function(x){ return x.id === id; });
+      var vals = await t.webview.executeJavaScript("({u: document.getElementById('u').value, p: document.getElementById('p').value, left: document.querySelectorAll('[data-mix-af]').length})");
+      closeTab(id);
+      return vals;
+    })()`);
+    record('password autofill fills login form', af && af.u === 'user@e2e.test' && af.p === 'secret123' && af.left === 0, af);
+    afServer.closeAllConnections && afServer.closeAllConnections();
+    await new Promise((r) => afServer.close(r));
     // Именованные сессии: сохранить текущие вкладки, открыть, удалить.
     const ns = await js(`(async function(){
       elModal.classList.add('open');

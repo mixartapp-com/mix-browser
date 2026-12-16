@@ -307,6 +307,8 @@
       'Блокировать все': 'Block all',
       'Сбросить для сайта': 'Reset for this site',
       'Обновить списки': 'Update lists',
+      'Автозаполнение паролей': 'Password autofill',
+      'Подставлять сохранённые логин/пароль в формы входа (только при разблокированном хранилище)': 'Fill saved username/password into sign-in forms (only when the vault is unlocked)',
       'Сессии вкладок': 'Tab sessions',
       'Название сессии, например Утро': 'Session name, e.g. Morning',
       'Сохранить текущие вкладки': 'Save current tabs',

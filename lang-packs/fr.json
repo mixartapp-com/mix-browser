@@ -243,6 +243,8 @@
     "Блокировать все": "Bloquer tous",
     "Сбросить для сайта": "Réinitialiser pour le site",
     "Обновить списки": "Mettre à jour les listes",
+    "Автозаполнение паролей": "Remplissage automatique des mots de passe",
+    "Подставлять сохранённые логин/пароль в формы входа (только при разблокированном хранилище)": "Remplir identifiant/mot de passe enregistrés dans les formulaires de connexion (coffre déverrouillé uniquement)",
     "Сессии вкладок": "Sessions d’onglets",
     "Название сессии, например Утро": "Nom de la session, par ex. Matin",
     "Сохранить текущие вкладки": "Enregistrer les onglets actuels",

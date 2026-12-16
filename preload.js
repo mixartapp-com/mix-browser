@@ -119,6 +119,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Пароли (Password Manager) ===
   passwordsList: () => ipcRenderer.invoke('browser:passwords-list'),
   passwordGet: (origin, username) => ipcRenderer.invoke('browser:password-get', { origin, username }),
+  autofillMatch: (origin) => ipcRenderer.invoke('browser:autofill-match', { origin }),
   passwordSet: (origin, username, password) => ipcRenderer.invoke('browser:password-set', { origin, username, password }),
   passwordDelete: (origin, username) => ipcRenderer.invoke('browser:password-delete', { origin, username }),
   passwordGenerate: (length) => ipcRenderer.invoke('browser:password-generate', { length }),
