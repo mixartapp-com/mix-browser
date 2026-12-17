@@ -24,12 +24,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    # GitHub периодически отменяет macOS-раннеры по нехватке capacity; это
-    # инфраструктурный сбой и не должен блокировать релиз остальных платформ.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run test:unit
+
+  # macOS-тесты отдельно и НЕ в needs-пути сборок: GitHub периодически
+  # отменяет macOS-раннеры по нехватке capacity, и это не должно
+  # пропускать релиз остальных платформ.
+  test-macos:
+    name: Unit tests (macos-latest)
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
