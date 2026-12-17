@@ -284,6 +284,22 @@ app.whenReady().then(async () => {
       return res;
     })()`);
     record('tor tab: isolated session and badge', torTab && torTab.proxyMode === 'tor' && torTab.badge === true && torTab.containerId === null, torTab);
+    // .onion из обычной вкладки открывается новой Tor-вкладкой, текущая не меняется.
+    const onionTab = await js(`(async function(){
+      var plain = await newTab('${contUrl}');
+      await new Promise(function(r){ setTimeout(r, 800); });
+      var before = tabs.length;
+      navigateTo('http://test.onion/');
+      await new Promise(function(r){ setTimeout(r, 1200); });
+      var added = tabs.filter(function(t){ return t.id !== plain && t.proxyMode === 'tor'; });
+      var plainUrl = (tabs.find(function(t){ return t.id === plain; }) || {}).url || '';
+      var res = { created: added.length, torUrl: added[0] ? added[0].url : '', plainChanged: /onion/.test(plainUrl), grew: tabs.length > before };
+      added.forEach(function(t){ closeTab(t.id); });
+      closeTab(plain);
+      hidePageError(null);
+      return res;
+    })()`);
+    record('onion url opens in tor tab', onionTab && onionTab.created === 1 && /\.onion/.test(onionTab.torUrl) && !onionTab.plainChanged, onionTab);
     contServer.closeAllConnections && contServer.closeAllConnections();
     await new Promise((r) => contServer.close(r));
     // Настройки: добавление контейнеров через UI черновика.

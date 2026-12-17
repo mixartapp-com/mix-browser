@@ -25,6 +25,7 @@ const namedSessionsMod = require('./scripts/named-sessions');
 const filterMod = require('./scripts/filter-lists');
 const translateUtils = require('./scripts/translate-utils');
 const versionCompare = require('./scripts/version-compare');
+const onionMod = require('./scripts/onion');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
 // profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
@@ -588,6 +589,8 @@ function upgradeToHttps(raw) {
   try {
     const u = new URL(String(raw || ''));
     if (u.protocol !== 'http:') return null;
+    // .onion обычно живёт по http и доступен только через Tor — не апгрейдим.
+    if (onionMod.isOnionHost(u.hostname)) return null;
     // Посайтовое перекрытие щита (httpsUpgrade) поверх глобального forceHttps.
     const eff = filterMod.effectiveShield(
       { forceHttps: get('forceHttps') },
@@ -1835,6 +1838,16 @@ if (!gotTheLock) {
         // HTTPS-апгрейд для переходов по http-ссылкам (не только для адресной строки).
         try {
           contents.on('will-navigate', (event, targetUrl) => {
+            // .onion из обычной вкладки не откроется (нет Tor-DNS): уводим
+            // ссылку в Tor-вкладку через оболочку.
+            try {
+              if (onionMod.isOnionUrl(targetUrl) && contents.session !== session.fromPartition(TOR_TAB_PARTITION)) {
+                event.preventDefault();
+                const host = contents.hostWebContents || contents;
+                try { host.send('open-tor-tab', targetUrl); } catch { /* ignore */ }
+                return;
+              }
+            } catch { /* ignore */ }
             const https = upgradeToHttps(targetUrl);
             if (https) {
               event.preventDefault();

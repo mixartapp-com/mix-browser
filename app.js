@@ -1416,6 +1416,11 @@
         });
       }
 
+      // .onion-навигация из обычной вкладки → новая Tor-вкладка (main шлёт событие).
+      if (mixApi.onOpenTorTab) {
+        mixApi.onOpenTorTab((url) => { if (url) newTab(url, false, false, null, 'tor'); });
+      }
+
       // Обновления: фоновая проверка при старте + прогресс скачивания.
       if (mixApi.onUpdateAvailable) {
         mixApi.onUpdateAvailable((info) => {
@@ -3384,6 +3389,11 @@ elBtnCompressData.addEventListener('click', compressData);
         return u.origin;
       } catch { return ''; }
     }
+    // .onion-адреса (общий модуль scripts/onion.js загружен до app.js).
+    const onionApiRef = window.MIX_ONION || {};
+    function isOnionUrl(raw) {
+      return typeof onionApiRef.isOnionUrl === 'function' ? onionApiRef.isOnionUrl(raw) : false;
+    }
     function siteShieldEntry(origin) {
       const all = config && config.shields;
       return (all && origin && all[origin]) || {};
@@ -5327,11 +5337,22 @@ elBtnCompressData.addEventListener('click', compressData);
         else if (isSearchQuery(url)) { url = searchServer + '/?q=' + encodeURIComponent(url); isSearch = true; }
         else url = 'https://' + url;
       }
-      if (!allowHttp && config.forceHttps && config.httpsInterstitial && /^http:\/\//i.test(url) && !url.startsWith(searchServer)) {
+      // .onion резолвится только через Tor: из обычной вкладки открываем новую
+      // Tor-вкладку; внутри Tor-вкладки грузим как есть и не апгрейдим на HTTPS.
+      const onion = isOnionUrl(url);
+      if (onion) {
+        const curT = activeTabId ? tabs.find(x => x.id === activeTabId) : null;
+        if (!curT || curT.proxyMode !== 'tor') {
+          newTab(url, false, false, null, 'tor');
+          showShotToast('🧅 .onion открыт в Tor-вкладке');
+          return;
+        }
+      }
+      if (!onion && !allowHttp && config.forceHttps && config.httpsInterstitial && /^http:\/\//i.test(url) && !url.startsWith(searchServer)) {
         showHttpsWarning(url);
         return;
       }
-      if (!allowHttp && config.forceHttps && url.startsWith('http://') && !url.startsWith(searchServer)) url = 'https://' + url.slice(7);
+      if (!onion && !allowHttp && config.forceHttps && url.startsWith('http://') && !url.startsWith(searchServer)) url = 'https://' + url.slice(7);
 
       // Поисковая вкладка открывается в новой вкладке
       if (isSearch) {

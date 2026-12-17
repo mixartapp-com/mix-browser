@@ -72,6 +72,13 @@ contextBridge.exposeInMainWorld('mixAPI', {
     return () => ipcRenderer.removeListener('url-changed', handler);
   },
 
+  // === Событие: открыть .onion в Tor-вкладке (из навигации гостевой страницы) ===
+  onOpenTorTab: (cb) => {
+    const handler = (_e, url) => cb(url);
+    ipcRenderer.on('open-tor-tab', handler);
+    return () => ipcRenderer.removeListener('open-tor-tab', handler);
+  },
+
   // === Событие: открыть новую вкладку (из обработчика window.open) ===
   onOpenNewTab: (cb) => {
     const handler = (_e, url) => cb(url);
