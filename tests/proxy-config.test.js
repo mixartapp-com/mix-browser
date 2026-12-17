@@ -81,6 +81,11 @@ test('proxy: buildElectronProxy for each mode', () => {
   );
 });
 
+test('proxy: isolated tab partitions are distinct persist partitions', () => {
+  assert.notEqual(px.TAB_TOR_PARTITION, px.TAB_CUSTOM_PARTITION);
+  for (const p of [px.TAB_TOR_PARTITION, px.TAB_CUSTOM_PARTITION]) assert.match(p, /^persist:mix-/);
+});
+
 test('proxy: buildTorProxy always targets Tor SOCKS5 for isolated tab', () => {
   assert.deepEqual(px.buildTorProxy('127.0.0.1:9150', '<local>'),
     { mode: 'fixed_servers', proxyRules: 'socks5://127.0.0.1:9150', proxyBypassRules: '<local>' });

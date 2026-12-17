@@ -4015,11 +4015,13 @@ elBtnCompressData.addEventListener('click', compressData);
       // Изолированная сессия на вкладку; incognito без persist; отдельно от shell.
       // Контейнер (если задан и существует) — своя persist-партиция внутри профиля.
       const cid = (!incognito && containerId && containerById(containerId)) ? containerId : null;
-      // Tor-партиция приоритетнее контейнера: у неё в main всегда Tor-прокси.
+      // Прокси-партиции приоритетнее контейнера: Tor или пользовательский
+      // прокси из настроек (в main им для этих партиций выставляется прокси).
       const torTab = !incognito && proxyMode === 'tor';
+      const customProxyTab = !incognito && proxyMode === 'custom';
       const partition = incognito
         ? ('mix-incognito-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))
-        : (torTab ? 'persist:mix-tor' : containerPartitionFor(cid));
+        : (torTab ? 'persist:mix-tor' : customProxyTab ? 'persist:mix-proxy-custom' : containerPartitionFor(cid));
       const wv = (!config.legacyWebview && WCV_ENABLED)
         ? await createWcvElement(partition)
         : document.createElement('webview');
@@ -4231,7 +4233,7 @@ elBtnCompressData.addEventListener('click', compressData);
       // вкладке и при старте окна поверх ещё не загрузившегося гостя.
       // Во время загрузки достаточно самого гостя и спиннера на вкладке.
       if (elEmpty) elEmpty.hidden = true;
-      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, containerId: cid, proxyMode: torTab ? 'tor' : null, zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
+      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, containerId: cid, proxyMode: torTab ? 'tor' : (customProxyTab ? 'custom' : null), zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
       tabs.push(tab);
       renderTabs();
       setActiveTab(id);
@@ -4745,7 +4747,8 @@ elBtnCompressData.addEventListener('click', compressData);
         const groupBadge = grp ? `<span class="tab-group-dot" title="${escapeAttr(grp.name)}"></span>` : '';
         const cont = t.containerId ? containerById(t.containerId) : null;
         const containerBadge = cont ? `<span class="tab-container-dot" title="${escapeAttr(cont.name)}"></span>` : '';
-        const torBadge = t.proxyMode === 'tor' ? '<span class="tor-badge" title="Через Tor" aria-hidden="true">🧅</span>' : '';
+        const torBadge = t.proxyMode === 'tor' ? '<span class="tor-badge" title="Через Tor" aria-hidden="true">🧅</span>'
+          : t.proxyMode === 'custom' ? '<span class="tor-badge" title="Через прокси" aria-hidden="true">🌐</span>' : '';
         const splitBadge = t.id === splitTabId ? '<span class="split-badge" aria-hidden="true" title="Разделённый экран">▥</span>' : '';
         // Favicon вкладки (data: URL из main proxy; CSP img-src data: + safe). Иначе универсальная иконка.
         const faviconHtml = t.favicon
@@ -4931,9 +4934,14 @@ elBtnCompressData.addEventListener('click', compressData);
         if (t.containerId === c.id) continue;
         addItem(c.name, c.color, c.id);
       }
-      // Прокси на вкладку: Tor-изолированная сессия или обычная.
+      // Прокси на вкладку: Tor- или пользовательский прокси-сессия, либо обычная.
       if (t.proxyMode === 'tor') addItem('Открыть без Tor', null, null, null, '🌐');
       else addItem('Открыть через Tor', null, null, 'tor', '🧅');
+      const hasCustomProxy = !!(config && config.proxy && config.proxy.host);
+      if (hasCustomProxy) {
+        if (t.proxyMode === 'custom') addItem('Открыть без прокси', null, null, null, '🌐');
+        else addItem('Открыть через прокси', null, null, 'custom', '🌐');
+      }
     }
 
     // Меню кнопки «+» по правому клику: обычная/Tor-вкладка или в контейнере.
@@ -4967,6 +4975,7 @@ elBtnCompressData.addEventListener('click', compressData);
       sep.className = 'wv-menu-sep';
       elWvMenu.appendChild(sep);
       addItem('Новая Tor-вкладка', null, null, 'tor', '🧅');
+      if (config && config.proxy && config.proxy.host) addItem('Новая прокси-вкладка', null, null, 'custom', '🌐');
       elWvMenu.classList.add('open');
       const w = elWvMenu.offsetWidth || 220;
       const h = elWvMenu.offsetHeight || 160;

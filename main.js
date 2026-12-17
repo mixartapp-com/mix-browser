@@ -1589,17 +1589,22 @@ function torProxyEnv() {
   return cfg.mode === 'tor' ? String(cfg.torProxy || '') : '';
 }
 
-// Изолированная партиция Tor-вкладок: у неё всегда Tor-прокси, независимо
-// от глобального режима (вкладка «через Tor» при обычном браузере и наоборот).
-const TOR_TAB_PARTITION = 'persist:mix-tor';
+// Изолированные партиции вкладок с собственным прокси: у Tor-партиции всегда
+// Tor-прокси, у proxy-партиции — пользовательский прокси из настроек,
+// независимо от глобального режима.
+const TOR_TAB_PARTITION = proxyConfigMod.TAB_TOR_PARTITION;
+const CUSTOM_PROXY_TAB_PARTITION = proxyConfigMod.TAB_CUSTOM_PARTITION;
 function applyProxy(ses) {
   if (!ses) return;
   try {
     const isTorTab = ses === session.fromPartition(TOR_TAB_PARTITION);
+    const isProxyTab = ses === session.fromPartition(CUSTOM_PROXY_TAB_PARTITION);
     const cfg = getProxyConfig();
     const arg = isTorTab
       ? proxyConfigMod.buildTorProxy(String(cfg.torProxy || get('torProxy') || ''), cfg.bypass)
-      : proxyConfigMod.buildElectronProxy(cfg);
+      : isProxyTab
+        ? proxyConfigMod.buildElectronProxy({ ...cfg, mode: 'custom' })
+        : proxyConfigMod.buildElectronProxy(cfg);
     ses.setProxy(arg).catch(() => {});
   } catch { /* ignore */ }
 }
@@ -1610,7 +1615,10 @@ app.on('login', (event, webContents, details, authInfo, callback) => {
   try {
     if (!authInfo || !authInfo.isProxy) return;
     const cfg = getProxyConfig();
-    if (cfg.mode !== 'custom') return;
+    // Прокси-вкладка авторизуется теми же кредами, что и глобальный custom-прокси.
+    const proxyTabSession = webContents && webContents.session;
+    const isProxyTab = !!proxyTabSession && proxyTabSession === session.fromPartition(proxyConfigMod.TAB_CUSTOM_PARTITION);
+    if (cfg.mode !== 'custom' && !isProxyTab) return;
     const pass = unprotectSecret(get('proxyPassword', null));
     if (!cfg.username && !pass) return;
     event.preventDefault();

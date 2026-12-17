@@ -7,6 +7,9 @@
 // resolveEffectiveProxy выводит режим из них, когда proxyMode не задан.
 
 const MODES = ['direct', 'system', 'tor', 'custom'];
+// Изолированные партиции вкладок с собственным прокси (независимо от глобального режима).
+const TAB_TOR_PARTITION = 'persist:mix-tor';
+const TAB_CUSTOM_PARTITION = 'persist:mix-proxy-custom';
 const PROTOCOLS = ['http', 'https', 'socks5'];
 const DEFAULT_TOR_PROXY = '127.0.0.1:9050';
 const DEFAULT_BYPASS = '<local>';
@@ -166,6 +169,8 @@ function maskProxyForRenderer(cfg, hasPassword) {
 module.exports = {
   MODES,
   PROTOCOLS,
+  TAB_TOR_PARTITION,
+  TAB_CUSTOM_PARTITION,
   DEFAULT_TOR_PROXY,
   DEFAULT_BYPASS,
   cleanHost,

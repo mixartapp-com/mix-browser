@@ -284,6 +284,17 @@ app.whenReady().then(async () => {
       return res;
     })()`);
     record('tor tab: isolated session and badge', torTab && torTab.proxyMode === 'tor' && torTab.badge === true && torTab.containerId === null, torTab);
+    // Прокси-вкладка: своя партиция persist:mix-proxy-custom и бейдж.
+    const proxyTab = await js(`(async function(){
+      var id = await newTab('data:text/html,<title>PX</title>px', false, false, null, 'custom');
+      await new Promise(function(r){ setTimeout(r, 800); });
+      var t = tabs.find(function(x){ return x.id === id; });
+      var el = document.querySelector('.tab[data-tab-id="' + id + '"]');
+      var res = { proxyMode: t.proxyMode, badge: !!(el && el.querySelector('.tor-badge')) };
+      closeTab(id);
+      return res;
+    })()`);
+    record('custom proxy tab: isolated session and badge', proxyTab && proxyTab.proxyMode === 'custom' && proxyTab.badge === true, proxyTab);
     // .onion из обычной вкладки открывается новой Tor-вкладкой, текущая не меняется.
     const onionTab = await js(`(async function(){
       var plain = await newTab('${contUrl}');
