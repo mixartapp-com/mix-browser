@@ -1463,16 +1463,25 @@ function loadFilterEngine(force) {
   return filterEngine;
 }
 
-// Счётчики заблокированного по webContentsId вкладки: {ads, trackers, cookies, scripts}.
+// Счётчики заблокированного по webContentsId вкладки: {ads, trackers, cookies, scripts, byHost}.
 const blockedCounts = new Map();
-function bumpCount(wcId, kind) {
+const MAX_HOSTS_PER_TAB = 100;
+function bumpCount(wcId, kind, rawUrl) {
   if (wcId === undefined || wcId === null) return;
   let c = blockedCounts.get(wcId);
-  if (!c) { c = { ads: 0, trackers: 0, cookies: 0, scripts: 0 }; blockedCounts.set(wcId, c); }
+  if (!c) { c = { ads: 0, trackers: 0, cookies: 0, scripts: 0, byHost: {} }; blockedCounts.set(wcId, c); }
   c[kind] = (c[kind] || 0) + 1;
+  // Детализация по доменам для панели щита (Brave-стиль), с капом.
+  try {
+    const host = new URL(String(rawUrl || '')).hostname.toLowerCase();
+    if (host) {
+      const hosts = Object.keys(c.byHost);
+      if (c.byHost[host] !== undefined || hosts.length < MAX_HOSTS_PER_TAB) c.byHost[host] = (c.byHost[host] || 0) + 1;
+    }
+  } catch { /* ignore */ }
 }
 function resetCount(wcId) { blockedCounts.delete(wcId); }
-function getCounts(wcId) { return blockedCounts.get(wcId) || { ads: 0, trackers: 0, cookies: 0, scripts: 0 }; }
+function getCounts(wcId) { return blockedCounts.get(wcId) || { ads: 0, trackers: 0, cookies: 0, scripts: 0, byHost: {} }; }
 
 function originOf(rawUrl) {
   try {
@@ -1528,16 +1537,16 @@ function setupWebRequestFilter(ses) {
       const { eff } = shieldForRequest(details);
       const wcId = details.webContentsId;
       // Тумблер скриптов (посайтово): блокируем загрузку скриптов как Brave Shield.
-      if (!eff.scripts && details.resourceType === 'script') { bumpCount(wcId, 'scripts'); return callback({ cancel: true }); }
+      if (!eff.scripts && details.resourceType === 'script') { bumpCount(wcId, 'scripts', details.url); return callback({ cancel: true }); }
       const isAd = eff.adBlock && (matchesBlock(details.url) || filterMod.matches(engine.adMatcher, details.url));
-      if (isAd) { bumpCount(wcId, 'ads'); return callback({ cancel: true }); }
-      if (eff.trackerBlock && filterMod.matches(engine.trackerMatcher, details.url)) { bumpCount(wcId, 'trackers'); return callback({ cancel: true }); }
+      if (isAd) { bumpCount(wcId, 'ads', details.url); return callback({ cancel: true }); }
+      if (eff.trackerBlock && filterMod.matches(engine.trackerMatcher, details.url)) { bumpCount(wcId, 'trackers', details.url); return callback({ cancel: true }); }
       // Агрессивный режим: режем сторонние ping/beacon и CSP-репорты (слежка
       // «мимо» обычной блокировки) и чистим рекламные метки во ВСЕХ запросах.
       if (eff.aggressive) {
         if ((details.resourceType === 'ping' || details.resourceType === 'cspReport')
           && /^https?:/i.test(details.url || '') && isThirdParty(topUrlFor(details), details.url)) {
-          bumpCount(wcId, 'trackers');
+          bumpCount(wcId, 'trackers', details.url);
           return callback({ cancel: true });
         }
         if (/^https?:/i.test(details.url || '') && String(details.method || 'GET').toUpperCase() === 'GET') {
@@ -1663,7 +1672,7 @@ function installPrivacyHeaders(ses) {
         for (const key of Object.keys(headers)) {
           if (key.toLowerCase() === 'set-cookie') { delete headers[key]; stripped++; }
         }
-        if (stripped) bumpCount(details.webContentsId, 'cookies');
+        if (stripped) bumpCount(details.webContentsId, 'cookies', details.url);
       }
       callback({ responseHeaders: headers });
     });

@@ -379,6 +379,7 @@
     const elShieldsPanel = document.getElementById('shieldsPanel');
     const elShieldsOrigin = document.getElementById('shieldsOrigin');
     const elShieldsCounts = document.getElementById('shieldsCounts');
+    const elShieldsHosts = document.getElementById('shieldsHosts');
     const elShAdBlock = document.getElementById('shAdBlock');
     const elShTrackerBlock = document.getElementById('shTrackerBlock');
     const elShScripts = document.getElementById('shScripts');
@@ -3403,6 +3404,22 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elShieldsCounts) {
         elShieldsCounts.textContent = 'Заблокировано — реклама: ' + (c.ads || 0) + ' · трекеры: ' + (c.trackers || 0)
           + ' · куки: ' + (c.cookies || 0) + ' · скрипты: ' + (c.scripts || 0);
+      }
+      if (elShieldsHosts) {
+        elShieldsHosts.textContent = '';
+        const hosts = Object.entries(c.byHost || {}).sort((a, b) => b[1] - a[1]).slice(0, 10);
+        if (hosts.length) {
+          const title = document.createElement('div');
+          title.className = 'sh-hosts-title';
+          title.textContent = 'Заблокированные домены';
+          elShieldsHosts.appendChild(title);
+          for (const [h, n] of hosts) {
+            const row = document.createElement('div');
+            row.className = 'sh-host-row';
+            row.textContent = h + ' ×' + n;
+            elShieldsHosts.appendChild(row);
+          }
+        }
       }
       if (elShAdBlock) elShAdBlock.checked = eff.adBlock !== false;
       if (elShTrackerBlock) elShTrackerBlock.checked = eff.trackerBlock !== false;

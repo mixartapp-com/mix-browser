@@ -58,7 +58,7 @@ const shieldsStubState = {};
 ipcMain.handle('shields:get', () => ({
   origin: 'https://e2e.test',
   effective: { adBlock: true, trackerBlock: true, scripts: true, fingerprint: true, httpsUpgrade: true, aggressive: false, cookieMode: 'block3p', cookieModeSite: 'default' },
-  counts: { ads: 3, trackers: 2, cookies: 1, scripts: 0 },
+  counts: { ads: 3, trackers: 2, cookies: 1, scripts: 0, byHost: { 'ads.e2e.test': 2, 'trk.e2e.test': 1 } },
   site: { ...shieldsStubState },
 }));
 ipcMain.handle('shields:set', (e, { origin, key, value } = {}) => {
@@ -311,6 +311,7 @@ app.whenReady().then(async () => {
       openShieldsPanel();
       await new Promise(function(r){ setTimeout(r, 400); });
       var counts = (document.getElementById('shieldsCounts') || {}).textContent || '';
+      var hostsText = (document.getElementById('shieldsHosts') || {}).textContent || '';
       var badge = { hidden: document.getElementById('shieldsCount').hidden, text: document.getElementById('shieldsCount').textContent };
       document.getElementById('shAdBlock').checked = false;
       document.getElementById('shAdBlock').dispatchEvent(new Event('change'));
@@ -323,10 +324,10 @@ app.whenReady().then(async () => {
       var entry = (config.shields && config.shields[origin]) || {};
       closeShieldsPanel();
       closeTab(id);
-      return { counts: counts, badge: badge, adBlock: entry.adBlock, cookieMode: entry.cookieMode, aggressive: entry.aggressive, origin: origin };
+      return { counts: counts, hostsText: hostsText, badge: badge, adBlock: entry.adBlock, cookieMode: entry.cookieMode, aggressive: entry.aggressive, origin: origin };
     })()`);
-    record('shields panel: counts, badge, per-site toggles',
-      shieldsUi && /реклама: 3/.test(shieldsUi.counts) && shieldsUi.badge.text === '6'
+    record('shields panel: counts, hosts, badge, per-site toggles',
+      shieldsUi && /реклама: 3/.test(shieldsUi.counts) && /ads\.e2e\.test ×2/.test(shieldsUi.hostsText || '') && shieldsUi.badge.text === '6'
       && shieldsUi.adBlock === false && shieldsUi.cookieMode === 'blockall' && shieldsUi.aggressive === true,
       shieldsUi);
     // Пикер элемента: селектор для #address и вложенного элемента.
