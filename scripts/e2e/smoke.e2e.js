@@ -659,4 +659,6 @@ app.whenReady().then(async () => {
   app.exit(failed ? 1 : 0);
 });
 
-setTimeout(() => { console.log('E2E TIMEOUT'); app.exit(2); }, 60000);
+// Глобальный watchdog: набор вырос (реальные серверы, автозаполнение, сессии)
+// и на медленном CI-раннере 60 с мало.
+setTimeout(() => { console.log('E2E TIMEOUT'); app.exit(2); }, 180000);
