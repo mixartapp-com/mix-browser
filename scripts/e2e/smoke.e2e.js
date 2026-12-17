@@ -69,6 +69,7 @@ ipcMain.handle('shields:reset-site', () => { for (const k of Object.keys(shields
 ipcMain.handle('shields:update-lists', () => ({ ok: true, sizes: {} }));
 ipcMain.handle('browser:extensions-update-all', () => ({ ok: true, checked: 2, updated: [{ name: 'Ext', from: '1.0', to: '1.1' }], upToDate: 1, skipped: 0, errors: [] }));
 ipcMain.handle('browser:autofill-match', () => ({ locked: false, usernames: ['user@e2e.test'] }));
+ipcMain.handle('browser:translate', () => ({ ok: true, translations: ['Hello world'], provider: 'mymemory' }));
 ipcMain.handle('browser:password-get', () => ({ success: true, password: 'secret123' }));
 let lastShotSave = null;
 ipcMain.handle('browser:save-screenshot', (e, { dataUrl, copyOnly } = {}) => {
@@ -449,6 +450,20 @@ app.whenReady().then(async () => {
     record('screenshot editor: open, annotate, save',
       se && se.shapes === 1 && se.pngPrefix === 'data:image/png;' && se.openAfter === false && lastShotSave && lastShotSave.len > 100,
       { ...se, saved: lastShotSave });
+    // Перевод выделенного текста из контекстного меню страницы.
+    const trSel = await js(`(async function(){
+      var t = tabs[0] || null;
+      renderWvMenu(10, 10, { selection: 'Привет мир' }, t);
+      var item = Array.prototype.find.call(document.querySelectorAll('#wvMenu .wv-menu-item'), function(d){ return /Перевести выделенное/.test(d.textContent); });
+      if (!item) return { found: false };
+      item.click();
+      await new Promise(function(r){ setTimeout(r, 300); });
+      var panel = document.getElementById('selTranslate');
+      var text = document.getElementById('selTranslateText').textContent;
+      document.getElementById('selTranslateClose').click();
+      return { found: true, hidden: panel.hidden, text: text };
+    })()`);
+    record('translate selection from page menu', trSel && trSel.found && trSel.hidden === true && trSel.text === 'Hello world', trSel);
     // Аналитика: карточки, бар-чарт топ-запросов, суммарно заблокировано щитом.
     const an = await js(`(async function(){
       elModal.classList.add('open');

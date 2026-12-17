@@ -1045,6 +1045,12 @@
       </div>
     </div>
 
+    <!-- Перевод выделенного текста (контекстное меню страницы) -->
+    <div class="sel-translate" id="selTranslate" hidden role="dialog" aria-label="Перевод выделенного текста">
+      <div class="st-head"><strong>Перевод</strong><button type="button" class="btn-ghost" id="selTranslateClose" aria-label="Закрыть перевод">×</button></div>
+      <div class="st-text" id="selTranslateText" aria-live="polite"></div>
+    </div>
+
     <!-- Щит (Brave Shields-стиль): посайтовые тумблеры и счётчики -->
     <div class="shields-panel" id="shieldsPanel" role="dialog" aria-modal="true" aria-label="Щит для сайта" hidden>
       <div class="sh-header">

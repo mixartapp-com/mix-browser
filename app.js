@@ -3380,6 +3380,25 @@ elBtnCompressData.addEventListener('click', compressData);
       });
     }
 
+    // --- Перевод выделенного текста (контекстное меню страницы) ---
+    const elSelTranslate = document.getElementById('selTranslate');
+    const elSelTranslateText = document.getElementById('selTranslateText');
+    const elSelTranslateClose = document.getElementById('selTranslateClose');
+    async function translateSelection(text) {
+      const src = String(text || '').trim();
+      if (!src || !mixApi.translate) return;
+      if (elSelTranslate) elSelTranslate.hidden = false;
+      if (elSelTranslateText) elSelTranslateText.textContent = 'Перевод…';
+      try {
+        const res = await mixApi.translate([src], config.translateTarget || 'ru');
+        const tr = res && res.ok && Array.isArray(res.translations) ? String(res.translations[0] || '') : '';
+        if (elSelTranslateText) elSelTranslateText.textContent = tr || ((res && res.error) || 'Не удалось перевести');
+      } catch (e2) {
+        if (elSelTranslateText) elSelTranslateText.textContent = 'Не удалось перевести';
+      }
+    }
+    if (elSelTranslateClose) elSelTranslateClose.addEventListener('click', () => { if (elSelTranslate) elSelTranslate.hidden = true; });
+
     // --- Щит (Brave Shields-стиль): кнопка в адресной строке, панель, счётчики ---
     let shieldsRefreshTimer = null;
     function originOfUrl(raw) {
@@ -4201,9 +4220,12 @@ elBtnCompressData.addEventListener('click', compressData);
         wv.executeJavaScript(`(function(){
           const x = ${cx} - (${rect.left}), y = ${cy} - (${rect.top});
           const el = document.elementFromPoint(x, y);
-          if (!el) return null;
-          const a = el.closest('a[href]');
-          return a ? { link: a.getAttribute('href') } : null;
+          let link = null;
+          if (el) { const a = el.closest('a[href]'); if (a) link = a.getAttribute('href'); }
+          let selection = '';
+          try { selection = String(window.getSelection ? window.getSelection().toString() : '').trim().slice(0, 5000); } catch (e) {}
+          if (!link && !selection) return null;
+          return { link: link, selection: selection };
         })()`)
           .then((info) => {
             if (activeTabId !== id) return;
@@ -5894,6 +5916,12 @@ elBtnCompressData.addEventListener('click', compressData);
         const sep = document.createElement('div');
         sep.className = 'wv-menu-sep';
         elWvMenu.appendChild(sep);
+      }
+      if (info && info.selection) {
+        addItem('Перевести выделенное', '🌐', () => { translateSelection(info.selection); });
+        const sep2 = document.createElement('div');
+        sep2.className = 'wv-menu-sep';
+        elWvMenu.appendChild(sep2);
       }
       addItem('Назад', '⬅', goBack);
       addItem('Вперёд', '➡', goForward);

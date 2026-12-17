@@ -351,6 +351,16 @@
     .shields-panel .sh-actions { display: flex; gap: 8px; justify-content: flex-end; }
     .shields-panel .sh-status { font-size: 11px; color: var(--text-muted); min-height: 14px; }
 
+    /* Перевод выделенного текста */
+    .sel-translate {
+      position: fixed; right: 16px; bottom: 16px; z-index: 650; width: 340px; max-width: 92vw;
+      padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border);
+      box-shadow: var(--shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+    }
+    .sel-translate[hidden] { display: none; }
+    .sel-translate .st-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .sel-translate .st-text { font-size: 13px; color: var(--text); white-space: pre-wrap; word-break: break-word; max-height: 40vh; overflow: auto; }
+
     /* Редактор скриншотов */
     .se-card { max-width: 1000px; width: 96%; }
     .se-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
