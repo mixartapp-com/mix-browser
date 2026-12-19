@@ -1,13 +1,19 @@
-// Гостевой preload (sandbox, без привилегированных API): document-start shim,
+// Гостевой preload (sandbox, без привилегированных API): document-start shims,
 // чтобы встроенный Chromium выглядел согласованно с подменённым Chrome UA
-// сессии. Без него Google/Яндекс/VK и др. провайдеры режут вход ошибкой
+// сессии. Без auth-шима Google/Яндекс/VK и др. провайдеры режут вход ошибкой
 // «This browser or app may not be secure» (нет window.chrome, в
 // userAgentData нет бренда Google Chrome).
 // Значения не выдумываем: бренд добавляется с версией настоящего Chromium,
 // getHighEntropyValues делегирует настоящему UA-CH и только дополняет бренд.
-const { webFrame } = require('electron');
+//
+// Второй шим (fingerprint protection) читает режим и seed из main через
+// синхронный guest:settings и встраивается в document-start: страница не должна
+// успеть снять отпечаток до подмены. Режим и политику решает main
+// (scripts/fingerprint-policy.js), preload лишь исполняет.
+const { webFrame, ipcRenderer } = require('electron');
 
-const SHIM = `(function () {
+function buildAuthShim() {
+  return `(function () {
   try {
     if (window.__mixAuthShim) return;
     window.__mixAuthShim = true;
@@ -60,5 +66,167 @@ const SHIM = `(function () {
     }
   } catch (e) { /* ignore */ }
 })();`;
+}
 
-try { webFrame.executeJavaScript(SHIM); } catch (e) { /* ignore */ }
+// Шим отпечатка: детерминированный шум по seed (одно и то же чтение дважды в
+// сессии даёт одно и то же значение, разные профили — разные отпечатки) плюс
+// нормализация «редких» параметров. Каждый патч изолирован try/catch и
+// идемпотентен через window.__mixFpSpoofed.
+function buildFpShim(mode, seed) {
+  if ((mode !== 'standard' && mode !== 'strict') || !seed) return '';
+  const strict = mode === 'strict';
+  const seedLiteral = JSON.stringify(String(seed));
+  return `(function () {
+  try {
+    if (window.__mixFpSpoofed) return;
+    window.__mixFpSpoofed = true;
+  } catch (e) { return; }
+  var SEED = ${seedLiteral};
+  var SEEDNUM = parseInt(SEED.slice(1, 9), 16) >>> 0;
+  var STRICT = ${strict ? 'true' : 'false'};
+  // Детерминированный шум: чистая функция от координат и seed.
+  function noise(x, y, ch) {
+    var n = (x * 374761393 + y * 668265263 + ch * 97 + SEEDNUM) | 0;
+    n = (n ^ (n >>> 13)) * 1274126177 | 0;
+    return ((n ^ (n >>> 16)) >>> 0) % 3 - 1;
+  }
+  function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+  function perturb(data, width) {
+    if (!data || !width) return;
+    for (var i = 0; i < data.length; i += 4) {
+      var x = (i / 4) % width;
+      var y = Math.floor(i / 4 / width);
+      for (var ch = 0; ch < 3; ch++) data[i + ch] = clamp(data[i + ch] + noise(x, y, ch));
+    }
+  }
+  // Canvas: шум в getImageData и в растеризациях toDataURL.
+  try {
+    var gid = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function () {
+      var res = gid.apply(this, arguments);
+      try {
+        var width = (res && res.width) || arguments[2];
+        perturb(res && res.data, width);
+      } catch (e) { /* ignore */ }
+      return res;
+    };
+  } catch (e) { /* ignore */ }
+  try {
+    var tdu = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function () {
+      try {
+        var copy = document.createElement('canvas');
+        copy.width = this.width;
+        copy.height = this.height;
+        var ctx = copy.getContext('2d');
+        ctx.drawImage(this, 0, 0);
+        var img = ctx.getImageData(0, 0, copy.width, copy.height);
+        perturb(img && img.data, copy.width);
+        ctx.putImageData(img, 0, 0);
+        return tdu.apply(copy, arguments);
+      } catch (e) {
+        return tdu.apply(this, arguments);
+      }
+    };
+  } catch (e) { /* ignore */ }
+  // Audio: чуть заметный шум только на копиях буферов.
+  try {
+    var gcd = AudioBuffer.prototype.getChannelData;
+    AudioBuffer.prototype.getChannelData = function () {
+      var arr = gcd.apply(this, arguments);
+      try {
+        var out = new Float32Array(arr.length);
+        for (var i = 0; i < arr.length; i++) out[i] = arr[i] + noise(i, 0, 0) * 1e-7;
+        return out;
+      } catch (e) { return arr; }
+    };
+  } catch (e) { /* ignore */ }
+  try {
+    var gffd = AnalyserNode.prototype.getFloatFrequencyData;
+    AnalyserNode.prototype.getFloatFrequencyData = function (arr) {
+      gffd.apply(this, arguments);
+      try {
+        for (var i = 0; i < arr.length; i++) arr[i] += noise(i, 0, 1) * 1e-7;
+      } catch (e) { /* ignore */ }
+    };
+  } catch (e) { /* ignore */ }
+  // WebGL: вендор/рендерер без названия реальной видеокарты.
+  function patchGL(GL) {
+    try {
+      if (!GL || !GL.prototype) return;
+      var gp = GL.prototype.getParameter;
+      GL.prototype.getParameter = function (p) {
+        if (p === 0x9245) return 'Google Inc.';
+        if (p === 0x9246) return 'ANGLE (MIX)';
+        return gp.apply(this, arguments);
+      };
+    } catch (e) { /* ignore */ }
+  }
+  if (typeof WebGLRenderingContext !== 'undefined') patchGL(WebGLRenderingContext);
+  if (typeof WebGL2RenderingContext !== 'undefined') patchGL(WebGL2RenderingContext);
+  // Navigator: типовые значения, а не уникальные для машины.
+  try {
+    if (typeof Navigator !== 'undefined' && Navigator.prototype) {
+      var pluginSet = [
+        { name: 'PDF Viewer', filename: 'internal-pdf-viewer' },
+        { name: 'Chrome PDF Viewer', filename: 'internal-pdf-viewer' },
+        { name: 'Chromium PDF Viewer', filename: 'internal-pdf-viewer' }
+      ];
+      var navProps = {
+        hardwareConcurrency: 4,
+        deviceMemory: 8,
+        webdriver: false,
+        vendor: 'Google Inc.',
+        plugins: pluginSet,
+        mimeTypes: pluginSet.map(function (p) { return { type: 'application/pdf', suffixes: 'pdf', description: p.name }; })
+      };
+      Object.keys(navProps).forEach(function (name) {
+        var value = navProps[name];
+        Object.defineProperty(Navigator.prototype, name, {
+          configurable: true,
+          get: function () { return value; }
+        });
+      });
+    }
+  } catch (e) { /* ignore */ }
+  // Strict-дополнения (UA-платформа, языки, часовой пояс) добавляет отдельная
+  // задача; отмечаем режим, чтобы ей было от чего оттолкнуться.
+  if (STRICT) {
+    try { window.__mixFpStrict = true; } catch (e) { /* ignore */ }
+  }
+})();`;
+}
+
+// Настройки приходят из main (Task 2): авторитетный режим по пресету,
+// посайтовым щитам и auth-страницам. Любая ошибка → выключено.
+function readSettings() {
+  try {
+    const s = ipcRenderer.sendSync('guest:settings');
+    if (s && typeof s === 'object') {
+      return {
+        auth: !!s.auth,
+        mode: typeof s.mode === 'string' ? s.mode : 'off',
+        seed: typeof s.seed === 'string' ? s.seed : '',
+      };
+    }
+  } catch (e) { /* ignore */ }
+  return { auth: false, mode: 'off', seed: '' };
+}
+
+function apply() {
+  const settings = readSettings();
+  try {
+    if (settings.auth) webFrame.executeJavaScript(buildAuthShim());
+  } catch (e) { /* ignore */ }
+  try {
+    const fp = buildFpShim(settings.mode, settings.seed);
+    if (fp) webFrame.executeJavaScript(fp);
+  } catch (e) { /* ignore */ }
+}
+
+// Экспорт нужен только тестам (tests/fingerprint-shim.test.js) и безвреден в preload.
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { buildAuthShim, buildFpShim };
+}
+
+apply();
