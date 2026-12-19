@@ -83,3 +83,54 @@ test('shim: navigator and WebGL are normalized once', () => {
   vm.runInNewContext(code, s); // второй запуск не должен бросать/дублировать
   assert.equal(desc('hardwareConcurrency'), 4);
 });
+
+test('shim: toDataURL encodes exactly one noise pass, same as getImageData', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const code = exports.buildFpShim('standard', 'aaaaaaaa');
+  const source = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
+  // Copy-контекст наследует patched-прототипу: со старым двойным шумом
+  // toDataURL кодирует 2× шум, а прямой getImageData отдаёт 1×.
+  const ctxProto = {
+    _pixels: null,
+    drawImage(src) { this._pixels = src._pixels; },
+    getImageData() { return { width: 2, height: 1, data: new Uint8ClampedArray(this._pixels) }; },
+    putImageData(img) { this._pixels = new Uint8ClampedArray(img.data); },
+  };
+  const sandbox = {
+    window: {},
+    Math,
+    JSON,
+    Object,
+    Float32Array,
+    Uint8ClampedArray,
+    document: {
+      createElement: () => {
+        const canvas = { width: 0, height: 0 };
+        canvas.getContext = () => canvas._ctx || (canvas._ctx = Object.create(ctxProto));
+        return canvas;
+      },
+    },
+    HTMLCanvasElement: {
+      prototype: {
+        width: 2,
+        height: 1,
+        toDataURL: function () { return JSON.stringify(Array.from(this.getContext('2d')._pixels)); },
+      },
+    },
+    CanvasRenderingContext2D: { prototype: ctxProto },
+    AudioBuffer: { prototype: { getChannelData: () => new Float32Array([1, 2, 3]) } },
+    AnalyserNode: { prototype: { getFloatFrequencyData() {} } },
+    WebGLRenderingContext: { prototype: { getParameter: () => 'real' } },
+    WebGL2RenderingContext: { prototype: { getParameter: () => 'real' } },
+    Navigator: { prototype: {} },
+    navigator: {},
+  };
+  vm.runInNewContext(code, sandbox);
+  const sourceCtx = Object.create(ctxProto);
+  sourceCtx._pixels = source;
+  const sourceCanvas = Object.create(sandbox.HTMLCanvasElement.prototype);
+  sourceCanvas._pixels = source;
+  const decoded = JSON.parse(sandbox.HTMLCanvasElement.prototype.toDataURL.call(sourceCanvas, 'image/png'));
+  const direct = Array.from(sandbox.CanvasRenderingContext2D.prototype.getImageData.call(sourceCtx, 0, 0, 2, 1).data);
+  assert.deepEqual(decoded, direct);
+});

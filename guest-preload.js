@@ -120,7 +120,9 @@ function buildFpShim(mode, seed) {
         copy.height = this.height;
         var ctx = copy.getContext('2d');
         ctx.drawImage(this, 0, 0);
-        var img = ctx.getImageData(0, 0, copy.width, copy.height);
+        // gid, а не ctx.getImageData: getImageData выше уже патчен, иначе шум
+        // наложится дважды и toDataURL разойдётся с getImageData на единицу.
+        var img = gid.call(ctx, 0, 0, copy.width, copy.height);
         perturb(img && img.data, copy.width);
         ctx.putImageData(img, 0, 0);
         return tdu.apply(copy, arguments);
