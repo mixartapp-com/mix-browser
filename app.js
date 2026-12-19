@@ -3338,15 +3338,6 @@ elBtnCompressData.addEventListener('click', compressData);
     function isOnionUrl(raw) {
       return typeof onionApiRef.isOnionUrl === 'function' ? onionApiRef.isOnionUrl(raw) : false;
     }
-    function siteShieldEntry(origin) {
-      const all = config && config.shields;
-      return (all && origin && all[origin]) || {};
-    }
-    // Посайтовые решения, которые применяет рендерер (остальное — в main).
-    function shieldsForUrl(rawUrl) {
-      const site = siteShieldEntry(originOfUrl(rawUrl));
-      return { fingerprint: site.fingerprint !== undefined ? site.fingerprint : true };
-    }
     function wcIdOfTab(t) {
       try { return t && t.webview && typeof t.webview.getWebContentsId === 'function' ? t.webview.getWebContentsId() : null; } catch (e2) { return null; }
     }
