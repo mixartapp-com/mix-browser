@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, session, shell, Menu, protocol, dialog, clipboard, nativeImage, webContents, net, crashReporter, WebContentsView } = require('electron');
 const nodeCrypto = require('node:crypto');
+const crypto = require('crypto');
 const path = require('node:path');
 const https = require('node:https');
 const tls = require('node:tls');
@@ -20,6 +21,7 @@ const proxyConfigMod = require('./scripts/proxy-config');
 const { PRIVACY_PRESETS, normalizePrivacyProfile, normalizeReferrerPolicy, applyReferrerPolicy } = require('./scripts/referrer-policy');
 const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/ua');
 const { isAuthUrl } = require('./scripts/auth-policy');
+const fpPolicy = require('./scripts/fingerprint-policy');
 const containersMod = require('./scripts/containers');
 const namedSessionsMod = require('./scripts/named-sessions');
 const filterMod = require('./scripts/filter-lists');
@@ -281,6 +283,8 @@ const CONFIG_DEFAULTS = {
   // (scripts/auth-policy.js). Иначе провайдеры блокируют вход ошибкой
   // «This browser or app may not be secure».
   oauthCompat: true,
+  // Защита отпечатка: off/standard/strict (scripts/fingerprint-policy.js).
+  fingerprintProtection: 'standard',
   forceHttps: true,
   httpsInterstitial: false,
   clearOnExit: false,
@@ -363,6 +367,10 @@ const CONFIG_DEFAULTS = {
   userFilters: '',
   windowState: { maximized: false, width: 1280, height: 850 },
 };
+
+// Seed на жизнь процесса: гостевой preload подмешивает его в шумовые значения,
+// чтобы отпечаток был стабилен внутри сессии, но отличался между запусками.
+const FP_SEED = crypto.randomBytes(16).toString('hex');
 
 // URL оболочки браузера (index.html) — открывается в главном окне
 function getAppUrl() {
@@ -1184,7 +1192,8 @@ function openAuthPopup(openerContents, url) {
       autoHideMenuBar: true,
       webPreferences: {
         session: openerContents.session,
-        ...(get('oauthCompat') !== false ? { preload: path.join(__dirname, 'guest-preload.js') } : {}),
+        // preload ставим всегда: auth-шим внутри гейтится по oauthCompat.
+        preload: path.join(__dirname, 'guest-preload.js'),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -1438,8 +1447,9 @@ registerWcvIpc({
   configureSession: (ses) => configureSession(ses),
   getPartition: () => profiles.partitionFor(ACTIVE_PROFILE.id),
   // Document-start shim для гостя (window.chrome/userAgentData): без него
-  // Google и др. провайдеры режут вход в WCV-вкладках.
-  guestPreload: () => (get('oauthCompat') !== false ? path.join(__dirname, 'guest-preload.js') : undefined),
+  // Google и др. провайдеры режут вход в WCV-вкладках. Auth-шим внутри
+  // preload гейтится по oauthCompat, поэтому подключаем всегда.
+  guestPreload: () => path.join(__dirname, 'guest-preload.js'),
 });
 
 // --- Щит: движок фильтров (EasyList/EasyPrivacy) и посайтовые счётчики ---
@@ -1913,9 +1923,9 @@ if (!gotTheLock) {
           try {
             // Document-start shim для гостя (наш sandbox-preload без
             // привилегированных API): window.chrome + бренд Google Chrome в
-            // userAgentData, согласованно с UA сессии. Иначе preload вырезан.
-            if (get('oauthCompat') !== false) webPreferences.preload = path.join(__dirname, 'guest-preload.js');
-            else delete webPreferences.preload;
+            // userAgentData, согласованно с UA сессии. Подключаем всегда:
+            // auth-шим внутри гейтится по oauthCompat.
+            webPreferences.preload = path.join(__dirname, 'guest-preload.js');
           } catch (e2) { /* ignore */ }
           webPreferences.nodeIntegration = false;
           webPreferences.contextIsolation = true;
@@ -2026,6 +2036,7 @@ ipcMain.handle('browser:get-config', () => {
   stripTrackingParams: get('stripTrackingParams'),
   spoofUserAgent: get('spoofUserAgent'),
   oauthCompat: get('oauthCompat'),
+  fingerprintProtection: fpPolicy.normalizeMode(get('fingerprintProtection')),
   httpsInterstitial: get('httpsInterstitial'),
   chromeMajor: CHROME_MAJOR,
   forceHttps: get('forceHttps'),
@@ -2131,6 +2142,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.spoofUserAgent !== undefined) set('spoofUserAgent', !!config.spoofUserAgent);
   if (config.httpsInterstitial !== undefined) set('httpsInterstitial', !!config.httpsInterstitial);
   if (config.oauthCompat !== undefined) set('oauthCompat', !!config.oauthCompat);
+  if (config.fingerprintProtection !== undefined) set('fingerprintProtection', fpPolicy.normalizeMode(config.fingerprintProtection));
   if (config.containers !== undefined) set('containers', containersMod.normalizeContainers(config.containers));
   if (config.namedSessions !== undefined) set('namedSessions', namedSessionsMod.normalizeNamedSessions(config.namedSessions));
   if (config.shields !== undefined) set('shields', filterMod.normalizeShields(config.shields));
@@ -2330,6 +2342,23 @@ function globalShieldCfg() {
     blockScripts: get('blockScripts'),
   };
 }
+// Режим и seed для гостевого preload (document-start). Синхронно: шим должен
+// встать раньше первого скрипта страницы. Возвращаются только несекретные данные.
+ipcMain.on('guest:settings', (event) => {
+  let url = '';
+  try { url = (event.senderFrame && event.senderFrame.url) || event.sender.getURL() || ''; } catch { /* ignore */ }
+  const origin = originOf(url);
+  const mode = fpPolicy.effectiveFingerprintMode({
+    preset: get('fingerprintProtection'),
+    shieldEntry: (get('shields') || {})[origin] || {},
+    isAuth: isAuthUrl(url),
+  });
+  event.returnValue = {
+    auth: get('oauthCompat') !== false,
+    mode,
+    seed: mode === 'off' ? '' : FP_SEED,
+  };
+});
 ipcMain.handle('shields:get', (e, { origin, wcId } = {}) => {
   if (!isTrustedShellSender(e)) return { error: 'forbidden' };
   const o = originOf(origin || '');
