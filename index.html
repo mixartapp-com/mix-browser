@@ -603,6 +603,14 @@
         <div class="toggle"><input type="checkbox" id="cfgSpoofUA"/><div class="slider"></div></div>
       </div>
       <div class="setting">
+        <label>Защита от отпечатка<small>Детерминированный шум для canvas/audio/WebGL и нормализация navigator. Strict может ломать сайты; для сайта переопределяется в панели щита.</small></label>
+        <select id="cfgFingerprintProtection">
+          <option value="off">Выключена</option>
+          <option value="standard">Стандартная</option>
+          <option value="strict">Строгая</option>
+        </select>
+      </div>
+      <div class="setting">
         <label>Чистый вход (OAuth-совместимость)<small>Document-start window.chrome/userAgentData для всех вкладок, а на страницах входа Google/Яндекс/VK/Mail.ru и др. — без фингерпринт-подмен, блокировок и срезки кук; OAuth-попапы открываются отдельным окном. Убирает ошибку «This browser or app may not be secure». Применяется к новым вкладкам.</small></label>
         <div class="toggle"><input type="checkbox" id="cfgOauthCompat"/><div class="slider"></div></div>
       </div>

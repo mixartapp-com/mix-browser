@@ -133,6 +133,7 @@
     const elCfgProxyPassClear = document.getElementById('cfgProxyPassClear');
     const elCfgPrivacyProfile = document.getElementById('cfgPrivacyProfile');
     const elCfgReferrerPolicy = document.getElementById('cfgReferrerPolicy');
+    const elCfgFingerprintProtection = document.getElementById('cfgFingerprintProtection');
     const elCfgDownloadDir = document.getElementById('cfgDownloadDir');
     const elCfgAskDownloadPath = document.getElementById('cfgAskDownloadPath');
     const elBtnCheckBreaches = document.getElementById('btnCheckBreaches');
@@ -6162,6 +6163,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elCfgOauthCompat) elCfgOauthCompat.checked = config.oauthCompat === true;
       if (elCfgPrivacyProfile) elCfgPrivacyProfile.value = config.privacyProfile || 'custom';
       if (elCfgReferrerPolicy) elCfgReferrerPolicy.value = config.referrerPolicy || 'default';
+      if (elCfgFingerprintProtection) elCfgFingerprintProtection.value = config.fingerprintProtection || 'standard';
       elCfgDnt.checked = config.dnt === true;
       elCfgAnonymizeIP.checked = config.anonymizeIP === true;
       if (elCfgClearOnExit) elCfgClearOnExit.checked = config.clearOnExit === true;
@@ -6262,6 +6264,7 @@ elBtnCompressData.addEventListener('click', compressData);
         anonymizeIP: elCfgAnonymizeIP.checked,
         privacyProfile: elCfgPrivacyProfile ? elCfgPrivacyProfile.value : 'custom',
         referrerPolicy: elCfgReferrerPolicy ? elCfgReferrerPolicy.value : 'default',
+        fingerprintProtection: elCfgFingerprintProtection ? elCfgFingerprintProtection.value : 'standard',
         clearOnExit: elCfgClearOnExit ? elCfgClearOnExit.checked : false,
         clearOnExitCategories: {
           cookies: elCfgCoeCookies ? elCfgCoeCookies.checked : true,
