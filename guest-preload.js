@@ -174,15 +174,18 @@ function buildFpShim(mode, seed) {
       var ocb = OffscreenCanvas.prototype.convertToBlob;
       OffscreenCanvas.prototype.convertToBlob = function () {
         try {
-          var octx = this.getContext('2d');
-          if (octx) {
-            // getImageData уже шумит (блок выше); round-trip закрепляет
-            // возмущённые пиксели перед растеризацией в blob.
-            var oimg = octx.getImageData(0, 0, this.width, this.height);
-            octx.putImageData(oimg, 0, 0);
-          }
-        } catch (e) { /* ignore */ }
-        return ocb.apply(this, arguments);
+          // Шумим копию, а не исходный холст: putImageData в него записал бы
+          // шум навсегда, и повторное чтение дало бы другой blob (и испортило
+          // содержимое страницы).
+          var copy = new OffscreenCanvas(this.width, this.height);
+          var cctx = copy.getContext('2d');
+          cctx.drawImage(this, 0, 0);
+          var cimg = cctx.getImageData(0, 0, copy.width, copy.height);
+          cctx.putImageData(cimg, 0, 0);
+          return ocb.apply(copy, arguments);
+        } catch (e) {
+          return ocb.apply(this, arguments);
+        }
       };
     }
   } catch (e) { /* ignore */ }

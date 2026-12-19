@@ -174,21 +174,38 @@ test('shim: toDataURL encodes exactly one noise pass, same as getImageData', () 
   assert.deepEqual(decoded, direct);
 });
 
-test('shim: toBlob and OffscreenCanvas are noise-patched exactly once', () => {
+test('shim: toBlob and OffscreenCanvas are noise-patched once, deterministic and non-mutating', () => {
   const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
   const code = exports.buildFpShim('standard', 'aaaaaaaa');
   const pixels = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
-  const makeCtxProto = () => ({
+  // writeBack=true моделирует реальный контекст: putImageData меняет пиксели
+  // самого холста, а не только объекта контекста.
+  const makeCtxProto = (writeBack) => ({
     _pixels: null,
     drawImage(src) { this._pixels = src._pixels; },
     getImageData(sx, sy, w, h) { return { width: w, height: h, data: new Uint8ClampedArray(this._pixels) }; },
-    putImageData(img) { this._pixels = new Uint8ClampedArray(img.data); },
+    putImageData(img) {
+      this._pixels = new Uint8ClampedArray(img.data);
+      if (writeBack && this._canvas) this._canvas._pixels = new Uint8ClampedArray(img.data);
+    },
   });
-  const ctxProto = makeCtxProto();
-  const offCtxProto = makeCtxProto();
+  const ctxProto = makeCtxProto(false);
+  const offCtxProto = makeCtxProto(true);
   const makeCanvas = () => {
     const canvas = { width: 2, height: 1, getContext() { return this._ctx || (this._ctx = Object.create(ctxProto)); } };
     return canvas;
+  };
+  function OffscreenCanvas(width, height) {
+    this.width = width;
+    this.height = height;
+    this._pixels = null;
+  }
+  OffscreenCanvas.prototype = {
+    getContext() {
+      if (!this._ctx) this._ctx = Object.assign(Object.create(offCtxProto), { _pixels: this._pixels, _canvas: this });
+      return this._ctx;
+    },
+    convertToBlob() { return Array.from(this.getContext('2d')._pixels); },
   };
   const sandbox = {
     window: {}, Math, JSON, Object, Float32Array, Uint8ClampedArray,
@@ -200,13 +217,7 @@ test('shim: toBlob and OffscreenCanvas are noise-patched exactly once', () => {
         toBlob: function (cb) { cb(Array.from(this.getContext('2d')._pixels)); },
       },
     },
-    OffscreenCanvas: {
-      prototype: {
-        width: 2, height: 1,
-        getContext() { return this._ctx || (this._ctx = Object.assign(Object.create(offCtxProto), { _pixels: this._pixels })); },
-        convertToBlob() { return Array.from(this.getContext('2d')._pixels); },
-      },
-    },
+    OffscreenCanvas,
     OffscreenCanvasRenderingContext2D: { prototype: offCtxProto },
     CanvasRenderingContext2D: { prototype: ctxProto },
     AudioBuffer: { prototype: { getChannelData: () => new Float32Array([1]) } },
@@ -226,13 +237,19 @@ test('shim: toBlob and OffscreenCanvas are noise-patched exactly once', () => {
   assert.notDeepEqual(blob, Array.from(pixels)); // шум реально применён
   assert.deepEqual(blob, direct); // ровно один проход, как у getImageData
 
-  const off = Object.create(sandbox.OffscreenCanvas.prototype);
-  off._pixels = pixels;
-  const offBlob = sandbox.OffscreenCanvas.prototype.convertToBlob.call(off);
+  const off = new sandbox.OffscreenCanvas(2, 1);
+  off._pixels = new Uint8ClampedArray(pixels);
+  const offBlob1 = sandbox.OffscreenCanvas.prototype.convertToBlob.call(off);
+  const afterFirst = Array.from(off._pixels);
+  const offBlob2 = sandbox.OffscreenCanvas.prototype.convertToBlob.call(off);
+  const afterSecond = Array.from(off._pixels);
   const offDirect = Array.from(sandbox.OffscreenCanvasRenderingContext2D.prototype.getImageData
     .call(Object.assign(Object.create(offCtxProto), { _pixels: pixels }), 0, 0, 2, 1).data);
-  assert.notDeepEqual(offBlob, Array.from(pixels));
-  assert.deepEqual(offBlob, offDirect);
+  assert.notDeepEqual(offBlob1, Array.from(pixels)); // шум реально применён
+  assert.deepEqual(offBlob1, offDirect); // ровно один проход
+  assert.deepEqual(offBlob1, offBlob2); // повторное чтение детерминировано
+  assert.deepEqual(afterFirst, Array.from(pixels)); // холст не изменён
+  assert.deepEqual(afterSecond, Array.from(pixels));
 });
 
 test('shim: measureText failure does not escape and restores font', () => {
