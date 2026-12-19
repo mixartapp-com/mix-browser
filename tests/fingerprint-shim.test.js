@@ -134,3 +134,10 @@ test('shim: toDataURL encodes exactly one noise pass, same as getImageData', () 
   const direct = Array.from(sandbox.CanvasRenderingContext2D.prototype.getImageData.call(sourceCtx, 0, 0, 2, 1).data);
   assert.deepEqual(decoded, direct);
 });
+
+test('app: legacy fingerprint script is gone', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+  assert.ok(!app.includes('FINGERPRINT_SCRIPT'));
+  assert.ok(!app.includes('__mixFpSpoofed'));
+  assert.ok(!app.includes('Google SwiftShader'));
+});

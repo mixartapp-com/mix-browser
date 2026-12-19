@@ -3197,83 +3197,6 @@ elBtnCompressData.addEventListener('click', compressData);
       } catch (e2) { return false; }
     }
 
-    // --- Fingerprinting protection (Canvas, AudioContext, WebGL, navigator spoofing) ---
-    // На страницах входа/OAuth НЕ применяем: подменённые canvas/audio/WebGL и
-    // navigator — главный триггер «This browser or app may not be secure» у
-    // Google/Яндекс/VK/Mail.ru. Там работает только document-start shim из
-    // guest-preload.js (window.chrome + бренд Chrome), согласованный с UA.
-    const FINGERPRINT_SCRIPT = `(function () {
-      'use strict';
-      try {
-        var __h = location.hostname || '';
-        var __p = location.pathname || '';
-        if (/(^|\\.)accounts\\.google\\.|(^|\\.)passport\\.yandex\\.|(^|\\.)(id|oauth)\\.vk\\.com$|(^|\\.)(account|login|auth|id)\\.mail\\.ru$|(^|\\.)login\\.microsoftonline\\.com$|(^|\\.)login\\.live\\.com$|(^|\\.)appleid\\.apple\\.com$|(^|\\.)(login|log-in|signin|sign-in|auth|oauth|oauth2|accounts|account|passport|sso|id)\\./i.test(__h)
-          || /\\/(login|log-in|signin|sign-in|oauth2?|authorize|auth)(\\/|$)/i.test(__p)) return;
-      } catch (e2) { /* ignore */ }
-      if (window.__mixFpSpoofed) return;
-      window.__mixFpSpoofed = true;
-      const setter = (obj, name, value) => {
-        try {
-          Object.defineProperty(obj, name, { get: () => value, configurable: true });
-        } catch (e2) { /* ignore */ }
-      };
-      // --- Canvas: фиксированный toDataURL + шум getImageData ---
-      try {
-        const ctxProto = CanvasRenderingContext2D.prototype;
-        const origGetImageData = ctxProto.getImageData;
-        ctxProto.getImageData = function () {
-          const data = origGetImageData.apply(this, arguments);
-          try {
-            for (let i = 0; i < data.data.length; i += 4) {
-              const n = Math.floor(Math.random() * 17) - 8;
-              data.data[i] = Math.max(0, Math.min(255, data.data[i] + n));
-            }
-          } catch (e2) { /* ignore */ }
-          return data;
-        };
-        HTMLCanvasElement.prototype.toDataURL = function () {
-          return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-        };
-      } catch (e2) { /* ignore */ }
-      // --- Audio: стабильные данные аудиобуфера + фиксированный sampleRate ---
-      try {
-        Object.defineProperty(AudioBuffer.prototype, 'getChannelData', {
-          value: function () { /* mixFpSpoofed */ return new Float32Array(4096); },
-          configurable: true,
-        });
-        setter(AudioContext.prototype, 'sampleRate', 44100);
-      } catch (e2) { /* ignore */ }
-      // --- WebGL: скрытие UNMASKED_VENDOR/RENDERER (числовые значения: 0x9245/0x9246) ---
-      try {
-        const spoof = (proto) => {
-          if (!proto) return;
-          const orig = proto.getParameter;
-          Object.defineProperty(proto, 'getParameter', {
-            value: function (pname) {
-              if (pname === 0x9245) return 'Google Inc.';
-              if (pname === 0x9246) return 'Google SwiftShader';
-              return orig ? orig.apply(this, arguments) : null;
-            },
-            writable: true, configurable: true, enumerable: true,
-          });
-        };
-        spoof(WebGLRenderingContext.prototype);
-        spoof(WebGL2RenderingContext.prototype);
-      } catch (e2) { /* ignore */ }
-      // --- Navigator: константные значения ---
-      // userAgentData и platform НЕ подменяем здесь: их согласованно добавляет
-      // document-start guest-preload.js (бренд Google Chrome от настоящего
-      // Chromium). Поздняя подмена на dom-ready и выдуманные
-      // platformVersion/architecture расходились с UA/заголовками и палили
-      // встроенный браузер перед провайдерами входа.
-      try {
-        setter(Navigator.prototype, 'webdriver', false);
-        setter(Navigator.prototype, 'vendor', 'Google Inc.');
-        setter(Navigator.prototype, 'hardwareConcurrency', 8);
-        setter(Navigator.prototype, 'deviceMemory', 8);
-      } catch (e2) { /* ignore */ }
-    })();`;
-
     // Косметическая фильтрация: скрываем типовые рекламные контейнеры.
     // Селекторы намеренно консервативные, чтобы не прятать легитимные блоки
     // (префиксы через [class^=]/[class*= " ..."], а не произвольную подстроку).
@@ -4275,12 +4198,6 @@ elBtnCompressData.addEventListener('click', compressData);
         // Повторная синхронизация после показа окна/анимации раскладки.
         setTimeout(layoutWebviews, 400);
         updateTabTitle(id);
-        // Защита от фингерпринтинга (Canvas, AudioContext, WebGL, navigator).
-        // На страницах входа — никогда: это триггер блокировки провайдерами.
-        // И не запускаем, если щит для сайта отключил фингерпринт-защиту.
-        if (!isAuthTabUrl(t ? t.url : '') && shieldsForUrl(t ? t.url : '').fingerprint) {
-        try { wv.executeJavaScript(FINGERPRINT_SCRIPT.replace(/__CHROME_MAJOR__/g, String(config.chromeMajor || 134))); } catch (e2) { /* ignore */ }
-        }
         // Косметическая фильтрация рекламных контейнеров (если блокировка включена).
         if (!isAuthTabUrl(t ? t.url : '') && config.adBlockEnabled !== false && typeof wv.insertCSS === 'function') {
           try { wv.insertCSS(COSMETIC_CSS); } catch (e2) { /* ignore */ }
