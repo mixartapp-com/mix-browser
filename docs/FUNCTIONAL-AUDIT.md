@@ -1010,6 +1010,17 @@ AES-256-GCM со случайным IV и auth tag; ключ через OS safeS
 - [x] electron 45.8.1 → 45.8.2 (Chromium-патчи), typescript 7.0.2 → 7.1.2 (для capacitor.config.ts). Остальные прямые пакеты latest (`npm outdated` пуст). Аудит без изменений: 8 dev-транзитивных без upstream-фиксов.
 - [x] Проверки: unit 159/159, E2E 40/40 на новых версиях; пересобраны подписанные установщики и выпущен релиз.
 
+## Партия 117 (защита от fingerprinting)
+
+- [x] `scripts/fingerprint-policy.js`: режимы off/standard/strict. Итоговый режим для страницы: страницы входа всегда `off` (иначе OAuth-провайдеры ругаются «This browser or app may not be secure»), затем посайтовый тумблер щита, затем общий пресет; неизвестное значение трактуется как `standard`.
+- [x] main: настройка `fingerprintProtection` (по умолчанию `standard`) и синхронный `guest:settings` для гостевого preload — `{auth, mode, seed}` с учётом origin, посайтового щита и auth-политики; в режиме `off` seed не отдаётся.
+- [x] `guest-preload.js`: шим встаёт на document-start (раньше первого скрипта страницы) и патчит детерминированным шумом по seed: canvas (`getImageData`, `toDataURL`), audio (`getChannelData`, `AnalyserNode`), WebGL vendor/renderer и `navigator` (hardwareConcurrency, deviceMemory, webdriver, vendor, plugins/mimeTypes). UA-CH остаётся за auth-шимом: бренд Chrome дополняется поверх настоящего UA-CH, фингерпринт-режим его не подменяет. Standard не трогает screen, шрифты и Battery API.
+- [x] Strict-поверхности: округление `screen.width/height/avail*` до 100, удаление Battery API (`getBattery`, `BatteryManager`) и санитизация семейства шрифтов в `measureText` — список установленных шрифтов не утекает.
+- [x] UI: селектор «Защита от отпечатка» (Выключена/Стандартная/Строгая) в настройках с переводами; посайтовое переопределение — тумблер фингерпринта в панели щита.
+- [x] Старый `FINGERPRINT_SCRIPT` (инъекция на dom-ready) удалён из `app.js` вместе с осиротевшими хелперами щита.
+- [x] Проверки: `npm test` **171/172** (единственный не пройденный — давний `scripts/test-search.js`, не связан с задачей); новые `tests/fingerprint-{policy,shim,main}.test.js` проходят; E2E `npx electron scripts/e2e/fingerprint-order.e2e.js` → `PASS document-start ordering` (к первому inline-скрипту шим уже применён: `hardwareConcurrency` = 4).
+- Осталось: нет в рамках плана. Ограничение по природе техники: защита снижает энтропию отпечатка, но не гарантирует неотличимость; Strict может ломать сайты — переопределяется в панели щита.
+
 ## Предлагаемый порядок работ
 
 | Партия | Состав | Зачем |

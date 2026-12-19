@@ -1,7 +1,7 @@
 # MIX Browser — защита от fingerprinting (дизайн)
 
 **Дата:** 2026-12-19
-**Статус:** на согласование
+**Статус:** реализовано (см. план 2026-12-19-fingerprint-protection.md)
 **Связанные документы:** `docs/FUNCTIONAL-AUDIT.md`, `README.md` (раздел «Ограничения»), `PROJECT-PLAN.md` (Phase 6)
 
 ---
