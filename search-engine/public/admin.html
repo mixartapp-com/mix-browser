@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#070b10" />
+  <title>MIX Search Admin</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <div class="header-inner">
+        <a class="logo" href="/"><span class="logo-mark">MIX</span><span class="logo-text">Admin</span></a>
+        <span class="admin-pill" id="adminPill" data-state="idle">…</span>
+      </div>
+    </header>
+    <main class="main admin-main">
+      <div class="admin-token-row">
+        <input type="password" id="adminToken" class="admin-token" placeholder="Admin token (data/.admin-token или MIX_ADMIN_TOKEN)" autocomplete="off" />
+        <button type="button" id="btnSaveToken" class="btn-search">Сохранить токен</button>
+        <button type="button" id="btnRefresh" class="btn-search">Обновить</button>
+        <span class="admin-token-state" id="tokenState"></span>
+      </div>
+
+      <section class="admin-cards" id="adminCards" aria-live="polite"></section>
+
+      <section class="admin-panel">
+        <h2>Краулер</h2>
+        <div class="admin-crawl-status" id="crawlStatus"></div>
+        <div class="admin-row">
+          <label class="admin-field">Глубина
+            <input type="number" id="crawlDepth" value="2" min="0" max="4" />
+          </label>
+          <button type="button" id="btnCrawlStart" class="btn-search">Запустить краул</button>
+          <button type="button" id="btnCrawlStop" class="btn-search">Остановить</button>
+          <button type="button" id="btnCacheClear" class="btn-search">Очистить кэш</button>
+        </div>
+        <pre id="crawlOut" class="admin-output" aria-live="polite"></pre>
+      </section>
+
+      <section class="admin-panel">
+        <h2>Топ запросов</h2>
+        <div id="adminTop" class="admin-list"></div>
+        <h2>Пустые выдачи</h2>
+        <div id="adminEmpty" class="admin-list"></div>
+      </section>
+
+      <footer class="admin-updated" id="adminUpdated"></footer>
+    </main>
+  </div>
+  <script src="admin.js"></script>
+</body>
+</html>

@@ -19,6 +19,7 @@ function isNewsPage(page) {
 }
 
 function searchNews(query, options = {}) {
+  const t0 = Date.now();
   const {
     region = config.DEFAULT_REGION,
     limit = 20,
@@ -89,7 +90,7 @@ function searchNews(query, options = {}) {
     offset,
     limit,
     safe,
-    searchTimeMs: Date.now(),
+    searchTimeMs: Date.now() - t0,
   };
 }
 

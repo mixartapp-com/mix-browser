@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="MIX Browser">
+  <title>MIX Browser</title>
+  <rect width="512" height="512" rx="96" fill="#ffffff"/>
+  <!-- MIX Browser mark: stylized M, colors limited to white + blue + green + red -->
+  <path d="M112 384 V128 h56 L240 320 L296 128 h56 V384 H296 V232 L240 344 h-32 L152 232 v152 Z" fill="#1e6fff"/>
+  <path d="M240 128 L296 128 L240 344 Z" fill="#1e6fff"/>
+  <!-- accent dots: green + red + blue balance -->
+  <circle cx="432" cy="136" r="28" fill="#22a05a"/>
+  <circle cx="432" cy="256" r="28" fill="#1e6fff"/>
+  <circle cx="432" cy="376" r="28" fill="#e23b3b"/>
+</svg>

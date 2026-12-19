@@ -95,6 +95,46 @@ class SearchAnalytics {
       lastUpdated: data.lastUpdated || 0,
     };
   }
+
+  // --- Клики по выдаче (неявная обратная связь для learning to rank) ---
+  _clicksPath() { return config.RANKING.CLICKS_PATH || path.join(config.DATA_DIR, 'search-clicks.json'); }
+  _readClicks() {
+    try {
+      const p = this._clicksPath();
+      if (!fs.existsSync(p)) return [];
+      const data = JSON.parse(fs.readFileSync(p, 'utf-8'));
+      return Array.isArray(data) ? data : [];
+    } catch { return []; }
+  }
+
+  recordClick({ query, url, position, results }) {
+    let u;
+    try { u = new URL(String(url || '')); } catch { return false; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const clicks = this._readClicks();
+    clicks.push({
+      query: String(query || '').trim().slice(0, 500),
+      url: u.href,
+      position: Math.max(0, Math.min(100, parseInt(position, 10) || 0)),
+      at: Date.now(),
+      // Снимок SERP: признаки конкурирующих результатов → негативы для обучения.
+      results: (Array.isArray(results) ? results : []).slice(0, 30)
+        .map((r) => ({ url: String((r && r.url) || ''), features: Array.isArray(r && r.features) ? r.features.slice(0, 8).map(Number) : [] }))
+        .filter((r) => r.url && r.features.length >= 7),
+    });
+    while (clicks.length > 2000) clicks.shift();
+    try {
+      fs.mkdirSync(path.dirname(this._clicksPath()), { recursive: true });
+      fs.writeFileSync(this._clicksPath(), JSON.stringify(clicks));
+      return true;
+    } catch { return false; }
+  }
+
+  getClicks(limit = 2000) { return this._readClicks().slice(-limit); }
+
+  getCtr() {
+    try { return require('./learning-to-rank').computeCtr(this.getClicks()); } catch { return {}; }
+  }
 }
 
 const searchAnalytics = new SearchAnalytics();

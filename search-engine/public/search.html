@@ -67,9 +67,9 @@
             </div>
           </div>
           <div class="quick-links">
-            <a class="quick" href="/api/search?q=MIX%20Browser">Главная MIX</a>
+            <a class="quick" href="/search?q=MIX%20Browser">Главная MIX</a>
             <a class="quick" href="https://check.torproject.org/">Проверка Tor</a>
-            <a class="quick" href="/api/search?q=Tor%20браузер">Tor браузер</a>
+            <a class="quick" href="/search?q=Tor%20браузер">Tor браузер</a>
           </div>
         </div>
       </section>
@@ -79,6 +79,44 @@
           <div class="search-summary" id="searchSummary" role="status" aria-live="polite" aria-atomic="true"></div>
           <div class="search-meta" id="searchMeta" aria-live="polite"></div>
         </div>
+        <div class="vertical-filters" id="verticalFilters" hidden>
+          <label class="vf-label" id="vfLabel" for="vfSelect"></label>
+          <select id="vfSelect" class="vf-select"></select>
+        </div>
+        <div class="main-filters" id="mainFilters" hidden>
+          <label class="mf-label" for="fltPeriod">Период
+            <select id="fltPeriod" class="mf-select">
+              <option value="">Любое время</option>
+              <option value="day">Сутки</option>
+              <option value="week">Неделя</option>
+              <option value="month">Месяц</option>
+              <option value="year">Год</option>
+            </select>
+          </label>
+          <label class="mf-label" for="fltType">Тип файла
+            <select id="fltType" class="mf-select">
+              <option value="">Все типы</option>
+              <option value="pdf">PDF</option>
+              <option value="doc">DOC</option>
+              <option value="docx">DOCX</option>
+              <option value="xls">XLS</option>
+              <option value="xlsx">XLSX</option>
+              <option value="ppt">PPT</option>
+              <option value="pptx">PPTX</option>
+              <option value="txt">TXT</option>
+            </select>
+          </label>
+          <label class="mf-label" for="fltSite">Сайт
+            <input id="fltSite" class="mf-input" type="text" placeholder="example.com" autocomplete="off" spellcheck="false">
+          </label>
+          <button type="button" class="mf-reset" id="fltReset">Сбросить фильтры</button>
+        </div>
+        <nav class="search-tabs" id="searchTabs" aria-label="Типы результатов">
+          <button type="button" class="search-tab active" data-tab="all">Все</button>
+          <button type="button" class="search-tab" data-tab="images">Картинки</button>
+          <button type="button" class="search-tab" data-tab="videos">Видео</button>
+          <button type="button" class="search-tab" data-tab="news">Новости</button>
+        </nav>
         <div class="clear-row"><button type="button" class="btn-clear" id="btnClearResults" style="display:none">Сбросить поиск</button></div>
 
         <div class="ai-answer" id="aiAnswer" style="display:none;">

@@ -47,6 +47,13 @@ const samplePages = [
 
 function init() {
   load();
+  // Не пересеиваем индекс при каждом старте (Docker CMD вызывает этот скрипт):
+  // если страницы уже есть, оставляем данные пользователя нетронутыми.
+  const existing = require('./database').getAllPages();
+  if (existing.length > 0 && process.env.MIX_FORCE_SEED !== '1') {
+    console.log(`[INIT] Индекс уже содержит ${existing.length} страниц(ы) — сидирование пропущено`);
+    return;
+  }
   const now = Date.now();
   for (const p of samplePages) {
     upsertPage({

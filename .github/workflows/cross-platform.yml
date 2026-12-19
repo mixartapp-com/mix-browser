@@ -2,118 +2,208 @@ name: Cross-Platform Build
 
 on:
   push:
-    branches: [main]
-  release:
-    types: [created]
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Optional code signing: set repository secrets CSC_LINK (base64 .pfx) and
+# CSC_KEY_PASSWORD to sign CI builds. The Windows build step removes these
+# env vars when the secrets are absent (empty CSC_LINK breaks electron-builder).
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  test:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
-      - run: npm install
-      - run: node search-engine/init-index.js
-      - run: node scripts/test-search.js
-      - run: npm run audit  # <-- добавлено проверку уязвимостей
-      - run: npm run update-deps  # <-- автоматическое обновление зависимостей (опционально)
-      - run: npm run generate-sbom  # <-- генерация SBOM
-      - run: npm run dist:win
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mix-browser-win
-          path: release/
+      - run: npm ci
+      - run: npm run test:unit
 
-  build-linux:
-    runs-on: ubuntu-latest
+  # macOS-тесты отдельно и НЕ в needs-пути сборок: GitHub периодически
+  # отменяет macOS-раннеры по нехватке capacity, и это не должно
+  # пропускать релиз остальных платформ.
+  test-macos:
+    name: Unit tests (macos-latest)
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
-      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libnotify-dev libgconf-2-4 libnss3 libxss1 libasound2
-      - run: npm install
-      - run: node search-engine/init-index.js
-      - run: node scripts/test-search.js
-      - run: npm run audit  # <-- добавлено проверка уязвимостей
-      - run: npm run update-deps  # <-- автоматическое обновление зависимостей (опционально)
-      - run: npm run generate-sbom  # <-- генерация SBOM
+      - run: npm ci
+      - run: npm run test:unit
+
+  build-windows:
+    name: Windows installer
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run e2e
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: ${{ runner.os }}-electron-${{ hashFiles('package-lock.json') }}
+          restore-keys: ${{ runner.os }}-electron-
+      - name: Build Windows installer
+        run: |
+          if (-not $env:CSC_LINK) { Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue }
+          if (-not $env:CSC_KEY_PASSWORD) { Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue }
+          npm run dist:win
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mix-browser-windows
+          path: |
+            release/*.exe
+            release/latest*.yml
+            release/*.blockmap
+          if-no-files-found: warn
+
+  # Best effort: Linux packaging can depend on extra AppImage tooling.
+  build-linux:
+    name: Linux packages (best effort)
+    needs: test
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - run: npm ci
       - run: npm run dist:linux
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mix-browser-linux
-          path: release/
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/latest*.yml
+          if-no-files-found: warn
 
-  build-mac:
+  # macOS DMG/ZIP require an Apple Developer certificate for distribution;
+  # this job validates that the app still builds on macOS.
+  build-macos:
+    name: macOS app (unsigned, best effort)
+    needs: test
     runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
-      - run: npm install
-      - run: node search-engine/init-index.js
-      - run: node scripts/test-search.js
-      - run: npm run audit  # <-- добавлено проверка уязвимостей
-      - run: npm run update-deps  # <-- автоматическое обновление зависимостей (опционально)
-      - run: npm run generate-sbom  # <-- генерация SBOM
+      - run: npm ci
       - run: npm run dist:mac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: mix-browser-mac
-          path: release/
+          name: mix-browser-macos
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/latest*.yml
+          if-no-files-found: warn
 
-  mobile-android:
+  # Android APK (debug, подписан debug-ключом Gradle): android/ в CI
+  # генерируется заново, в репозитории его нет. На PR пропускается.
+  build-android:
+    name: Android APK (debug)
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          java-version: '17'
-          distribution: 'temurin'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
-      - run: npm install
-      - run: npm run mobile:add:android
-      - run: npm run mobile:copy
-      - run: npm run mobile:sync
-      - name: Build Android (debug APK)
+      - uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - run: npm ci
+      - run: npx cap add android
+      - run: npm run mobile:sync -- android
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Assemble debug APK
+        working-directory: android
         run: |
-          cd android
-          ./gradlew assembleDebug
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-      - uses: actions/upload-artifact@v4
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+      - name: Stage APK for release
+        run: |
+          mkdir -p release
+          V=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release/MIX.Browser-$V-android-debug.apk"
+      - uses: actions/upload-artifact@v7
         with:
           name: mix-browser-android
-          path: android/app/build/outputs/apk/debug/
+          path: release/*.apk
+          if-no-files-found: warn
 
-  mobile-ios:
-    runs-on: macos-latest
+  # Единственная точка публикации релиза на теге: собирает артефакты всех
+  # платформ в один GitHub-релиз (Windows exe/blockmap/latest.yml +
+  # Linux AppImage/deb/latest*.yml + macOS dmg/zip/latest-mac.yml), чтобы
+  # автоапдейтер на каждой ОС находил свой ассет и latest-файл.
+  publish-release:
+    name: Publish GitHub release
+    needs: [build-windows, build-linux, build-macos, build-android]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v8
         with:
-          node-version: '20'
-          cache: 'npm'
-      - run: npm install
-      - run: npm run mobile:add:ios
-      - run: npm run mobile:copy
-      - run: npm run mobile:sync
-      - name: Build iOS (debug)
-        run: |
-          cd ios
-          xcodebuild -scheme App -configuration Debug -sdk iphonesimulator -destination 'platform=iOS Simulator,OS=latest,name=iPhone 15' build
+          pattern: mix-browser-*
+          path: release
+          merge-multiple: true
+      - name: Publish assets to GitHub release
         env:
-          XCODE_XCCONFIG_FILE: "debug.xcconfig"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mix-browser-ios
-          path: ios/build/
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "MIX Browser $TAG" --generate-notes
+          fi
+          shopt -s nullglob
+          FILES=(release/*.exe release/*.AppImage release/*.deb release/*.dmg release/*.zip release/*.apk release/*.blockmap release/latest*.yml)
+          echo "Publishing ${#FILES[@]} assets:"
+          printf '  %s\n' "${FILES[@]}"
+          gh release upload "$TAG" "${FILES[@]}" --clobber

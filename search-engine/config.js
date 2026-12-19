@@ -35,6 +35,7 @@ module.exports = {
   CRAWL_DELAY_MS: 800,
   MAX_PAGES_PER_DOMAIN: 50,
   MAX_CRAWL_DEPTH: 3,
+  MAX_CRAWL_PAGES: 500, // лимит на ОДИН запуск краулера (не накопительно)
   MAX_CONCURRENT_CRAWL: 3,
   USER_AGENT: 'MIXBot/1.2 (+https://mix-browser.local/bot)',
   RESPECT_ROBOTS: true,
@@ -88,6 +89,9 @@ module.exports = {
     ALL_TERMS_BONUS: 1.5,
     REGION_MATCH_BONUS: 1.4,
     REGION_MISMATCH_PENALTY: 0.6,
+    // Обученная модель ранжирования (появляется после `npm run search:train`).
+    MODEL_PATH: path.join(DATA_DIR, 'ranking-model.json'),
+    CLICKS_PATH: path.join(DATA_DIR, 'search-clicks.json'),
   },
 
   // --- Шифрование и приватность ---

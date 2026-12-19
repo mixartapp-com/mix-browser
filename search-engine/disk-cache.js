@@ -19,14 +19,14 @@ class DiskCache {
     }
   }
 
-  _makeKey(query, region, limit, offset, safe) {
-    const safeStr = Buffer.from(`${query}|${region}|${limit}|${offset}|${safe}`).toString('base64url');
+  _makeKey(query, region, limit, offset, safe, filtersKey) {
+    const safeStr = Buffer.from(`${query}|${region}|${limit}|${offset}|${safe}|${filtersKey || ''}`).toString('base64url');
     return path.join(this.cacheDir, `${safeStr}.json`);
   }
 
-  get(query, region, limit, offset, safe) {
+  get(query, region, limit, offset, safe, filtersKey) {
     if (!this.enabled) return null;
-    const file = this._makeKey(query, region, limit, offset, safe);
+    const file = this._makeKey(query, region, limit, offset, safe, filtersKey);
     try {
       if (!fs.existsSync(file)) return null;
       const raw = fs.readFileSync(file, 'utf-8');
@@ -41,9 +41,9 @@ class DiskCache {
     }
   }
 
-  set(query, region, limit, offset, safe, data) {
+  set(query, region, limit, offset, safe, data, filtersKey) {
     if (!this.enabled) return;
-    const file = this._makeKey(query, region, limit, offset, safe);
+    const file = this._makeKey(query, region, limit, offset, safe, filtersKey);
     try {
       // Очистка старых записей если превышен лимит
       this._enforceLimit();
