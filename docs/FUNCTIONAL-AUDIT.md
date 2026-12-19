@@ -1021,6 +1021,14 @@ AES-256-GCM со случайным IV и auth tag; ключ через OS safeS
 - [x] Проверки: `npm test` **171/172** (единственный не пройденный — давний `scripts/test-search.js`, не связан с задачей); новые `tests/fingerprint-{policy,shim,main}.test.js` проходят; E2E `npx electron scripts/e2e/fingerprint-order.e2e.js` → `PASS document-start ordering` (к первому inline-скрипту шим уже применён: `hardwareConcurrency` = 4).
 - Осталось: нет в рамках плана. Ограничение по природе техники: защита снижает энтропию отпечатка, но не гарантирует неотличимость; Strict может ломать сайты — переопределяется в панели щита.
 
+## Партия 118 (обновление зависимостей и пересборка) — выполнено в 1.2.137
+
+- [x] `npm update` — прямые пакеты уже latest в рамках диапазонов (`npm outdated` пуст): electron 45.8.2, express 5.3.0, cheerio 1.2.0, helmet 9.0.0, natural 8.2.6, electron-builder 26.18.0, typescript 7.1.2.
+- [x] `npm audit fix` (без `--force`) обновил транзитивные dev-пакеты. Остались 8 уязвимостей (6 moderate, 2 high) без неломающего фикса: `extract-zip@2.0.1` (path traversal через symlink, prod, upstream-фикса нет) и `tar` в цепочке electron-builder/node-gyp. `--force` потребовал бы ломающих мажорных изменений — не применялся.
+- [x] Версия 1.2.137 в `package.json` (version + build.extraMetadata) и UA в `capacitor.config.ts`.
+- [x] Проверки: `npm test` — как и до обновления, единственный сбой давний `scripts/test-search.js`; пересобраны установщики.
+
+
 ## Предлагаемый порядок работ
 
 | Партия | Состав | Зачем |
