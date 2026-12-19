@@ -3117,6 +3117,8 @@ function buildSyncBundle() {
     bookmarks: ieExportBookmarksData().items,
     history: ieExportHistoryData().items,
     searchHistory: (searchHistory.searches || []).map((s) => ({ query: s.query })),
+    readingList: (() => { try { return readingList.list().map((r) => ({ url: r.url, title: r.title })); } catch { return []; } })(),
+    namedSessions: get('namedSessions') || [],
   });
 }
 
@@ -3289,6 +3291,8 @@ function applySyncedBundle(bundle) {
     bookmarks: profileSync.flattenBookmarks(ieExportBookmarksData().items),
     history: browserHistory.data || [],
     searchQueries: (searchHistory.searches || []).map((s) => s.query),
+    readingList: (() => { try { return readingList.list(); } catch { return []; } })(),
+    namedSessions: get('namedSessions') || [],
   }, bundle);
   let addedBookmarks = 0, addedHistory = 0, addedSearch = 0;
   for (const item of plan.bookmarksToAdd) {
@@ -3300,9 +3304,21 @@ function applySyncedBundle(bundle) {
   for (const q of plan.searchToAdd) {
     try { searchHistory.add(q, 1, 'sync'); addedSearch++; } catch { /* ignore */ }
   }
+  let addedReading = 0;
+  for (const r of plan.readingToAdd || []) {
+    try { readingList.add(r.url, r.title); addedReading++; } catch { /* ignore */ }
+  }
+  let addedSessions = 0;
+  if ((plan.sessionsToAdd || []).length) {
+    try {
+      const merged = namedSessionsMod.normalizeNamedSessions([...(plan.sessionsToAdd || []), ...(get('namedSessions') || [])]);
+      set('namedSessions', merged);
+      addedSessions = (plan.sessionsToAdd || []).length;
+    } catch { /* ignore */ }
+  }
   if (addedBookmarks) { try { broadcastToShells('bookmarks:changed'); } catch { /* ignore */ } }
   return {
-    added: { bookmarks: addedBookmarks, history: addedHistory, searchHistory: addedSearch },
+    added: { bookmarks: addedBookmarks, history: addedHistory, searchHistory: addedSearch, readingList: addedReading, namedSessions: addedSessions },
     conflicts: plan.conflicts,
   };
 }

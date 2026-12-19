@@ -1,6 +1,28 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+test('profile-sync: merges reading list and named sessions without deletions', () => {
+  const ps = require('../scripts/profile-sync');
+  assert.deepEqual(
+    ps.mergeReadingList([{ url: 'https://a.test' }], [{ url: 'https://a.test' }, { url: 'https://b.test', title: 'B' }, { url: 'bad' }]),
+    [{ url: 'https://b.test', title: 'B' }]
+  );
+  const local = [{ name: 'Утро', tabs: [{ url: 'https://a.test' }] }];
+  const remote = [
+    { name: ' утро ', tabs: [{ url: 'https://z.test' }] },
+    { name: 'Работа', tabs: [{ url: 'https://w.test' }] },
+    { name: 'Empty', tabs: [] },
+  ];
+  const add = ps.mergeNamedSessions(local, remote);
+  assert.equal(add.length, 1);
+  assert.equal(add[0].name, 'Работа');
+  // planMerge переносит их и считает конфликты.
+  const plan = ps.planMerge({ readingList: [{ url: 'https://a.test' }], namedSessions: local }, { readingList: [{ url: 'https://b.test' }], namedSessions: remote });
+  assert.equal(plan.readingToAdd.length, 1);
+  assert.equal(plan.sessionsToAdd.length, 1);
+  assert.equal(plan.conflicts.namedSessions, 2, 'remote minus added (empty session is not added)');
+});
+
 test('profile-sync: planMerge unions data and counts conflicts', () => {
   const profileSync = require('../scripts/profile-sync');
   const local = {

@@ -51,7 +51,7 @@ function pickConfig(config) {
   return out;
 }
 
-function buildBundle({ profileId, profileName, config, bookmarks, history, searchHistory }) {
+function buildBundle({ profileId, profileName, config, bookmarks, history, searchHistory, readingList, namedSessions }) {
   return {
     type: 'mix-profile-sync',
     version: 1,
@@ -64,7 +64,37 @@ function buildBundle({ profileId, profileName, config, bookmarks, history, searc
     bookmarks: Array.isArray(bookmarks) ? bookmarks.slice(0, 20000) : [],
     history: Array.isArray(history) ? history.slice(0, 50000) : [],
     searchHistory: Array.isArray(searchHistory) ? searchHistory.slice(0, 10000) : [],
+    readingList: Array.isArray(readingList) ? readingList.slice(0, 5000) : [],
+    namedSessions: Array.isArray(namedSessions) ? namedSessions.slice(0, 30) : [],
   };
+}
+
+// Слияние списка чтения и именованных сессий между устройствами без удалений.
+function mergeReadingList(local, remote) {
+  const seen = new Set((local || []).map((x) => String((x && x.url) || '')));
+  const add = [];
+  for (const r of remote || []) {
+    const url = String((r && r.url) || '');
+    if (!url || !/^https?:/i.test(url) || seen.has(url)) continue;
+    seen.add(url);
+    add.push({ url, title: String((r && r.title) || '') });
+  }
+  return add;
+}
+
+function mergeNamedSessions(local, remote) {
+  const keyOf = (s) => String((s && s.name) || '').trim().toLowerCase();
+  const localKeys = new Set((local || []).map(keyOf).filter(Boolean));
+  const add = [];
+  const added = new Set();
+  for (const s of remote || []) {
+    if (!s || !Array.isArray(s.tabs) || !s.tabs.length) continue;
+    const k = keyOf(s);
+    if (!k || localKeys.has(k) || added.has(k)) continue;
+    added.add(k);
+    add.push(s);
+  }
+  return add;
 }
 
 function parseBundle(text) {
@@ -83,6 +113,8 @@ function parseBundle(text) {
       bookmarks: Array.isArray(data.bookmarks) ? data.bookmarks.slice(0, 20000) : [],
       history: Array.isArray(data.history) ? data.history.slice(0, 50000) : [],
       searchHistory: Array.isArray(data.searchHistory) ? data.searchHistory.slice(0, 10000) : [],
+      readingList: Array.isArray(data.readingList) ? data.readingList.slice(0, 5000) : [],
+      namedSessions: Array.isArray(data.namedSessions) ? data.namedSessions.slice(0, 30) : [],
     },
   };
 }
@@ -168,15 +200,22 @@ function planMerge(local, remote) {
   const localQueries = Array.isArray(l.searchQueries) ? l.searchQueries : [];
   const searchToAdd = mergeSearchHistory(localQueries, r.searchHistory);
 
+  const readingToAdd = mergeReadingList(l.readingList, r.readingList);
+  const sessionsToAdd = mergeNamedSessions(l.namedSessions, r.namedSessions);
+
   const localBookmarkUrls = new Set(localBookmarks.map((b) => String(b.url || '')));
   return {
     bookmarksToAdd,
     historyToAdd,
     searchToAdd,
+    readingToAdd,
+    sessionsToAdd,
     conflicts: {
       bookmarks: remoteBookmarks.filter((b) => localBookmarkUrls.has(b.url)).length,
       history: Math.max(0, (Array.isArray(r.history) ? r.history.length : 0) - historyToAdd.length),
       searchHistory: Math.max(0, (Array.isArray(r.searchHistory) ? r.searchHistory.length : 0) - searchToAdd.length),
+      readingList: Math.max(0, (Array.isArray(r.readingList) ? r.readingList.length : 0) - readingToAdd.length),
+      namedSessions: Math.max(0, (Array.isArray(r.namedSessions) ? r.namedSessions.length : 0) - sessionsToAdd.length),
     },
   };
 }
@@ -222,5 +261,7 @@ module.exports = {
   mergeBookmarks,
   mergeHistory,
   mergeSearchHistory,
+  mergeReadingList,
+  mergeNamedSessions,
   planMerge,
 };
