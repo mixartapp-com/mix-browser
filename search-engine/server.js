@@ -347,6 +347,8 @@ app.get('/api/search', async (req, res) => {
       filetype: filters.filetype,
       dateFrom: filters.dateFrom,
       dateTo: filters.dateTo,
+      // Поведенческий сигнал: сглаженный CTR по записанным кликам.
+      userCtr: (() => { try { return searchAnalytics.getCtr(); } catch { return {}; } })(),
     });
     results.filters = filters;
 
@@ -624,6 +626,20 @@ app.get('/api/analytics/empty-results', (req, res) => {
   } catch (e) {
     res.json([]);
   }
+});
+
+// Клик по результату: неявная обратная связь (без IP/идентификаторов) для обучения ранжированию.
+app.post('/api/search/click', (req, res) => {
+  try {
+    const { query, url, position, results } = req.body || {};
+    res.json({ ok: searchAnalytics.recordClick({ query, url, position, results }) });
+  } catch (e) {
+    res.status(400).json({ ok: false });
+  }
+});
+
+app.get('/api/analytics/ctr', (req, res) => {
+  try { res.json(searchAnalytics.getCtr()); } catch { res.json({}); }
 });
 
 // API: здоровье источников интернет-поиска

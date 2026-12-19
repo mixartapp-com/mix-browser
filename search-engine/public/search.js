@@ -42,6 +42,7 @@
   const elFltReset = document.getElementById('fltReset');
 
   let currentQuery = '';
+  let lastResults = []; // последняя выдача: признаки для обучения ранжированию
   let currentRegion = 'ru';
   let currentOffset = 0;
   let currentLimit = 10;
@@ -170,6 +171,26 @@
         const q = 'site:' + domain + (currentQuery ? ' ' + currentQuery : '');
         elInput.value = q;
         navigateTo(q);
+      });
+      // Клик по результату → неявная обратная связь для обучения ранжированию.
+      // Отправляем снимок SERP (признаки конкурентов) и кликнутый URL; без IP/куки.
+      elResultsList.addEventListener('click', (e) => {
+        const link = e.target.closest('a.result-link');
+        if (!link) return;
+        try {
+          const results = lastResults.slice(0, 30).map((r) => ({
+            url: r.url,
+            features: [r.score || 0, r.pageRank || 0, r.domainAuthority || 0, r.freshness || 0, 0, r.regionMatch === false ? 0 : 1, r.allTermsFound ? 1 : 0],
+          }));
+          const payload = JSON.stringify({
+            query: currentQuery,
+            url: link.href,
+            position: parseInt(link.getAttribute('data-rank-pos'), 10) || 0,
+            results,
+          });
+          if (navigator.sendBeacon) navigator.sendBeacon('/api/search/click', new Blob([payload], { type: 'application/json' }));
+          else fetch('/api/search/click', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true });
+        } catch (err) { /* ignore */ }
       });
     }
 
@@ -565,10 +586,11 @@
       `;
       return;
     }
-    elResultsList.innerHTML = results.map(r => renderResultItem(r)).join('');
+    lastResults = results;
+    elResultsList.innerHTML = results.map((r, i) => renderResultItem(r, i)).join('');
   }
 
-  function renderResultItem(r) {
+  function renderResultItem(r, rankIndex) {
     const source = r.source || 'local';
     const sourceLabels = {
       'duckduckgo': 'DuckDuckGo', 'duckduckgo-instant': 'DuckDuckGo', 'duckduckgo-answer': 'DuckDuckGo',
@@ -609,7 +631,7 @@
           <button type="button" class="result-domain" data-site="${escapeAttr(host)}" title="Искать только на этом сайте">${escapeHtml(host)}</button>
           ${urlPath ? `<span class="result-path">${escapeHtml(urlPath)}</span>` : ''}
         </div>
-        <div class="result-title"><a href="${escapeHtml(r.url)}" target="_blank" class="result-link">${escapeHtml(r.title)}</a></div>
+        <div class="result-title"><a href="${escapeHtml(r.url)}" target="_blank" class="result-link" data-rank-pos="${rankIndex || 0}">${escapeHtml(r.title)}</a></div>
         ${r.description ? `<div class="result-snippet">${escapeHtml(r.description)}</div>` : ''}
         ${tags.length ? `<div class="result-meta">${tags.join('')}</div>` : ''}
       </div>

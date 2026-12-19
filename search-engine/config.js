@@ -89,6 +89,9 @@ module.exports = {
     ALL_TERMS_BONUS: 1.5,
     REGION_MATCH_BONUS: 1.4,
     REGION_MISMATCH_PENALTY: 0.6,
+    // Обученная модель ранжирования (появляется после `npm run search:train`).
+    MODEL_PATH: path.join(DATA_DIR, 'ranking-model.json'),
+    CLICKS_PATH: path.join(DATA_DIR, 'search-clicks.json'),
   },
 
   // --- Шифрование и приватность ---

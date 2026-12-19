@@ -9,6 +9,24 @@ const { extractOperators, normalizeFilters, applyResultFilters } = require('./se
 
 const spellChecker = new SpellChecker();
 
+// LTR-модель ранжирования: кэш по mtime, без перезапуска сервера после обучения.
+let _ltrModel;
+let _ltrMtime = 0;
+function getLtrModel() {
+  try {
+    const fs = require('node:fs');
+    const p = config.RANKING.MODEL_PATH;
+    if (!p || !fs.existsSync(p)) return null;
+    const mt = fs.statSync(p).mtimeMs;
+    if (_ltrModel === undefined || mt !== _ltrMtime) {
+      _ltrMtime = mt;
+      const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+      _ltrModel = require('./learning-to-rank').isValidModel(parsed) ? parsed : null;
+    }
+    return _ltrModel;
+  } catch { return null; }
+}
+
 function computeTF(words) {
   const tf = {};
   const total = words.length || 1;
@@ -174,8 +192,13 @@ async function search(query, options = {}) {
   // PageRank + авторитет домена + свежесть + CTR
   const pageRanks = computePageRank(pagesMap);
   const domainAuthority = computeDomainAuthority(pagesMap, pageRanks);
-  const ranked = rankResults(baseResults, pagesMap, pageRanks, domainAuthority, { region, userCtr });
+  let ranked = rankResults(baseResults, pagesMap, pageRanks, domainAuthority, { region, userCtr });
   ranked.sort((a, b) => b.score - a.score);
+  // Обученная LTR-модель (если есть) переранжирует выдачу; без неё — эвристика.
+  try {
+    const model = getLtrModel();
+    if (model) ranked = require('./learning-to-rank').rankWithModel(ranked, model, userCtr);
+  } catch { /* ignore */ }
 
   // Безопасный поиск
   const safeResults = applySafeSearch(ranked, safe);
