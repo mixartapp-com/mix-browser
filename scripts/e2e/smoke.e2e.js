@@ -312,6 +312,24 @@ app.whenReady().then(async () => {
       return res;
     })()`);
     record('onion url opens in tor tab', onionTab && onionTab.created === 1 && /\.onion/.test(onionTab.torUrl) && !onionTab.plainChanged, onionTab);
+    // Аннотировать PDF: кадр вкладки попадает в редактор скриншотов.
+    const pdfAnnot = await js(`(async function(){
+      var id = await newTab('${contUrl}');
+      await new Promise(function(r){ setTimeout(r, 1500); });
+      var t = tabs.find(function(x){ return x.id === id; });
+      t.pdfViewer = true;
+      renderTabs();
+      var el = document.querySelector('.tab[data-tab-id="' + id + '"]');
+      el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+      window.mixTabActions.annotatePdf();
+      await new Promise(function(r){ setTimeout(r, 1800); });
+      var open = document.getElementById('shotEditorModal').classList.contains('open');
+      var w = document.getElementById('seCanvas').width;
+      window.mixShotEditor.close();
+      closeTab(id);
+      return { open: open, width: w };
+    })()`);
+    record('pdf annotate opens editor with page capture', pdfAnnot && pdfAnnot.open === true && pdfAnnot.width > 0, pdfAnnot);
     contServer.closeAllConnections && contServer.closeAllConnections();
     await new Promise((r) => contServer.close(r));
     // Настройки: добавление контейнеров через UI черновика.

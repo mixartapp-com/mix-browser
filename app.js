@@ -654,7 +654,9 @@
     }
     // Полный кадр вкладки как data: URL (для редактора; без уменьшения).
     async function captureActiveTabDataUrl(rect) {
-      const t = curTab();
+      return captureTabDataUrl(curTab(), rect);
+    }
+    async function captureTabDataUrl(t, rect) {
       if (!t || !t.webview) return '';
       const wv = t.webview;
       const wcvId = wv.dataset && wv.dataset.wcvId;
@@ -5775,6 +5777,18 @@ elBtnCompressData.addEventListener('click', compressData);
       const t = tabs.find((x) => x.id === contextMenuTabId);
       if (t && t.pdfViewer) downloadPdf(t.url);
       elTabContextMenu.classList.remove('open');
+    };
+    // Аннотирование PDF: снимаем видимую страницу и открываем в редакторе
+    // скриншотов (прямоугольник/стрелка/текст/обрезка → PNG в screenshots).
+    // Заполнение форм делает встроенный PDFium-просмотрщик (тулбар «Сохранить»).
+    window.mixTabActions.annotatePdf = async function () {
+      const t = tabs.find((x) => x.id === contextMenuTabId);
+      elTabContextMenu.classList.remove('open');
+      if (!t || !t.pdfViewer) return;
+      let dataUrl = '';
+      try { dataUrl = await captureTabDataUrl(t); } catch { dataUrl = ''; }
+      if (!dataUrl) { showShotToast('❌ Не удалось снять страницу PDF'); return; }
+      openShotEditor(dataUrl);
     };
     window.mixTabActions.openPdfExternal = function () {
       const t = tabs.find((x) => x.id === contextMenuTabId);

@@ -307,6 +307,7 @@
       'Блокировать все': 'Block all',
       'Сбросить для сайта': 'Reset for this site',
       'Обновить списки': 'Update lists',
+      'Аннотировать PDF (страница → пометки)': 'Annotate PDF (page → markup)',
       'Перевод': 'Translation',
       'Перевод выделенного текста': 'Selected text translation',
       'Закрыть перевод': 'Close translation',

@@ -77,7 +77,7 @@ test('i18n: catalog has no broken characters', () => {
 test('csp: data-taba targets exist in mixTabActions', () => {
   const block = (app.match(/window\.mixTabActions = \{\r?\n([\s\S]*?)\n    \};/) || [])[1] || '';
   const defined = new Set([...block.matchAll(/^\s{6}(?:async\s+)?([A-Za-z0-9_]+)\s*\(/gm)].map((m) => m[1]));
-  for (const m of app.matchAll(/window\.mixTabActions\.([A-Za-z0-9_]+)\s*=\s*function/g)) defined.add(m[1]);
+  for (const m of app.matchAll(/window\.mixTabActions\.([A-Za-z0-9_]+)\s*=\s*(?:async\s+)?function/g)) defined.add(m[1]);
   const used = [...new Set([...index.matchAll(/data-taba="([^"]+)"/g)].map((m) => m[1]))];
   assert.deepEqual(used.filter((x) => !defined.has(x)), []);
 });
