@@ -191,10 +191,54 @@ function buildFpShim(mode, seed) {
       });
     }
   } catch (e) { /* ignore */ }
-  // Strict-дополнения (UA-платформа, языки, часовой пояс) добавляет отдельная
-  // задача; отмечаем режим, чтобы ей было от чего оттолкнуться.
   if (STRICT) {
     try { window.__mixFpStrict = true; } catch (e) { /* ignore */ }
+    // Strict-поверхности: только в strict, standard не трогаем.
+    try {
+      if (typeof screen !== 'undefined' && screen) {
+        var round100 = function (v) { return typeof v === 'number' ? Math.round(v / 100) * 100 : v; };
+        ['width', 'height', 'availWidth', 'availHeight'].forEach(function (name) {
+          var value = round100(screen[name]);
+          if (typeof value === 'number') {
+            Object.defineProperty(screen, name, {
+              configurable: true,
+              get: function () { return value; }
+            });
+          }
+        });
+      }
+    } catch (e) { /* ignore */ }
+    // Battery API выдаёт заряд и состояние машины — убираем целиком.
+    try { if (typeof navigator !== 'undefined') delete navigator.getBattery; } catch (e) { /* ignore */ }
+    try { if (typeof Navigator !== 'undefined' && Navigator.prototype) delete Navigator.prototype.getBattery; } catch (e) { /* ignore */ }
+    try { if (typeof window !== 'undefined') delete window.BatteryManager; } catch (e) { /* ignore */ }
+    // Шрифты: нестандартное семейство в measureText заменяем на sans-serif,
+    // сохраняя размер, — список установленных шрифтов перестаёт утекать.
+    try {
+      var measure = CanvasRenderingContext2D.prototype.measureText;
+      var ALLOWED = ['arial', 'helvetica', 'sans-serif', 'serif', 'monospace', 'times new roman', 'courier new', 'verdana', 'georgia', 'tahoma'];
+      var sanitizeFont = function (font) {
+        if (typeof font !== 'string') return font;
+        // Префикс (стиль/вес) и размер сохраняем, меняем только семейство.
+        var m = /^(.*?)([\\d.]+(?:px|pt|em|rem|%|ex|ch|vw|vh|vmin|vmax|cm|mm|in|pc))\\s+(.+)$/i.exec(font);
+        if (!m) return font;
+        var families = m[3].split(',').map(function (f) {
+          return f.trim().replace(/^["']|["']$/g, '').toLowerCase();
+        });
+        var ok = families.every(function (f) { return ALLOWED.indexOf(f) !== -1; });
+        return ok ? font : m[1] + m[2] + ' sans-serif';
+      };
+      CanvasRenderingContext2D.prototype.measureText = function () {
+        var saved = this.font;
+        try {
+          var clean = sanitizeFont(saved);
+          if (clean !== saved) this.font = clean;
+          return measure.apply(this, arguments);
+        } finally {
+          try { if (this.font !== saved) this.font = saved; } catch (e) { /* ignore */ }
+        }
+      };
+    } catch (e) { /* ignore */ }
   }
 })();`;
 }

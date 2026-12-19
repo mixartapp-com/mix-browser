@@ -135,6 +135,24 @@ test('shim: toDataURL encodes exactly one noise pass, same as getImageData', () 
   assert.deepEqual(decoded, direct);
 });
 
+test('shim: strict adds screen rounding, battery removal and font limiting', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'strict', seed: 'aaaaaaaa' });
+  const s = runShim(exports.buildFpShim('strict', 'aaaaaaaa'));
+  assert.equal(s.screen.width % 100, 0);
+  assert.equal(s.navigator.getBattery, undefined);
+  const m = s.CanvasRenderingContext2D.prototype.measureText.call({ font: '12px FooBar' }, 'x');
+  assert.equal(m, '12px sans-serif');
+});
+
+test('shim: standard leaves strict-only surfaces alone', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const s = runShim(exports.buildFpShim('standard', 'aaaaaaaa'));
+  assert.equal(s.screen.width, 1366);
+  assert.equal(typeof s.navigator.getBattery, 'function');
+  const m = s.CanvasRenderingContext2D.prototype.measureText.call({ font: '12px FooBar' }, 'x');
+  assert.equal(m, '12px FooBar');
+});
+
 test('app: legacy fingerprint script is gone', () => {
   const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
   assert.ok(!app.includes('FINGERPRINT_SCRIPT'));
