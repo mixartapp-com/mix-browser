@@ -20,8 +20,12 @@ function loadPreload(settings) {
   return { exports: sandbox.module.exports, executed };
 }
 
-function runShim(code) {
-  const image = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
+function runShim(code, opts) {
+  opts = opts || {};
+  const image = opts.image || new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
+  const measureText = opts.measureThrows
+    ? function () { throw new Error('boom'); }
+    : function () { return this.font; };
   const sandbox = {
     window: {},
     Math,
@@ -40,7 +44,7 @@ function runShim(code) {
       }),
     },
     HTMLCanvasElement: { prototype: { width: 2, height: 1, toDataURL: () => 'data:original' } },
-    CanvasRenderingContext2D: { prototype: { getImageData: () => ({ data: image.slice() }), measureText: function () { return this.font; } } },
+    CanvasRenderingContext2D: { prototype: { getImageData: () => ({ data: image.slice() }), measureText } },
     AudioBuffer: { prototype: { getChannelData: () => new Float32Array([1, 2, 3]) } },
     AudioContext: { prototype: {} },
     AnalyserNode: { prototype: { getFloatFrequencyData() {} } },
@@ -79,9 +83,44 @@ test('shim: navigator and WebGL are normalized once', () => {
   assert.equal(desc('hardwareConcurrency'), 4);
   assert.equal(desc('deviceMemory'), 8);
   assert.equal(desc('webdriver'), false);
-  assert.equal(s.WebGLRenderingContext.prototype.getParameter(0x9246), 'ANGLE (MIX)');
+  assert.equal(s.WebGLRenderingContext.prototype.getParameter(0x9246), 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)');
   vm.runInNewContext(code, s); // второй запуск не должен бросать/дублировать
   assert.equal(desc('hardwareConcurrency'), 4);
+});
+
+test('shim: guard marker is neutral and non-enumerable, second run is a no-op', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const code = exports.buildFpShim('standard', 'aaaaaaaa');
+  const s = runShim(code);
+  const marker = Symbol.for('c1a5f0e2');
+  const desc = Object.getOwnPropertyDescriptor(s.window, marker);
+  assert.ok(desc, 'guard marker is set');
+  assert.equal(desc.enumerable, false);
+  assert.deepEqual(Object.keys(s.window), []);
+  vm.runInNewContext(code, s);
+  assert.equal(Object.getOwnPropertyDescriptor(s.window, marker).value, 1);
+  assert.ok(!source.includes('__mixFpSpoofed'));
+  assert.ok(!source.includes('__mixFpStrict'));
+});
+
+test('shim: canvas noise depends on pixel content', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const code = exports.buildFpShim('standard', 'aaaaaaaa');
+  const read = (image) => Array.from(
+    runShim(code, { image }).CanvasRenderingContext2D.prototype.getImageData.call({}, 0, 0, 2, 1).data
+  ).join(',');
+  const a = read(new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]));
+  const b = read(new Uint8ClampedArray([11, 20, 30, 255, 40, 50, 60, 255]));
+  assert.notEqual(a, b);
+});
+
+test('shim: getImageData noise uses the crop origin', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const s = runShim(exports.buildFpShim('standard', 'aaaaaaaa'));
+  const gid = s.CanvasRenderingContext2D.prototype.getImageData;
+  const at = (sx, sy) => Array.from(gid.call({}, sx, sy, 2, 1).data).join(',');
+  assert.equal(at(0, 0), at(0, 0)); // детерминизм
+  assert.notEqual(at(0, 0), at(5, 7)); // origin учитывается
 });
 
 test('shim: toDataURL encodes exactly one noise pass, same as getImageData', () => {
@@ -133,6 +172,79 @@ test('shim: toDataURL encodes exactly one noise pass, same as getImageData', () 
   const decoded = JSON.parse(sandbox.HTMLCanvasElement.prototype.toDataURL.call(sourceCanvas, 'image/png'));
   const direct = Array.from(sandbox.CanvasRenderingContext2D.prototype.getImageData.call(sourceCtx, 0, 0, 2, 1).data);
   assert.deepEqual(decoded, direct);
+});
+
+test('shim: toBlob and OffscreenCanvas are noise-patched exactly once', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const code = exports.buildFpShim('standard', 'aaaaaaaa');
+  const pixels = new Uint8ClampedArray([10, 20, 30, 255, 40, 50, 60, 255]);
+  const makeCtxProto = () => ({
+    _pixels: null,
+    drawImage(src) { this._pixels = src._pixels; },
+    getImageData(sx, sy, w, h) { return { width: w, height: h, data: new Uint8ClampedArray(this._pixels) }; },
+    putImageData(img) { this._pixels = new Uint8ClampedArray(img.data); },
+  });
+  const ctxProto = makeCtxProto();
+  const offCtxProto = makeCtxProto();
+  const makeCanvas = () => {
+    const canvas = { width: 2, height: 1, getContext() { return this._ctx || (this._ctx = Object.create(ctxProto)); } };
+    return canvas;
+  };
+  const sandbox = {
+    window: {}, Math, JSON, Object, Float32Array, Uint8ClampedArray,
+    document: { createElement: makeCanvas },
+    HTMLCanvasElement: {
+      prototype: {
+        width: 2, height: 1,
+        toDataURL: () => 'x',
+        toBlob: function (cb) { cb(Array.from(this.getContext('2d')._pixels)); },
+      },
+    },
+    OffscreenCanvas: {
+      prototype: {
+        width: 2, height: 1,
+        getContext() { return this._ctx || (this._ctx = Object.assign(Object.create(offCtxProto), { _pixels: this._pixels })); },
+        convertToBlob() { return Array.from(this.getContext('2d')._pixels); },
+      },
+    },
+    OffscreenCanvasRenderingContext2D: { prototype: offCtxProto },
+    CanvasRenderingContext2D: { prototype: ctxProto },
+    AudioBuffer: { prototype: { getChannelData: () => new Float32Array([1]) } },
+    AnalyserNode: { prototype: { getFloatFrequencyData() {} } },
+    WebGLRenderingContext: { prototype: { getParameter: () => 'real' } },
+    WebGL2RenderingContext: { prototype: { getParameter: () => 'real' } },
+    Navigator: { prototype: {} }, navigator: {}, screen: { width: 100, height: 100 },
+  };
+  vm.runInNewContext(code, sandbox);
+
+  const canvas = Object.create(sandbox.HTMLCanvasElement.prototype);
+  canvas._pixels = pixels;
+  let blob;
+  sandbox.HTMLCanvasElement.prototype.toBlob.call(canvas, (v) => { blob = v; });
+  const direct = Array.from(sandbox.CanvasRenderingContext2D.prototype.getImageData
+    .call(Object.assign(Object.create(ctxProto), { _pixels: pixels }), 0, 0, 2, 1).data);
+  assert.notDeepEqual(blob, Array.from(pixels)); // шум реально применён
+  assert.deepEqual(blob, direct); // ровно один проход, как у getImageData
+
+  const off = Object.create(sandbox.OffscreenCanvas.prototype);
+  off._pixels = pixels;
+  const offBlob = sandbox.OffscreenCanvas.prototype.convertToBlob.call(off);
+  const offDirect = Array.from(sandbox.OffscreenCanvasRenderingContext2D.prototype.getImageData
+    .call(Object.assign(Object.create(offCtxProto), { _pixels: pixels }), 0, 0, 2, 1).data);
+  assert.notDeepEqual(offBlob, Array.from(pixels));
+  assert.deepEqual(offBlob, offDirect);
+});
+
+test('shim: measureText failure does not escape and restores font', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'strict', seed: 'aaaaaaaa' });
+  const s = runShim(exports.buildFpShim('strict', 'aaaaaaaa'), { measureThrows: true });
+  const ctx = { font: '12px FooBar' };
+  let result;
+  assert.doesNotThrow(() => {
+    result = s.CanvasRenderingContext2D.prototype.measureText.call(ctx, 'x');
+  });
+  assert.equal(result.width, 0);
+  assert.equal(ctx.font, '12px FooBar');
 });
 
 test('shim: strict adds screen rounding, battery removal and font limiting', () => {

@@ -1930,6 +1930,10 @@ if (!gotTheLock) {
           webPreferences.nodeIntegration = false;
           webPreferences.contextIsolation = true;
           webPreferences.sandbox = true;
+          // preload исполняется и во вложенных фреймах (document-start шим не
+          // обходится через same-origin iframe). Node странице по-прежнему не
+          // достаётся: nodeIntegration=false, sandbox+contextIsolation.
+          webPreferences.nodeIntegrationInSubFrames = true;
           webPreferences.webSecurity = true;
           webPreferences.allowRunningInsecureContent = false;
           webPreferences.javascript = true;

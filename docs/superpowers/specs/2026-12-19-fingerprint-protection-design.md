@@ -69,18 +69,19 @@ MIX Browser позиционируется как приватный брауз�
 
 | Поверхность | Off | Standard | Strict |
 |---|---|---|---|
-| Canvas (getImageData/toDataURL/toBlob, OffscreenCanvas) | — | ✅ детерминированный шум | ✅ |
+| Canvas (getImageData/toDataURL/toBlob, OffscreenCanvas.convertToBlob) | — | ✅ детерминированный шум | ✅ |
 | Audio (AudioBuffer.getChannelData, AnalyserNode) | — | ✅ | ✅ |
-| WebGL vendor/renderer | — | ✅ согласованные значения | ✅ + ограничение расширений |
+| WebGL vendor/renderer | — | ✅ согласованные значения | ✅ |
 | `hardwareConcurrency`, `deviceMemory` | — | ✅ 4 / 8 | ✅ |
 | `navigator.plugins`, `mimeTypes` | — | ✅ фиксированный типовой набор | ✅ |
 | `navigator.webdriver` | — | ✅ `false` | ✅ |
-| UA-CH high-entropy поля | — | ✅ нормализация | ✅ |
 | `screen.*` | — | — | ✅ округление до типовых значений |
 | Шрифты (`measureText`-детект) | — | — | ✅ ограничение до типового набора |
 | Battery API | — | — | ✅ удаление |
 
 Standard сознательно не трогает экран и шрифты: это самые частые причины «сломалась вёрстка/капча», а вклад в энтропию ниже, чем у canvas/audio.
+
+UA-CH (бренд и high-entropy поля) нормализует auth-шим в `guest-preload.js` независимо от пресета — это не поверхность fingerprint-шима (см. 5.3). Canvas внутри Worker (`OffscreenCanvas` в worker-scope) не покрывается: preload исполняется только в документе и его фреймах, не в worker-контексте.
 
 ### 5.3 Инъекция и согласованность
 

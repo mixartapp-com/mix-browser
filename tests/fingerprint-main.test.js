@@ -22,4 +22,10 @@ test('main: guest preload is always attached', () => {
   const block = (main.match(/will-attach-webview[\s\S]{0,900}/) || [''])[0];
   assert.match(block, /webPreferences\.preload = path\.join\(__dirname, 'guest-preload\.js'\)/);
   assert.doesNotMatch(block, /if \(get\('oauthCompat'\) !== false\) webPreferences\.preload/);
+  // Preload должен исполняться и во вложенных фреймах, иначе same-origin
+  // iframe видит нативные API. Node странице при этом не достаётся.
+  assert.match(block, /webPreferences\.nodeIntegrationInSubFrames = true/);
+  assert.match(block, /webPreferences\.nodeIntegration = false/);
+  assert.match(block, /webPreferences\.sandbox = true/);
+  assert.match(block, /webPreferences\.contextIsolation = true/);
 });

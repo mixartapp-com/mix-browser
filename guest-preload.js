@@ -71,42 +71,49 @@ function buildAuthShim() {
 // Шим отпечатка: детерминированный шум по seed (одно и то же чтение дважды в
 // сессии даёт одно и то же значение, разные профили — разные отпечатки) плюс
 // нормализация «редких» параметров. Каждый патч изолирован try/catch и
-// идемпотентен через window.__mixFpSpoofed.
+// идемпотентен через нейтральный Symbol-маркер (без названия браузера).
 function buildFpShim(mode, seed) {
   if ((mode !== 'standard' && mode !== 'strict') || !seed) return '';
   const strict = mode === 'strict';
   const seedLiteral = JSON.stringify(String(seed));
   return `(function () {
+  var GUARD = Symbol.for('c1a5f0e2');
   try {
-    if (window.__mixFpSpoofed) return;
-    window.__mixFpSpoofed = true;
+    if (window[GUARD]) return;
+    Object.defineProperty(window, GUARD, { value: 1 });
   } catch (e) { return; }
   var SEED = ${seedLiteral};
   var SEEDNUM = parseInt(SEED.slice(1, 9), 16) >>> 0;
   var STRICT = ${strict ? 'true' : 'false'};
-  // Детерминированный шум: чистая функция от координат и seed.
-  function noise(x, y, ch) {
-    var n = (x * 374761393 + y * 668265263 + ch * 97 + SEEDNUM) | 0;
+  // Детерминированный шум: чистая функция от координат, канала, исходного
+  // значения и seed. Значение в хэше важно: иначе сплошной холст раскрывал бы
+  // всё шумовое поле и шум можно было бы откалибровать.
+  function noise(x, y, ch, value) {
+    var n = (x * 374761393 + y * 668265263 + ch * 97 + (value | 0) * 2246822519 + SEEDNUM) | 0;
     n = (n ^ (n >>> 13)) * 1274126177 | 0;
     return ((n ^ (n >>> 16)) >>> 0) % 3 - 1;
   }
   function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
-  function perturb(data, width) {
+  // sx/sy — origin запрошенного прямоугольника: getImageData(sx, sy, ...)
+  // обязан шуметь те же пиксели так же, как полноэкранное чтение.
+  function perturb(data, width, sx, sy) {
     if (!data || !width) return;
+    sx = sx || 0; sy = sy || 0;
     for (var i = 0; i < data.length; i += 4) {
-      var x = (i / 4) % width;
-      var y = Math.floor(i / 4 / width);
-      for (var ch = 0; ch < 3; ch++) data[i + ch] = clamp(data[i + ch] + noise(x, y, ch));
+      var p = i / 4;
+      var x = sx + p % width;
+      var y = sy + Math.floor(p / width);
+      for (var ch = 0; ch < 3; ch++) data[i + ch] = clamp(data[i + ch] + noise(x, y, ch, data[i + ch]));
     }
   }
-  // Canvas: шум в getImageData и в растеризациях toDataURL.
+  // Canvas: шум в getImageData и в растеризациях toDataURL/toBlob.
   try {
     var gid = CanvasRenderingContext2D.prototype.getImageData;
-    CanvasRenderingContext2D.prototype.getImageData = function () {
+    CanvasRenderingContext2D.prototype.getImageData = function (sx, sy, sw, sh) {
       var res = gid.apply(this, arguments);
       try {
-        var width = (res && res.width) || arguments[2];
-        perturb(res && res.data, width);
+        var width = (res && res.width) || sw;
+        perturb(res && res.data, width, sx, sy);
       } catch (e) { /* ignore */ }
       return res;
     };
@@ -123,13 +130,61 @@ function buildFpShim(mode, seed) {
         // gid, а не ctx.getImageData: getImageData выше уже патчен, иначе шум
         // наложится дважды и toDataURL разойдётся с getImageData на единицу.
         var img = gid.call(ctx, 0, 0, copy.width, copy.height);
-        perturb(img && img.data, copy.width);
+        perturb(img && img.data, copy.width, 0, 0);
         ctx.putImageData(img, 0, 0);
         return tdu.apply(copy, arguments);
       } catch (e) {
         return tdu.apply(this, arguments);
       }
     };
+  } catch (e) { /* ignore */ }
+  try {
+    var tbol = HTMLCanvasElement.prototype.toBlob;
+    if (tbol) {
+      HTMLCanvasElement.prototype.toBlob = function () {
+        try {
+          var copy = document.createElement('canvas');
+          copy.width = this.width;
+          copy.height = this.height;
+          var ctx = copy.getContext('2d');
+          ctx.drawImage(this, 0, 0);
+          var img = gid.call(ctx, 0, 0, copy.width, copy.height);
+          perturb(img && img.data, copy.width, 0, 0);
+          ctx.putImageData(img, 0, 0);
+          return tbol.apply(copy, arguments);
+        } catch (e) {
+          return tbol.apply(this, arguments);
+        }
+      };
+    }
+  } catch (e) { /* ignore */ }
+  // OffscreenCanvas: тот же шум для 2d-контекста и convertToBlob.
+  try {
+    if (typeof OffscreenCanvasRenderingContext2D !== 'undefined' && OffscreenCanvasRenderingContext2D.prototype && OffscreenCanvasRenderingContext2D.prototype.getImageData) {
+      var ogid = OffscreenCanvasRenderingContext2D.prototype.getImageData;
+      OffscreenCanvasRenderingContext2D.prototype.getImageData = function (sx, sy, sw, sh) {
+        var res = ogid.apply(this, arguments);
+        try { perturb(res && res.data, (res && res.width) || sw, sx, sy); } catch (e) { /* ignore */ }
+        return res;
+      };
+    }
+  } catch (e) { /* ignore */ }
+  try {
+    if (typeof OffscreenCanvas !== 'undefined' && OffscreenCanvas.prototype && OffscreenCanvas.prototype.convertToBlob) {
+      var ocb = OffscreenCanvas.prototype.convertToBlob;
+      OffscreenCanvas.prototype.convertToBlob = function () {
+        try {
+          var octx = this.getContext('2d');
+          if (octx) {
+            // getImageData уже шумит (блок выше); round-trip закрепляет
+            // возмущённые пиксели перед растеризацией в blob.
+            var oimg = octx.getImageData(0, 0, this.width, this.height);
+            octx.putImageData(oimg, 0, 0);
+          }
+        } catch (e) { /* ignore */ }
+        return ocb.apply(this, arguments);
+      };
+    }
   } catch (e) { /* ignore */ }
   // Audio: чуть заметный шум только на копиях буферов.
   try {
@@ -138,7 +193,7 @@ function buildFpShim(mode, seed) {
       var arr = gcd.apply(this, arguments);
       try {
         var out = new Float32Array(arr.length);
-        for (var i = 0; i < arr.length; i++) out[i] = arr[i] + noise(i, 0, 0) * 1e-7;
+        for (var i = 0; i < arr.length; i++) out[i] = arr[i] + noise(i, 0, 0, Math.round(arr[i] * 1e7)) * 1e-7;
         return out;
       } catch (e) { return arr; }
     };
@@ -148,18 +203,26 @@ function buildFpShim(mode, seed) {
     AnalyserNode.prototype.getFloatFrequencyData = function (arr) {
       gffd.apply(this, arguments);
       try {
-        for (var i = 0; i < arr.length; i++) arr[i] += noise(i, 0, 1) * 1e-7;
+        for (var i = 0; i < arr.length; i++) arr[i] += noise(i, 0, 1, Math.round(arr[i] * 1e7)) * 1e-7;
       } catch (e) { /* ignore */ }
     };
   } catch (e) { /* ignore */ }
-  // WebGL: вендор/рендерер без названия реальной видеокарты.
+  // WebGL: вендор/рендерер без названия реальной видеокарты, но правдоподобные
+  // и согласованные с платформой (иначе строка сама выдаёт браузер).
+  function glRenderer() {
+    var platform = '';
+    try { platform = (typeof navigator !== 'undefined' && navigator.platform) || ''; } catch (e) { /* ignore */ }
+    if (/Mac/i.test(platform)) return 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)';
+    if (/Linux/i.test(platform)) return 'ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)';
+    return 'ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)';
+  }
   function patchGL(GL) {
     try {
       if (!GL || !GL.prototype) return;
       var gp = GL.prototype.getParameter;
       GL.prototype.getParameter = function (p) {
         if (p === 0x9245) return 'Google Inc.';
-        if (p === 0x9246) return 'ANGLE (MIX)';
+        if (p === 0x9246) return glRenderer();
         return gp.apply(this, arguments);
       };
     } catch (e) { /* ignore */ }
@@ -192,7 +255,6 @@ function buildFpShim(mode, seed) {
     }
   } catch (e) { /* ignore */ }
   if (STRICT) {
-    try { window.__mixFpStrict = true; } catch (e) { /* ignore */ }
     // Strict-поверхности: только в strict, standard не трогаем.
     try {
       if (typeof screen !== 'undefined' && screen) {
@@ -234,8 +296,13 @@ function buildFpShim(mode, seed) {
           var clean = sanitizeFont(saved);
           if (clean !== saved) this.font = clean;
           return measure.apply(this, arguments);
+        } catch (e) {
+          // Ничего не выпускаем в страницу: восстанавливаем шрифт и пробуем
+          // нативный вызов ещё раз.
+          try { this.font = saved; } catch (e2) { /* ignore */ }
+          try { return measure.apply(this, arguments); } catch (e3) { return { width: 0 }; }
         } finally {
-          try { if (this.font !== saved) this.font = saved; } catch (e) { /* ignore */ }
+          try { if (this.font !== saved) this.font = saved; } catch (e4) { /* ignore */ }
         }
       };
     } catch (e) { /* ignore */ }
