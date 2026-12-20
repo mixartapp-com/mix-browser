@@ -1,11 +1,17 @@
-// Проверка: шим из preload успевает раньше первого inline-скрипта страницы и
-// применяется во вложенных фреймах (same-origin iframe не видит нативных API).
+// Проверка: шим из preload успевает раньше первого inline-скрипта страницы,
+// применяется во вложенных фреймах и НЕ применяется на auth-страницах.
 // Запуск: npx electron scripts/e2e/fingerprint-order.e2e.js
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('node:path');
 const http = require('node:http');
+const fpPolicy = require('../../scripts/fingerprint-policy');
 app.disableHardwareAcceleration();
-ipcMain.on('guest:settings', (e) => { e.returnValue = { auth: false, mode: 'standard', seed: '0123456789abcdef' }; });
+// Настоящая политика, а не заглушка: auth-хосты (в т.ч. /login) получают off.
+ipcMain.on('guest:settings', (e) => {
+  let url = '';
+  try { url = (e.senderFrame && e.senderFrame.url) || e.sender.getURL() || ''; } catch { /* ignore */ }
+  e.returnValue = fpPolicy.guestSettings({ preset: 'strict', shields: {}, url, oauthCompat: true, seed: '0123456789abcdef' });
+});
 
 // Нейтральный guard-ключ шима (см. guest-preload.js).
 const GUARD = "Symbol.for('c1a5f0e2')";
@@ -61,9 +67,17 @@ app.whenReady().then(async () => {
 
   const topOk = !!(early && (early.spoofed || !early.nativeGid) && early.hc === 4);
   const frameOk = !!(frame && (frame.spoofed || !frame.nativeGid) && frame.hc === 4);
-  const pass = topOk && frameOk;
-  console.log((pass ? 'PASS' : 'FAIL') + ' document-start ordering ' + JSON.stringify(early)
-    + ' subframe ' + JSON.stringify(frame));
+
+  // Auth-исключение: /login по пути распознаётся isAuthUrl, шим не применяется.
+  await win.loadURL('http://127.0.0.1:' + port + '/login');
+  const authEarly = await win.webContents.executeJavaScript('window.__early');
+  const authOk = !!(authEarly && authEarly.spoofed === false && authEarly.nativeGid === true);
+
+  const pass = topOk && frameOk && authOk;
+  console.log((pass ? 'PASS' : 'FAIL') + ' fingerprint realms'
+    + ' top ' + JSON.stringify(early)
+    + ' subframe ' + JSON.stringify(frame)
+    + ' auth ' + JSON.stringify(authEarly));
   try { server.close(); } catch (e) { /* ignore */ }
   app.exit(pass ? 0 : 1);
 });
