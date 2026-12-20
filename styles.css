@@ -1657,3 +1657,16 @@ body.has-sidebar .webview-wrap { padding-left: 52px; }
 .pr-site { display: flex; gap: 8px; padding: 2px 0; }
 .pr-host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); }
 .pr-count { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Плейлист */
+.playlist-body { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 12px; gap: 10px; }
+.playlist-player { width: 100%; max-height: 220px; background: #000; border-radius: 10px; }
+.playlist-player:not([src]) { display: none; }
+.playlist-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.playlist-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); }
+.playlist-item:hover { background: var(--surface-hover); }
+.pl-icon { flex: 0 0 auto; }
+.pl-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text); }
+.pl-btn { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 13px; padding: 2px 5px; border-radius: 6px; }
+.pl-btn:hover { color: var(--text); background: var(--surface-hover); }
+.pl-del:hover { color: var(--danger); }

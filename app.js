@@ -1794,6 +1794,10 @@ elBtnCompressData.addEventListener('click', compressData);
       elHistoryPanel.classList.remove('open');
       elBookmarksPanel.classList.remove('open');
       elDownloadsPanel.classList.remove('open');
+      const pl = document.getElementById('playlistPanel');
+      if (pl) pl.classList.remove('open');
+      const player = document.getElementById('playlistPlayer');
+      if (player) { try { player.pause(); } catch (e2) { /* ignore */ } }
       stopDownloadsRefresh();
       stopOtpTimer();
       otpCache = [];
@@ -1815,6 +1819,7 @@ elBtnCompressData.addEventListener('click', compressData);
         history: elHistoryPanel,
         downloads: elDownloadsPanel,
         passwords: elPasswordsPanel,
+        playlist: document.getElementById('playlistPanel'),
       });
       const syncRailActive = () => {
         const panels = railPanels();
@@ -1833,6 +1838,7 @@ elBtnCompressData.addEventListener('click', compressData);
         else if (rail === 'history') toggleHistory();
         else if (rail === 'downloads') toggleDownloads();
         else if (rail === 'passwords') togglePasswords();
+        else if (rail === 'playlist') togglePlaylist();
         else if (rail === 'news') { const b = document.getElementById('btnNewsFeed'); if (b) b.click(); }
         syncRailActive();
       });
@@ -2906,6 +2912,77 @@ elBtnCompressData.addEventListener('click', compressData);
       const i = Math.floor(Math.log(bytes) / Math.log(k));
       return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     }
+
+    // --- Плейлист (Brave Playlist): сохранённые медиа со страниц ---
+    const elPlaylistPanel = document.getElementById('playlistPanel');
+    const elPlaylistList = document.getElementById('playlistList');
+    const elPlaylistPlayer = document.getElementById('playlistPlayer');
+
+    async function togglePlaylist() {
+      closeAllPanels();
+      elPlaylistPanel.classList.add('open');
+      await renderPlaylist();
+    }
+    async function renderPlaylist() {
+      if (!elPlaylistList) return;
+      let list = [];
+      try { list = await mixApi.playlistList(); } catch (e2) { list = []; }
+      elPlaylistList.textContent = '';
+      if (!Array.isArray(list) || !list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.innerHTML = '<h3>Плейлист пуст</h3><p>Правый клик по видео или аудио на странице → «Добавить в плейлист»</p>';
+        elPlaylistList.appendChild(empty);
+        return;
+      }
+      for (const item of list) {
+        const row = document.createElement('div');
+        row.className = 'playlist-item';
+        const icon = document.createElement('span');
+        icon.className = 'pl-icon';
+        icon.textContent = item.kind === 'audio' ? '🎵' : '🎬';
+        const title = document.createElement('span');
+        title.className = 'pl-title';
+        title.textContent = item.title;
+        title.title = item.url;
+        const play = document.createElement('button');
+        play.type = 'button';
+        play.className = 'pl-btn';
+        play.textContent = '▶';
+        play.title = 'Играть';
+        play.addEventListener('click', () => playPlaylistItem(item));
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'pl-btn pl-del';
+        del.textContent = '✕';
+        del.title = 'Удалить';
+        del.addEventListener('click', async () => {
+          try { await mixApi.playlistRemove(item.id); } catch (e2) { /* ignore */ }
+          renderPlaylist();
+        });
+        row.append(icon, title, play, del);
+        elPlaylistList.appendChild(row);
+      }
+    }
+    function playPlaylistItem(item) {
+      if (!elPlaylistPlayer || !item) return;
+      elPlaylistPlayer.src = item.url;
+      elPlaylistPlayer.play().catch(() => { /* автоплей может быть запрещён */ });
+    }
+    async function addToPlaylist(media, t) {
+      if (!media || !media.src) return;
+      let res = null;
+      try { res = await mixApi.playlistAdd({ url: media.src, title: media.title || (t && t.title) || '', kind: media.kind }); } catch (e2) { res = null; }
+      showShotToast(res && res.ok ? '🎬 Добавлено в плейлист' : 'Не удалось добавить в плейлист');
+      if (res && res.ok) renderPlaylist();
+    }
+    const elBtnPlaylistClear = document.getElementById('btnPlaylistClear');
+    if (elBtnPlaylistClear) elBtnPlaylistClear.addEventListener('click', async () => {
+      try { await mixApi.playlistClear(); } catch (e2) { /* ignore */ }
+      renderPlaylist();
+    });
+    const elBtnPlaylistRefresh = document.getElementById('btnPlaylistRefresh');
+    if (elBtnPlaylistRefresh) elBtnPlaylistRefresh.addEventListener('click', () => renderPlaylist());
 
     // --- Пользовательские горячие клавиши ---
     // База остаётся в основном обработчике; здесь хранятся только переопределения.
@@ -4243,11 +4320,19 @@ elBtnCompressData.addEventListener('click', compressData);
           const x = ${cx} - (${rect.left}), y = ${cy} - (${rect.top});
           const el = document.elementFromPoint(x, y);
           let link = null;
-          if (el) { const a = el.closest('a[href]'); if (a) link = a.getAttribute('href'); }
+          let media = null;
+          if (el) {
+            const a = el.closest('a[href]'); if (a) link = a.getAttribute('href');
+            const m = el.closest('video,audio');
+            if (m) {
+              const src = m.currentSrc || m.src || '';
+              if (src) media = { src: src, kind: m.tagName === 'AUDIO' ? 'audio' : 'video', title: document.title || '' };
+            }
+          }
           let selection = '';
           try { selection = String(window.getSelection ? window.getSelection().toString() : '').trim().slice(0, 5000); } catch (e) {}
-          if (!link && !selection) return null;
-          return { link: link, selection: selection };
+          if (!link && !selection && !media) return null;
+          return { link: link, selection: selection, media: media };
         })()`)
           .then((info) => {
             if (activeTabId !== id) return;
@@ -6021,6 +6106,17 @@ elBtnCompressData.addEventListener('click', compressData);
         const sep = document.createElement('div');
         sep.className = 'wv-menu-sep';
         elWvMenu.appendChild(sep);
+      }
+      if (info && info.media && info.media.src) {
+        addItem('Добавить в плейлист', '🎬', () => { addToPlaylist(info.media, t); });
+        const sepM = document.createElement('div');
+        sepM.className = 'wv-menu-sep';
+        elWvMenu.appendChild(sepM);
+      } else if (hasLink && window.MIX_PLAYLIST && MIX_PLAYLIST.mediaKind(info.link)) {
+        addItem('Добавить ссылку в плейлист', '🎬', () => { addToPlaylist({ src: info.link, kind: MIX_PLAYLIST.mediaKind(info.link), title: info.link }, t); });
+        const sepM2 = document.createElement('div');
+        sepM2.className = 'wv-menu-sep';
+        elWvMenu.appendChild(sepM2);
       }
       if (info && info.selection) {
         addItem('Перевести выделенное', '🌐', () => { translateSelection(info.selection); });

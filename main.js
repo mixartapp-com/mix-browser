@@ -30,6 +30,7 @@ const translateUtils = require('./scripts/translate-utils');
 const versionCompare = require('./scripts/version-compare');
 const onionMod = require('./scripts/onion');
 const searchEnginesMod = require('./scripts/search-engines');
+const playlistStore = require('./scripts/playlist-store');
 const privacyStatsMod = require('./scripts/privacy-stats');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
@@ -3559,6 +3560,39 @@ ipcMain.handle('browser:privacy-reset', (e) => {
   if (privacySaveTimer) { clearTimeout(privacySaveTimer); privacySaveTimer = null; }
   savePrivacyTotals();
   return { ok: true };
+});
+
+// --- Плейлист (Brave Playlist): сохранённые медиа со страниц ---
+function playlistFile() { return path.join(app.getPath('userData'), 'playlist.json'); }
+function loadPlaylist() {
+  try { return playlistStore.normalizeList(JSON.parse(fs.readFileSync(playlistFile(), 'utf8'))); } catch { return []; }
+}
+function savePlaylist(list) {
+  const data = playlistStore.normalizeList(list);
+  try {
+    const file = playlistFile();
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (e) { console.error('[PLAYLIST] save:', e && e.message); }
+  return data;
+}
+ipcMain.handle('browser:playlist-list', (e) => (isTrustedShellSender(e) ? loadPlaylist() : []));
+ipcMain.handle('browser:playlist-add', (e, item) => {
+  if (!isTrustedShellSender(e)) return { ok: false };
+  const it = playlistStore.normalizeItem(item);
+  if (!it) return { ok: false, error: 'invalid' };
+  const list = loadPlaylist().filter((x) => x.id !== it.id);
+  list.unshift(it);
+  return { ok: true, item: it, list: savePlaylist(list) };
+});
+ipcMain.handle('browser:playlist-remove', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false };
+  return { ok: true, list: savePlaylist(loadPlaylist().filter((x) => x.id !== String(id || ''))) };
+});
+ipcMain.handle('browser:playlist-clear', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false };
+  return { ok: true, list: savePlaylist([]) };
 });
 ipcMain.handle('browser:analytics', (e) => {
   if (!isTrustedShellSender(e)) return { error: 'forbidden' };

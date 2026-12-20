@@ -198,6 +198,12 @@ contextBridge.exposeInMainWorld('mixAPI', {
   privacyTotals: () => ipcRenderer.invoke('browser:privacy-totals'),
   privacyReset: () => ipcRenderer.invoke('browser:privacy-reset'),
 
+  // === Плейлист ===
+  playlistList: () => ipcRenderer.invoke('browser:playlist-list'),
+  playlistAdd: (item) => ipcRenderer.invoke('browser:playlist-add', item),
+  playlistRemove: (id) => ipcRenderer.invoke('browser:playlist-remove', { id }),
+  playlistClear: () => ipcRenderer.invoke('browser:playlist-clear'),
+
   // === Фоновая синхронизация (WebDAV) ===
   autoSyncNow: () => ipcRenderer.invoke('browser:auto-sync-now'),
   autoSyncStatus: () => ipcRenderer.invoke('browser:auto-sync-status'),

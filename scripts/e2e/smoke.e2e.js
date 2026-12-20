@@ -89,6 +89,15 @@ ipcMain.handle('browser:privacy-totals', () => ({
   perDay: { [require('../privacy-stats').dayKey()]: { ads: 2, trackers: 1 } },
 }));
 ipcMain.handle('browser:privacy-reset', () => { privacyResetCalled++; return { ok: true }; });
+let playlistStub = [{ id: 'p1', url: 'https://cdn.e2e.test/v.mp4', title: 'E2E Clip', kind: 'video', addedAt: 1 }];
+ipcMain.handle('browser:playlist-list', () => playlistStub);
+ipcMain.handle('browser:playlist-add', (e, item) => {
+  const it = { id: 'p-' + (item && item.title), url: item.url, title: item.title, kind: item.kind, addedAt: 2 };
+  playlistStub = [it].concat(playlistStub);
+  return { ok: true, item: it, list: playlistStub };
+});
+ipcMain.handle('browser:playlist-remove', (e, { id } = {}) => { playlistStub = playlistStub.filter((x) => x.id !== id); return { ok: true, list: playlistStub }; });
+ipcMain.handle('browser:playlist-clear', () => { playlistStub = []; return { ok: true, list: [] }; });
 ipcMain.handle('browser:auto-sync-now', () => ({ ok: true, added: { bookmarks: 2, history: 3, searchHistory: 1 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 }, encrypted: false, at: Date.now(), trigger: 'manual' }));
 ipcMain.handle('browser:auto-sync-status', () => ({ ok: null }));
 ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
@@ -569,6 +578,24 @@ app.whenReady().then(async () => {
     })()`);
     record('privacy report: cards, sites, days, reset', pr.cards.ads === '7' && pr.cards.trackers === '5'
       && pr.sites === 2 && pr.days === 14 && privacyResetCalled >= 1, { ...pr, reset: privacyResetCalled });
+    // Плейлист: панель, добавление, очистка.
+    const pl = await js(`(async function(){
+      elModal.classList.remove('open');
+      await togglePlaylist();
+      await new Promise(function(r){ setTimeout(r, 80); });
+      var rows = document.querySelectorAll('#playlistList .playlist-item').length;
+      var open = document.getElementById('playlistPanel').classList.contains('open');
+      var railActive = document.querySelector('.rail-btn[data-rail="playlist"]').classList.contains('active');
+      await mixApi.playlistAdd({ url: 'https://cdn.e2e.test/a.mp3', title: 'Song', kind: 'audio' });
+      await renderPlaylist();
+      var rows2 = document.querySelectorAll('#playlistList .playlist-item').length;
+      document.getElementById('btnPlaylistClear').click();
+      await new Promise(function(r){ setTimeout(r, 80); });
+      var rows3 = document.querySelectorAll('#playlistList .playlist-item').length;
+      closePanelById('playlistPanel');
+      return { rows: rows, open: open, railActive: railActive, rows2: rows2, rows3: rows3 };
+    })()`);
+    record('playlist: panel, add, clear', pl.rows === 1 && pl.open && pl.rows2 === 2 && pl.rows3 === 0, pl);
     // Публичный перевод без сервера: переключатель сохраняется в main.
     await js(`(async function(){
       elModal.classList.add('open');
