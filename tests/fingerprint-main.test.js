@@ -7,7 +7,7 @@ const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
 test('main: fingerprint config and guest settings IPC are wired', () => {
   assert.match(main, /fingerprintProtection: 'standard'/);
   assert.match(main, /ipcMain\.on\('guest:settings'/);
-  assert.match(main, /effectiveFingerprintMode\(/);
+  assert.match(main, /fpPolicy\.guestSettings\(/);
   assert.match(main, /isAuthUrl\(/);
 });
 

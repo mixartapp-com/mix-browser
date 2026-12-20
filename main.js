@@ -2336,17 +2336,13 @@ function globalShieldCfg() {
 ipcMain.on('guest:settings', (event) => {
   let url = '';
   try { url = (event.senderFrame && event.senderFrame.url) || event.sender.getURL() || ''; } catch { /* ignore */ }
-  const origin = originOf(url);
-  const mode = fpPolicy.effectiveFingerprintMode({
+  event.returnValue = fpPolicy.guestSettings({
     preset: get('fingerprintProtection'),
-    shieldEntry: (get('shields') || {})[origin] || {},
-    isAuth: isAuthUrl(url),
+    shields: get('shields') || {},
+    url,
+    oauthCompat: get('oauthCompat'),
+    seed: FP_SEED,
   });
-  event.returnValue = {
-    auth: get('oauthCompat') !== false,
-    mode,
-    seed: mode === 'off' ? '' : FP_SEED,
-  };
 });
 ipcMain.handle('shields:get', (e, { origin, wcId } = {}) => {
   if (!isTrustedShellSender(e)) return { error: 'forbidden' };

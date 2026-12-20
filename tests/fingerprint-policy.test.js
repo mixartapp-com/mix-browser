@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { MODES, normalizeMode, effectiveFingerprintMode } = require('../scripts/fingerprint-policy');
+const { MODES, normalizeMode, effectiveFingerprintMode, guestSettings } = require('../scripts/fingerprint-policy');
 
 test('fingerprint-policy: normalizeMode falls back to standard', () => {
   assert.deepEqual(MODES, ['off', 'standard', 'strict']);
@@ -24,4 +24,28 @@ test('fingerprint-policy: preset applies without override', () => {
   assert.equal(effectiveFingerprintMode({ preset: 'standard' }), 'standard');
   assert.equal(effectiveFingerprintMode({ preset: 'strict' }), 'strict');
   assert.equal(effectiveFingerprintMode({ preset: 'strict', shieldEntry: { fingerprint: true } }), 'strict');
+});
+
+test('fingerprint-policy: guestSettings resolves url, shields, auth and seed', () => {
+  const shields = { 'https://bank.example': { fingerprint: false } };
+  assert.deepEqual(
+    guestSettings({ preset: 'strict', shields, url: 'https://bank.example/catalog', oauthCompat: true, seed: 'abc' }),
+    { auth: true, mode: 'off', seed: '' }
+  );
+  assert.deepEqual(
+    guestSettings({ preset: 'strict', shields: {}, url: 'https://news.example/', oauthCompat: true, seed: 'abc' }),
+    { auth: true, mode: 'strict', seed: 'abc' }
+  );
+  assert.deepEqual(
+    guestSettings({ preset: 'standard', shields, url: 'https://bank.example/', oauthCompat: false, seed: 'abc' }),
+    { auth: false, mode: 'off', seed: '' }
+  );
+  assert.deepEqual(
+    guestSettings({ preset: 'off', shields: {}, url: 'https://accounts.google.com/signin', oauthCompat: true, seed: 'abc' }),
+    { auth: true, mode: 'off', seed: '' }
+  );
+  assert.deepEqual(
+    guestSettings({ preset: 'off', shields: { 'https://on.example': { fingerprint: true } }, url: 'https://on.example/', oauthCompat: true, seed: 'abc' }),
+    { auth: true, mode: 'standard', seed: 'abc' }
+  );
 });

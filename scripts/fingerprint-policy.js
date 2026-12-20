@@ -13,6 +13,7 @@
 // Чистые функции, покрыты тестами tests/fingerprint-policy.test.js.
 
 const MODES = ['off', 'standard', 'strict'];
+const { isAuthUrl } = require('./auth-policy');
 
 // Приводит произвольное значение к одному из MODES. Неизвестное или
 // отсутствующее значение трактуется как 'standard' (защита включена).
@@ -38,4 +39,31 @@ function effectiveFingerprintMode(options) {
   return 'standard';
 }
 
-module.exports = { MODES, normalizeMode, effectiveFingerprintMode };
+// Origin http(s)-URL или '' (file:, about:, data: не имеют origin для щита).
+function originOfUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl));
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.origin;
+  } catch { return ''; }
+}
+
+// Полный ответ гостевому preload по одному заходу на страницу.
+// options: { preset?, shields?: {origin: {fingerprint?}}, url?, oauthCompat?, seed? }
+function guestSettings(options) {
+  const opts = options || {};
+  const origin = originOfUrl(opts.url);
+  const shieldEntry = (opts.shields && opts.shields[origin]) || {};
+  const mode = effectiveFingerprintMode({
+    preset: opts.preset,
+    shieldEntry,
+    isAuth: isAuthUrl(opts.url),
+  });
+  return {
+    auth: opts.oauthCompat !== false,
+    mode,
+    seed: mode === 'off' ? '' : String(opts.seed || ''),
+  };
+}
+
+module.exports = { MODES, normalizeMode, effectiveFingerprintMode, originOfUrl, guestSettings };
