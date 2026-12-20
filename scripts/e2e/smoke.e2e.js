@@ -132,6 +132,25 @@ app.whenReady().then(async () => {
       return opened && !document.getElementById('appMenu').classList.contains('open');
     })()`));
 
+    record('sidebar rail opens panels', await js(`(async function(){
+      var rail = document.getElementById('sidebarRail');
+      var btn = rail.querySelector('.rail-btn[data-rail="history"]');
+      btn.click();
+      await new Promise(function(r){ setTimeout(r, 60); });
+      var panel = document.getElementById('historyPanel');
+      var opened = panel.classList.contains('open') && btn.classList.contains('active');
+      panel.querySelector('.panel-close').click();
+      await new Promise(function(r){ setTimeout(r, 60); });
+      var closed = !panel.classList.contains('open') && !btn.classList.contains('active');
+      var shown = !rail.hidden && document.body.classList.contains('has-sidebar');
+      document.getElementById('railCollapse').click();
+      await new Promise(function(r){ setTimeout(r, 60); });
+      var hidden = rail.hidden && !document.body.classList.contains('has-sidebar');
+      config.showSidebar = true;
+      applySidebar(true);
+      return { opened: opened, closed: closed, shown: shown, hidden: hidden };
+    })()`).then((r) => r.opened && r.closed && r.shown && r.hidden));
+
     record('settings page navigation', await js(`(function(){
       elModal.classList.add('open');
       var count = document.querySelectorAll('#settingsNav [data-settings-target]').length;
@@ -746,4 +765,4 @@ app.whenReady().then(async () => {
 
 // Глобальный watchdog: набор вырос (реальные серверы, автозаполнение, сессии)
 // и на медленном CI-раннере 60 с мало.
-setTimeout(() => { console.log('E2E TIMEOUT'); app.exit(2); }, 180000);
+setTimeout(() => { console.log('E2E TIMEOUT'); app.exit(2); }, 240000);

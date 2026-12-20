@@ -333,6 +333,8 @@ const CONFIG_DEFAULTS = {
   memorySaver: true,
   showBookmarksBar: false,
   dockPanels: false,
+  // Боковая панель (Brave Sidebar) с быстрым доступом к панелям.
+  showSidebar: true,
   newTabMode: 'start',
 
   syncDir: '',
@@ -2096,6 +2098,7 @@ ipcMain.handle('browser:get-config', () => {
   memorySaver: get('memorySaver'),
   showBookmarksBar: get('showBookmarksBar'),
   dockPanels: get('dockPanels'),
+  showSidebar: get('showSidebar') !== false,
   newTabMode: get('newTabMode'),
   // Аварийный откат на старый <webview> доступен только через --legacy-webview.
   legacyWebview: process.argv.includes('--legacy-webview'),
@@ -2211,6 +2214,7 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.memorySaver !== undefined) set('memorySaver', !!config.memorySaver);
   if (config.showBookmarksBar !== undefined) set('showBookmarksBar', !!config.showBookmarksBar);
   if (config.dockPanels !== undefined) set('dockPanels', !!config.dockPanels);
+  if (config.showSidebar !== undefined) set('showSidebar', !!config.showSidebar);
   if (config.newTabMode !== undefined) set('newTabMode', config.newTabMode === 'home' ? 'home' : 'start');
 
   if (config.syncDir !== undefined) set('syncDir', String(config.syncDir || '').trim());

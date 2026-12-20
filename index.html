@@ -172,6 +172,17 @@
 
     <!-- Контент -->
     <div class="webview-wrap" id="webviewWrap">
+      <!-- Боковая панель (Brave Sidebar): быстрый доступ к панелям -->
+      <nav class="sidebar-rail" id="sidebarRail" aria-label="Боковая панель" hidden>
+        <button type="button" class="rail-btn" data-rail="bookmarks" title="Закладки" aria-label="Закладки"><svg class="ui-icon" aria-hidden="true"><use href="#ui-bookmark"></use></svg></button>
+        <button type="button" class="rail-btn" data-rail="history" title="История" aria-label="История"><svg class="ui-icon" aria-hidden="true"><use href="#ui-history"></use></svg></button>
+        <button type="button" class="rail-btn" data-rail="downloads" title="Загрузки" aria-label="Загрузки"><svg class="ui-icon" aria-hidden="true"><use href="#ui-download"></use></svg></button>
+        <div class="rail-sep" aria-hidden="true"></div>
+        <button type="button" class="rail-btn" data-rail="passwords" title="Кошелёк и пароли" aria-label="Кошелёк и пароли"><svg class="ui-icon" aria-hidden="true"><use href="#ui-lock"></use></svg></button>
+        <button type="button" class="rail-btn" data-rail="reading" title="Список чтения" aria-label="Список чтения"><svg class="ui-icon" aria-hidden="true"><use href="#ui-reading"></use></svg></button>
+        <button type="button" class="rail-btn" data-rail="news" title="Новости" aria-label="Новости"><svg class="ui-icon" aria-hidden="true"><use href="#ui-news"></use></svg></button>
+        <button type="button" class="rail-btn rail-collapse" id="railCollapse" title="Свернуть боковую панель" aria-label="Свернуть боковую панель"><svg class="ui-icon" aria-hidden="true"><use href="#ui-back"></use></svg></button>
+      </nav>
       <div class="empty" hidden>
         <h2>MIX Browser</h2>
         <p>Приватный браузер с блокировкой рекламы, собственным поисковиком и Tor-шифрованием</p>
@@ -511,6 +522,10 @@
       <div class="setting">
         <label>Док-режим панелей<small>Панели закладок, истории и загрузок сжимают страницу, а не накрывают её</small></label>
         <div class="toggle"><input type="checkbox" id="cfgDockPanels"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
+        <label>Боковая панель<small>Вертикальная панель быстрого доступа к закладкам, истории, загрузкам и кошельку</small></label>
+        <div class="toggle"><input type="checkbox" id="cfgShowSidebar" checked/><div class="slider"></div></div>
       </div>
 
       <div class="setting">

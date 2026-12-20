@@ -1609,3 +1609,33 @@ body.dock-panels .feature-panel.open { box-shadow: none; border-left: 1px solid 
 }
 
 .crash-row { font-size: 11.5px; padding: 3px 0; border-bottom: 1px solid var(--border); word-break: break-word; }
+
+/* ===== Боковая панель (Brave Sidebar) ===== */
+.sidebar-rail {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 52px; z-index: 35;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 0; background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+.sidebar-rail[hidden] { display: none; }
+body.has-sidebar .webview-wrap { padding-left: 52px; }
+.rail-btn {
+  position: relative; width: 38px; height: 38px; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 10px; background: transparent;
+  color: var(--text-muted); cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.rail-btn:hover { background: var(--surface-hover); color: var(--text); }
+.rail-btn.active { background: var(--accent-glow); color: var(--accent); }
+.rail-btn.active::before {
+  content: ''; position: absolute; left: -7px; top: 9px; bottom: 9px;
+  width: 3px; border-radius: 3px; background: var(--accent);
+}
+.rail-btn .ui-icon { width: 19px; height: 19px; }
+.rail-sep { width: 26px; height: 1px; background: var(--border); margin: 4px 0; }
+.rail-collapse { margin-top: auto; }
+@media (max-width: 720px) {
+  .sidebar-rail { display: none; }
+  body.has-sidebar .webview-wrap { padding-left: 0; }
+}

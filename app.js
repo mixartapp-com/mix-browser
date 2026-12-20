@@ -30,6 +30,7 @@
       try { await mixApi.setConfig({ verticalTabs: !!config.verticalTabs }); } catch (e2) { /* ignore */ }
       applyShellLayout(config.verticalTabs);
       applyDockPanels(config.dockPanels);
+      applySidebar(config.showSidebar);
     };
     window.mixToggleTheme = async () => {
       const next = config.theme === 'light' ? 'dark' : 'light';
@@ -116,6 +117,7 @@
     const elCfgVerticalTabs = document.getElementById('cfgVerticalTabs');
 
     const elCfgDockPanels = document.getElementById('cfgDockPanels');
+    const elCfgShowSidebar = document.getElementById('cfgShowSidebar');
     const elCfgClearOnExit = document.getElementById('cfgClearOnExit');
     const elCfgCoeCookies = document.getElementById('cfgCoeCookies');
     const elCfgCoeCache = document.getElementById('cfgCoeCache');
@@ -441,6 +443,7 @@
           applyUiLang(config.lang);
           applyShellLayout(config.verticalTabs);
       applyDockPanels(config.dockPanels);
+          applySidebar(config.showSidebar);
           renderConfig();
           updateStatusIndicators();
           startMemorySaver();
@@ -1456,6 +1459,7 @@
       applyUiLang(config.lang);
       applyShellLayout(config.verticalTabs);
       applyDockPanels(config.dockPanels);
+      applySidebar(config.showSidebar);
       renderConfig();
       updateStatusIndicators();
       refreshNetPrivacy();
@@ -1797,6 +1801,47 @@ elBtnCompressData.addEventListener('click', compressData);
     document.querySelectorAll('.feature-header button.panel-close').forEach((b) => {
       b.addEventListener('click', () => closePanelById(b.dataset.close));
     });
+
+    // --- Боковая панель (Brave Sidebar) ---
+    const elSidebarRail = document.getElementById('sidebarRail');
+    if (elSidebarRail) {
+      const railPanels = () => ({
+        bookmarks: elBookmarksPanel,
+        history: elHistoryPanel,
+        downloads: elDownloadsPanel,
+        passwords: elPasswordsPanel,
+      });
+      const syncRailActive = () => {
+        const panels = railPanels();
+        elSidebarRail.querySelectorAll('.rail-btn[data-rail]').forEach((b) => {
+          const el = panels[b.dataset.rail];
+          const open = !!(el && el.classList.contains('open'));
+          b.classList.toggle('active', open);
+          b.setAttribute('aria-pressed', open ? 'true' : 'false');
+        });
+      };
+      elSidebarRail.addEventListener('click', (e) => {
+        const btn = e.target.closest('.rail-btn[data-rail]');
+        if (!btn) return;
+        const rail = btn.dataset.rail;
+        if (rail === 'bookmarks' || rail === 'reading') toggleBookmarks();
+        else if (rail === 'history') toggleHistory();
+        else if (rail === 'downloads') toggleDownloads();
+        else if (rail === 'passwords') togglePasswords();
+        else if (rail === 'news') { const b = document.getElementById('btnNewsFeed'); if (b) b.click(); }
+        syncRailActive();
+      });
+      const railCollapse = document.getElementById('railCollapse');
+      if (railCollapse) railCollapse.addEventListener('click', async () => {
+        config.showSidebar = false;
+        applySidebar(false);
+        try { await mixApi.setConfig({ showSidebar: false }); } catch (e2) { /* ignore */ }
+      });
+      for (const el of Object.values(railPanels())) {
+        if (el) new MutationObserver(syncRailActive).observe(el, { attributes: true, attributeFilter: ['class'] });
+      }
+      syncRailActive();
+    }
 
     // Password panel
     async function togglePasswords() {
@@ -4251,21 +4296,27 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!elWrap) return;
       const rect = elWrap.getBoundingClientRect();
       if (!rect.height || !rect.width) return;
+      // Боковая панель занимает padding-left контейнера: ширину считаем по
+      // контентной области, иначе страница уезжает под рейл.
+      const cs = getComputedStyle(elWrap);
+      const padL = parseFloat(cs.paddingLeft) || 0;
+      const padR = parseFloat(cs.paddingRight) || 0;
+      const contentW = Math.max(1, Math.round(rect.width) - padL - padR);
       const hasSplit = !!splitTabId;
       const divider = hasSplit ? 6 : 0;
-      const total = Math.max(1, Math.round(rect.width) - divider);
-      const leftW = hasSplit ? Math.round(total * splitRatio) : Math.round(rect.width);
+      const total = Math.max(1, contentW - divider);
+      const leftW = hasSplit ? Math.round(total * splitRatio) : Math.round(contentW);
       const rightW = hasSplit ? total - leftW : 0;
       const height = Math.max(1, Math.round(rect.height));
       if (elSplitResizer) {
         elSplitResizer.hidden = !hasSplit;
-        if (hasSplit) elSplitResizer.style.left = leftW + 'px';
+        if (hasSplit) elSplitResizer.style.left = (padL + leftW) + 'px';
       }
       for (const t of tabs) {
         if (!t.webview) continue;
         const visible = t.id === activeTabId || (hasSplit && t.id === splitTabId);
         if (!visible) { t.webview.style.width = ''; t.webview.style.height = ''; continue; }
-        const width = hasSplit ? (t.id === activeTabId ? leftW : rightW) : Math.round(rect.width);
+        const width = hasSplit ? (t.id === activeTabId ? leftW : rightW) : Math.round(contentW);
         const changed = t._wvW !== width || t._wvH !== height;
         t._wvW = width;
         t._wvH = height;
@@ -6048,6 +6099,15 @@ elBtnCompressData.addEventListener('click', compressData);
       try { document.body.classList.toggle('dock-panels', !!on); } catch (e2) { /* ignore */ }
     }
 
+    // Боковая панель (Brave Sidebar): видимость по настройке + подсветка
+    // активной панели. Управление иконками навешивается ниже, у панелей.
+    function applySidebar(show) {
+      const on = show !== false;
+      try { document.body.classList.toggle('has-sidebar', on); } catch (e2) { /* ignore */ }
+      const rail = document.getElementById('sidebarRail');
+      if (rail) rail.hidden = !on;
+    }
+
     function applyUiLang(lang) {
       try { if (window.MIX_I18N) window.MIX_I18N.apply(lang || 'ru'); } catch (e2) { /* ignore */ }
     }
@@ -6192,6 +6252,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elCfgVerticalTabs) elCfgVerticalTabs.checked = config.verticalTabs === true;
 
       if (elCfgDockPanels) elCfgDockPanels.checked = config.dockPanels === true;
+      if (elCfgShowSidebar) elCfgShowSidebar.checked = config.showSidebar !== false;
       elCfgDomainUrl.value = (config.domain && config.domain.url) || '';
       if (elCfgUserFilters) elCfgUserFilters.value = config.userFilters || '';
       if (elCfgExtensionsAutoUpdate) elCfgExtensionsAutoUpdate.checked = config.extensionsAutoUpdate !== false;
@@ -6281,6 +6342,7 @@ elBtnCompressData.addEventListener('click', compressData);
         verticalTabs: elCfgVerticalTabs ? elCfgVerticalTabs.checked : false,
 
         dockPanels: elCfgDockPanels ? elCfgDockPanels.checked : false,
+        showSidebar: elCfgShowSidebar ? elCfgShowSidebar.checked : true,
         domain: {
           enabled: elCfgDomainUrl.value.trim() !== '',
           url: elCfgDomainUrl.value.trim(),
@@ -6296,6 +6358,7 @@ elBtnCompressData.addEventListener('click', compressData);
       applyUiLang(config.lang);
       applyShellLayout(config.verticalTabs);
       applyDockPanels(config.dockPanels);
+      applySidebar(config.showSidebar);
       renderConfig();
       updateStatusIndicators();
       refreshNetPrivacy();
