@@ -395,6 +395,14 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: user filters saved', !!(lastSetConfig && lastSetConfig.userFilters === '||e2e-ads.test^'), { uf: lastSetConfig && lastSetConfig.userFilters });
+    // Пресет защиты от отпечатка: значение селектора уходит в main.
+    await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('cfgFingerprintProtection').value = 'strict';
+      await saveSettings();
+    })()`);
+    record('settings: fingerprint preset saved', !!(lastSetConfig && lastSetConfig.fingerprintProtection === 'strict'), { fp: lastSetConfig && lastSetConfig.fingerprintProtection });
     // Автозаполнение паролей: форма входа в реальной странице заполняется
     // логином/паролем из (заглушки) хранилища, временные атрибуты убраны.
     const afServer = http.createServer((req, res) => {
