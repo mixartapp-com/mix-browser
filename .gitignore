@@ -13,6 +13,7 @@ logs/
 *.pid
 
 # Generated TLS certs (never commit private keys)
+certs/
 search-engine/certs/
 
 # OS files
