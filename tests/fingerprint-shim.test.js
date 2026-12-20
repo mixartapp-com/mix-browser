@@ -52,8 +52,9 @@ function runShim(code, opts) {
     WebGL2RenderingContext: { prototype: { getParameter: () => 'real' } },
     Navigator: { prototype: {} },
     navigator: { getBattery: () => Promise.resolve({}) },
-    screen: { width: 1366, height: 768 },
+    screen: opts.screen || { width: 1366, height: 768 },
   };
+  if (opts.predefine) opts.predefine(sandbox.Navigator.prototype);
   vm.runInNewContext(code, sandbox);
   return sandbox;
 }
@@ -280,6 +281,51 @@ test('shim: standard leaves strict-only surfaces alone', () => {
   assert.equal(typeof s.navigator.getBattery, 'function');
   const m = s.CanvasRenderingContext2D.prototype.measureText.call({ font: '12px FooBar' }, 'x');
   assert.equal(m, '12px FooBar');
+});
+
+test('shim: navigator descriptors are enumerable and plugins have array shape', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const s = runShim(exports.buildFpShim('standard', 'aaaaaaaa'));
+  for (const name of ['hardwareConcurrency', 'deviceMemory', 'webdriver', 'vendor', 'plugins', 'mimeTypes']) {
+    const d = Object.getOwnPropertyDescriptor(s.Navigator.prototype, name);
+    assert.ok(d, name + ' defined');
+    assert.equal(d.enumerable, true, name + ' enumerable');
+  }
+  const plugins = Object.getOwnPropertyDescriptor(s.Navigator.prototype, 'plugins').get();
+  assert.equal(plugins.length, 3);
+  assert.equal(typeof plugins.item, 'function');
+  assert.equal(plugins.item(0).name, 'PDF Viewer');
+  assert.equal(plugins.namedItem('PDF Viewer').name, 'PDF Viewer');
+});
+
+test('shim: one non-configurable navigator property does not stop the rest', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'aaaaaaaa' });
+  const s = runShim(exports.buildFpShim('standard', 'aaaaaaaa'), {
+    predefine: (navProto) => Object.defineProperty(navProto, 'vendor', { value: 'locked', configurable: false }),
+  });
+  assert.equal(Object.getOwnPropertyDescriptor(s.Navigator.prototype, 'hardwareConcurrency').get(), 4);
+  assert.ok(Object.getOwnPropertyDescriptor(s.Navigator.prototype, 'mimeTypes'), 'mimeTypes still patched');
+});
+
+test('shim: seed is folded over its whole length', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'standard', seed: 'zz' });
+  const read = (seed) => Array.from(
+    runShim(exports.buildFpShim('standard', seed)).CanvasRenderingContext2D.prototype.getImageData.call({}, 0, 0, 2, 1).data
+  ).join(',');
+  assert.notEqual(read('zz'), read('yy'));
+});
+
+test('shim: strict screen rounding keeps avail* within width/height', () => {
+  const { exports } = loadPreload({ auth: false, mode: 'strict', seed: 'aaaaaaaa' });
+  const s = runShim(exports.buildFpShim('strict', 'aaaaaaaa'), {
+    screen: { width: 1366, height: 740, availWidth: 1366, availHeight: 751 },
+  });
+  assert.ok(s.screen.availHeight <= s.screen.height, JSON.stringify({ height: s.screen.height, availHeight: s.screen.availHeight }));
+  assert.ok(s.screen.availWidth <= s.screen.width);
+});
+
+test('shim: executeJavaScript rejections are handled', () => {
+  assert.match(source, /executeJavaScript\([\s\S]{0,80}?\.catch\(/);
 });
 
 test('app: legacy fingerprint script is gone', () => {

@@ -83,7 +83,10 @@ function buildFpShim(mode, seed) {
     Object.defineProperty(window, GUARD, { value: 1 });
   } catch (e) { return; }
   var SEED = ${seedLiteral};
-  var SEEDNUM = parseInt(SEED.slice(1, 9), 16) >>> 0;
+  // Свёртка по всей длине seed: slice(1, 9) на нестандартном seed давал NaN/0
+  // и разные seed могли совпасть.
+  var SEEDNUM = 0;
+  for (var si = 0; si < SEED.length; si++) SEEDNUM = (SEEDNUM * 31 + SEED.charCodeAt(si)) >>> 0;
   var STRICT = ${strict ? 'true' : 'false'};
   // Детерминированный шум: чистая функция от координат, канала, исходного
   // значения и seed. Значение в хэше важно: иначе сплошной холст раскрывал бы
@@ -235,25 +238,48 @@ function buildFpShim(mode, seed) {
   // Navigator: типовые значения, а не уникальные для машины.
   try {
     if (typeof Navigator !== 'undefined' && Navigator.prototype) {
-      var pluginSet = [
+      function typedArray(list) {
+        var arr = list.slice();
+        Object.defineProperty(arr, 'item', {
+          value: function (i) { return arr[i] || null; },
+          enumerable: false,
+        });
+        Object.defineProperty(arr, 'namedItem', {
+          value: function (name) {
+            for (var i = 0; i < arr.length; i++) if (arr[i].name === name) return arr[i];
+            return null;
+          },
+          enumerable: false,
+        });
+        return arr;
+      }
+      var pluginSet = typedArray([
         { name: 'PDF Viewer', filename: 'internal-pdf-viewer' },
         { name: 'Chrome PDF Viewer', filename: 'internal-pdf-viewer' },
         { name: 'Chromium PDF Viewer', filename: 'internal-pdf-viewer' }
-      ];
+      ]);
+      var mimeSet = typedArray(pluginSet.map(function (p) {
+        return { type: 'application/pdf', suffixes: 'pdf', description: p.name, enabledPlugin: p };
+      }));
       var navProps = {
         hardwareConcurrency: 4,
         deviceMemory: 8,
         webdriver: false,
         vendor: 'Google Inc.',
         plugins: pluginSet,
-        mimeTypes: pluginSet.map(function (p) { return { type: 'application/pdf', suffixes: 'pdf', description: p.name }; })
+        mimeTypes: mimeSet
       };
+      // По одному try/catch на свойство: неконфигурируемое свойство не должно
+      // отменять патч остальных.
       Object.keys(navProps).forEach(function (name) {
-        var value = navProps[name];
-        Object.defineProperty(Navigator.prototype, name, {
-          configurable: true,
-          get: function () { return value; }
-        });
+        try {
+          var value = navProps[name];
+          Object.defineProperty(Navigator.prototype, name, {
+            configurable: true,
+            enumerable: true,
+            get: function () { return value; }
+          });
+        } catch (e) { /* ignore */ }
       });
     }
   } catch (e) { /* ignore */ }
@@ -262,14 +288,21 @@ function buildFpShim(mode, seed) {
     try {
       if (typeof screen !== 'undefined' && screen) {
         var round100 = function (v) { return typeof v === 'number' ? Math.round(v / 100) * 100 : v; };
-        ['width', 'height', 'availWidth', 'availHeight'].forEach(function (name) {
-          var value = round100(screen[name]);
-          if (typeof value === 'number') {
-            Object.defineProperty(screen, name, {
-              configurable: true,
-              get: function () { return value; }
-            });
-          }
+        var sw = round100(screen.width);
+        var sh = round100(screen.height);
+        var saw = round100(screen.availWidth);
+        var sah = round100(screen.availHeight);
+        // Независимое округление могло дать availHeight > height (невозможная
+        // геометрия, сама по себе отпечаток) — прижимаем к размеру окна.
+        if (typeof saw === 'number' && typeof sw === 'number') saw = Math.min(saw, sw);
+        if (typeof sah === 'number' && typeof sh === 'number') sah = Math.min(sah, sh);
+        [['width', sw], ['height', sh], ['availWidth', saw], ['availHeight', sah]].forEach(function (pair) {
+          if (typeof pair[1] !== 'number') return;
+          Object.defineProperty(screen, pair[0], {
+            configurable: true,
+            enumerable: true,
+            get: function () { return pair[1]; }
+          });
         });
       }
     } catch (e) { /* ignore */ }
@@ -331,13 +364,15 @@ function readSettings() {
 
 function apply() {
   const settings = readSettings();
-  try {
-    if (settings.auth) webFrame.executeJavaScript(buildAuthShim());
-  } catch (e) { /* ignore */ }
-  try {
-    const fp = buildFpShim(settings.mode, settings.seed);
-    if (fp) webFrame.executeJavaScript(fp);
-  } catch (e) { /* ignore */ }
+  const run = (src) => {
+    try {
+      const p = webFrame.executeJavaScript(src);
+      if (p && p.catch) p.catch(() => {}); // отказ не должен стать unhandled rejection
+    } catch (e) { /* ignore */ }
+  };
+  if (settings.auth) run(buildAuthShim());
+  const fp = buildFpShim(settings.mode, settings.seed);
+  if (fp) run(fp);
 }
 
 // Экспорт нужен только тестам (tests/fingerprint-shim.test.js) и безвреден в preload.
