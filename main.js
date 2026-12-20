@@ -32,6 +32,7 @@ const onionMod = require('./scripts/onion');
 const searchEnginesMod = require('./scripts/search-engines');
 const playlistStore = require('./scripts/playlist-store');
 const importMod = require('./scripts/import-browsers');
+const addressMod = require('./scripts/address-autofill');
 // node:sqlite есть в Node 24 (Electron); без него импорт истории из sqlite недоступен.
 let DatabaseSync = null;
 try { ({ DatabaseSync } = require('node:sqlite')); } catch { /* ignore */ }
@@ -3700,6 +3701,43 @@ ipcMain.handle('browser:playlist-remove', (e, { id } = {}) => {
 ipcMain.handle('browser:playlist-clear', (e) => {
   if (!isTrustedShellSender(e)) return { ok: false };
   return { ok: true, list: savePlaylist([]) };
+});
+
+// --- Адреса для автозаполнения (шифруются ключом кошелька) ---
+function addressesFile() { return path.join(app.getPath('userData'), 'addresses.json'); }
+function loadAddressEntries() {
+  try { const list = JSON.parse(fs.readFileSync(addressesFile(), 'utf8')); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+function saveAddressEntries(list) {
+  try {
+    const file = addressesFile();
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (e) { console.error('[ADDRESSES] save:', e && e.message); }
+}
+function listAddresses() {
+  return loadAddressEntries().map((entry) => {
+    try { return { id: entry.id, ...JSON.parse(decryptValue(entry.data)) }; } catch { return null; }
+  }).filter(Boolean);
+}
+ipcMain.handle('browser:address-list', (e) => (isTrustedShellSender(e) ? listAddresses() : []));
+ipcMain.handle('browser:address-set', (e, raw) => {
+  if (!isTrustedShellSender(e)) return { ok: false };
+  const a = addressMod.normalizeAddress(raw);
+  if (!a) return { ok: false, error: 'invalid' };
+  const id = String((raw && raw.id) || '').trim().slice(0, 40) || addressMod.addressId(a.label);
+  let encrypted;
+  try { encrypted = encryptValue(JSON.stringify(a)); } catch { return { ok: false, error: 'locked' }; }
+  const list = loadAddressEntries().filter((x) => x.id !== id);
+  list.unshift({ id, data: encrypted });
+  saveAddressEntries(list.slice(0, addressMod.MAX_ADDRESSES));
+  return { ok: true, id, list: listAddresses() };
+});
+ipcMain.handle('browser:address-delete', (e, { id } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false };
+  saveAddressEntries(loadAddressEntries().filter((x) => x.id !== String(id || '')));
+  return { ok: true, list: listAddresses() };
 });
 ipcMain.handle('browser:analytics', (e) => {
   if (!isTrustedShellSender(e)) return { error: 'forbidden' };

@@ -393,6 +393,12 @@
       <button type="button" class="btn-ghost" id="btnRefreshOtps">Обновить</button>
     </div>
     <div class="feature-content notes-content" id="otpsContent"></div>
+    <div class="section-title panel-section-title">Адреса</div>
+    <div class="ie-row panel-row">
+      <button type="button" class="btn-ghost" id="btnAddAddress">Добавить адрес</button>
+      <button type="button" class="btn-ghost" id="btnRefreshAddresses">Обновить</button>
+    </div>
+    <div class="feature-content notes-content" id="addressesContent"></div>
     <div class="feature-content" id="passwordsContent"></div>
   </div>
 
@@ -416,6 +422,24 @@
     <div class="mix-dialog-actions">
       <button type="button" id="otpSave">Сохранить</button>
       <button type="button" id="otpCancel">Отмена</button>
+    </div>
+  </dialog>
+
+  <!-- Диалог адреса для автозаполнения -->
+  <dialog class="mix-dialog" id="addressDialog" aria-labelledby="addressDialogTitle">
+    <label class="mix-dialog-title" id="addressDialogTitle">Адрес</label>
+    <input class="mix-dialog-input" id="addrLabel" type="text" placeholder="Название (например, Дом)" maxlength="60" />
+    <input class="mix-dialog-input" id="addrName" type="text" placeholder="Имя и фамилия" maxlength="120" />
+    <input class="mix-dialog-input" id="addrStreet" type="text" placeholder="Улица, дом, квартира" maxlength="240" />
+    <input class="mix-dialog-input" id="addrCity" type="text" placeholder="Город" maxlength="120" />
+    <input class="mix-dialog-input" id="addrRegion" type="text" placeholder="Регион/область" maxlength="120" />
+    <input class="mix-dialog-input" id="addrZip" type="text" placeholder="Индекс" maxlength="20" />
+    <input class="mix-dialog-input" id="addrCountry" type="text" placeholder="Страна" maxlength="120" />
+    <input class="mix-dialog-input" id="addrPhone" type="text" placeholder="Телефон" maxlength="40" />
+    <input class="mix-dialog-input" id="addrEmail" type="email" placeholder="Email" maxlength="120" />
+    <div class="mix-dialog-actions">
+      <button type="button" id="addressSave">Сохранить</button>
+      <button type="button" id="addressCancel">Отмена</button>
     </div>
   </dialog>
 
@@ -1175,6 +1199,6 @@
       </div>
     </div>
 
-<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="scripts/privacy-stats.js"></script><script src="app.js"></script>
+<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="scripts/privacy-stats.js"></script><script src="scripts/address-autofill.js"></script><script src="app.js"></script>
 </body>
 </html>

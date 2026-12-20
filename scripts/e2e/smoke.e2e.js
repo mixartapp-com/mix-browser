@@ -103,6 +103,9 @@ ipcMain.handle('browser:import-browsers-scan', () => ({ ok: true, sources: [
   { id: 'firefox:x', name: 'Firefox (x)', bookmarks: true, history: false },
 ] }));
 ipcMain.handle('browser:import-browsers-apply', () => ({ ok: true, added: { bookmarks: 3, history: 2 } }));
+ipcMain.handle('browser:address-list', () => [{ id: 'a1', label: 'Дом', city: 'Москва', street: 'Ленина 1', zip: '101000', country: 'Россия' }]);
+ipcMain.handle('browser:address-set', () => ({ ok: true, id: 'a1', list: [] }));
+ipcMain.handle('browser:address-delete', () => ({ ok: true, list: [] }));
 ipcMain.handle('browser:auto-sync-now', () => ({ ok: true, added: { bookmarks: 2, history: 3, searchHistory: 1 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 }, encrypted: false, at: Date.now(), trigger: 'manual' }));
 ipcMain.handle('browser:auto-sync-status', () => ({ ok: null }));
 ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
@@ -615,6 +618,25 @@ app.whenReady().then(async () => {
       return { rows: rows, status: status };
     })()`);
     record('import from another browser: scan and apply', imp.rows === 2 && /закладок 3/.test(imp.status) && /истории 2/.test(imp.status), imp);
+    // Автозаполнение адреса: реальная форма в гостевой странице.
+    const addrFill = await js(`(async function(){
+      var html = '<form><input name="city" placeholder="Город"><input id="zip" placeholder="Индекс"><input type="password" name="pw"></form>';
+      var id = await newTab('data:text/html,' + encodeURIComponent(html));
+      await new Promise(function(r){ setTimeout(r, 500); });
+      var t = tabs.find(function(x){ return x.id === id; });
+      var n = await t.webview.executeJavaScript(MIX_ADDRESS.buildFillScript({ city: 'Москва', zip: '101000', street: 'Ленина 1' }));
+      var vals = await t.webview.executeJavaScript('(function(){ return { city: document.querySelector("[name=city]").value, zip: document.getElementById("zip").value, pw: document.querySelector("[name=pw]").value }; })()');
+      closeTab(id);
+      return { n: n, vals: vals };
+    })()`);
+    record('address autofill fills a real form', addrFill.n === 2 && addrFill.vals.city === 'Москва' && addrFill.vals.zip === '101000' && addrFill.vals.pw === '', addrFill);
+    const addrUi = await js(`(async function(){
+      await loadAddresses();
+      var rows = document.querySelectorAll('#addressesContent .password-item').length;
+      var text = document.getElementById('addressesContent').textContent;
+      return { rows: rows, text: text };
+    })()`);
+    record('address wallet list renders', addrUi.rows === 1 && /Дом/.test(addrUi.text) && /Москва/.test(addrUi.text), addrUi);
     // Публичный перевод без сервера: переключатель сохраняется в main.
     await js(`(async function(){
       elModal.classList.add('open');

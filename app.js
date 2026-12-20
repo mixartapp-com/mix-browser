@@ -1922,6 +1922,7 @@ elBtnCompressData.addEventListener('click', compressData);
       await loadPasswords();
       await loadNotes();
       await loadOtps();
+      await loadAddresses();
     }
 
     // --- Master-пароль: статус + действия (без window.prompt — Electron его не поддерживает) ---
@@ -1935,7 +1936,7 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     function masterPwValue() { const el = document.getElementById('masterPwInput'); return el ? el.value : ''; }
     function clearMasterPwInput() { const el = document.getElementById('masterPwInput'); if (el) el.value = ''; }
-    async function afterMaster() { clearMasterPwInput(); await renderMasterState(); await loadPasswords(); await loadNotes(); await loadOtps(); }
+    async function afterMaster() { clearMasterPwInput(); await renderMasterState(); await loadPasswords(); await loadNotes(); await loadOtps(); await loadAddresses(); }
 
     // --- Кошелёк: защищённые заметки ---
     async function loadNotes() {
@@ -2022,6 +2023,109 @@ elBtnCompressData.addEventListener('click', compressData);
     if (elNoteCancel) elNoteCancel.addEventListener('click', () => { try { elNoteDialog.close(); } catch (e2) { /* ignore */ } });
     if (elBtnAddNote) elBtnAddNote.addEventListener('click', () => openNoteDialog(null));
     if (elBtnRefreshNotes) elBtnRefreshNotes.addEventListener('click', () => loadNotes());
+
+    // --- Кошелёк: адреса для автозаполнения ---
+    const elAddressesContent = document.getElementById('addressesContent');
+    const elAddressDialog = document.getElementById('addressDialog');
+    const ADDRESS_INPUTS = { label: 'addrLabel', name: 'addrName', street: 'addrStreet', city: 'addrCity', region: 'addrRegion', zip: 'addrZip', country: 'addrCountry', phone: 'addrPhone', email: 'addrEmail' };
+    let editingAddressId = '';
+
+    async function loadAddresses() {
+      if (!elAddressesContent || !mixApi.addressList) return;
+      let list = [];
+      try { list = await mixApi.addressList(); } catch { list = []; }
+      elAddressesContent.textContent = '';
+      if (!Array.isArray(list) || !list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.innerHTML = '<h3>Нет адресов</h3><p>Добавьте адрес, чтобы заполнять формы на сайтах</p>';
+        elAddressesContent.appendChild(empty);
+        return;
+      }
+      for (const a of list) {
+        const row = document.createElement('div');
+        row.className = 'password-item';
+        const icon = document.createElement('span');
+        icon.className = 'icon';
+        icon.textContent = '🏠';
+        const info = document.createElement('div');
+        info.className = 'info';
+        const name = document.createElement('div');
+        name.className = 'site-name';
+        name.textContent = a.label || 'Адрес';
+        const sub = document.createElement('div');
+        sub.className = 'username';
+        sub.textContent = [a.street, a.city, a.zip, a.country].filter(Boolean).join(', ');
+        info.append(name, sub);
+        const fill = document.createElement('button');
+        fill.type = 'button';
+        fill.className = 'del';
+        fill.title = 'Заполнить на странице';
+        fill.setAttribute('aria-label', 'Заполнить адрес на странице');
+        fill.textContent = '↵';
+        fill.addEventListener('click', (e2) => { e2.stopPropagation(); fillAddressOnActiveTab(a); });
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'del';
+        edit.title = 'Изменить';
+        edit.setAttribute('aria-label', 'Изменить адрес');
+        edit.textContent = '✎';
+        edit.addEventListener('click', (e2) => { e2.stopPropagation(); openAddressDialog(a); });
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'del';
+        del.title = 'Удалить';
+        del.setAttribute('aria-label', 'Удалить адрес');
+        del.textContent = '×';
+        del.addEventListener('click', async (e2) => {
+          e2.stopPropagation();
+          try { await mixApi.addressDelete(a.id); } catch (e3) { /* ignore */ }
+          loadAddresses();
+        });
+        row.append(icon, info, fill, edit, del);
+        elAddressesContent.appendChild(row);
+      }
+    }
+
+    function openAddressDialog(a) {
+      if (!elAddressDialog) return;
+      editingAddressId = (a && a.id) || '';
+      for (const [k, id] of Object.entries(ADDRESS_INPUTS)) {
+        const el = document.getElementById(id);
+        if (el) el.value = (a && a[k]) || '';
+      }
+      try { elAddressDialog.showModal(); } catch (e2) { /* ignore */ }
+    }
+
+    async function fillAddressOnActiveTab(a) {
+      const t = curTab();
+      if (!t || !t.webview || !window.MIX_ADDRESS) { showShotToast('Нет активной вкладки'); return; }
+      try {
+        const n = await t.webview.executeJavaScript(window.MIX_ADDRESS.buildFillScript(a));
+        showShotToast(n ? 'Адрес заполнен (' + n + ')' : 'Поля адреса не найдены');
+      } catch (e2) { showShotToast('Не удалось заполнить адрес'); }
+    }
+
+    const elBtnAddAddress = document.getElementById('btnAddAddress');
+    const elBtnRefreshAddresses = document.getElementById('btnRefreshAddresses');
+    const elAddressSave = document.getElementById('addressSave');
+    const elAddressCancel = document.getElementById('addressCancel');
+    if (elBtnAddAddress) elBtnAddAddress.addEventListener('click', () => openAddressDialog(null));
+    if (elBtnRefreshAddresses) elBtnRefreshAddresses.addEventListener('click', () => loadAddresses());
+    if (elAddressSave) elAddressSave.addEventListener('click', async () => {
+      const data = {};
+      if (editingAddressId) data.id = editingAddressId;
+      for (const [k, id] of Object.entries(ADDRESS_INPUTS)) {
+        const el = document.getElementById(id);
+        if (el) data[k] = el.value.trim();
+      }
+      let r = null;
+      try { r = await mixApi.addressSet(data); } catch (e2) { r = null; }
+      if (!r || !r.ok) { showShotToast(r && r.error === 'locked' ? 'Кошелёк заблокирован' : 'Не удалось сохранить адрес'); return; }
+      if (elAddressDialog) { try { elAddressDialog.close(); } catch (e2) { /* ignore */ } }
+      loadAddresses();
+    });
+    if (elAddressCancel) elAddressCancel.addEventListener('click', () => { try { elAddressDialog.close(); } catch (e2) { /* ignore */ } });
 
     // --- Кошелёк: одноразовые коды (TOTP) ---
     let otpCache = [];

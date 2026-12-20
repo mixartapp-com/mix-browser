@@ -208,6 +208,11 @@ contextBridge.exposeInMainWorld('mixAPI', {
   importBrowsersScan: () => ipcRenderer.invoke('browser:import-browsers-scan'),
   importBrowsersApply: (source) => ipcRenderer.invoke('browser:import-browsers-apply', source),
 
+  // === Адреса для автозаполнения ===
+  addressList: () => ipcRenderer.invoke('browser:address-list'),
+  addressSet: (address) => ipcRenderer.invoke('browser:address-set', address),
+  addressDelete: (id) => ipcRenderer.invoke('browser:address-delete', { id }),
+
   // === Фоновая синхронизация (WebDAV) ===
   autoSyncNow: () => ipcRenderer.invoke('browser:auto-sync-now'),
   autoSyncStatus: () => ipcRenderer.invoke('browser:auto-sync-status'),
