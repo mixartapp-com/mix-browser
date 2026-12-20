@@ -642,6 +642,23 @@ app.whenReady().then(async () => {
     })()`);
     record('WebContentsView PDF tab', pdfState.url.startsWith('data:application/pdf') && pdfState.h > 100, pdfState);
 
+    // Стартовая страница: карточка статистики щита из ?stats= (и скрыта без данных).
+    const startWin = new BrowserWindow({
+      show: false, x: -20000, y: -20000, width: 1000, height: 700,
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    await startWin.loadFile(path.join(ROOT, 'start.html'), { query: { lang: 'ru', stats: JSON.stringify({ a: 5, t: 3, b: 4128768, m: 2430000 }) } });
+    await new Promise((r) => setTimeout(r, 400));
+    const startStats = await startWin.webContents.executeJavaScript(`(function(){
+      var el = document.getElementById('privacyStats');
+      return { hidden: el.hidden, blocked: document.getElementById('statBlocked').textContent,
+        saved: document.getElementById('statSaved').textContent, time: document.getElementById('statTime').textContent };
+    })()`);
+    await startWin.loadFile(path.join(ROOT, 'start.html'), { query: { lang: 'ru' } });
+    const startNoStats = await startWin.webContents.executeJavaScript(`document.getElementById('privacyStats').hidden`);
+    startWin.destroy();
+    record('start page shield stats', startStats.hidden === false && startStats.blocked === '8' && startNoStats === true, { ...startStats, noStatsHidden: startNoStats });
+
     // Перестановка вкладок drag&drop (shell DOM).
     const dragTest = await js(`(async function(){
       try {

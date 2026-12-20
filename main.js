@@ -29,6 +29,7 @@ const filterMod = require('./scripts/filter-lists');
 const translateUtils = require('./scripts/translate-utils');
 const versionCompare = require('./scripts/version-compare');
 const onionMod = require('./scripts/onion');
+const privacyStatsMod = require('./scripts/privacy-stats');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
 // profiles.json живёт в базовом userData; default-профиль сохраняет исторические пути.
@@ -373,6 +374,45 @@ const CONFIG_DEFAULTS = {
 // чтобы отпечаток был стабилен внутри сессии, но отличался между запусками.
 const FP_SEED = crypto.randomBytes(16).toString('hex');
 
+// --- Статистика щита (Brave-стиль: сколько заблокировано и сколько сэкономлено) ---
+// Хранится в userData/privacy-stats.json, пишется с задержкой, чтобы блокировки
+// на каждый запрос не делали синхронный I/O.
+let privacyTotals = null;
+let privacySaveTimer = null;
+function privacyStatsFile() { return path.join(app.getPath('userData'), 'privacy-stats.json'); }
+function loadPrivacyTotals() {
+  if (privacyTotals) return privacyTotals;
+  try { privacyTotals = privacyStatsMod.sanitizeTotals(JSON.parse(fs.readFileSync(privacyStatsFile(), 'utf8'))); }
+  catch { privacyTotals = privacyStatsMod.sanitizeTotals(null); }
+  return privacyTotals;
+}
+function savePrivacyTotals() {
+  privacySaveTimer = null;
+  if (!privacyTotals) return;
+  try {
+    const file = privacyStatsFile();
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(privacyTotals), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (e) { console.error('[PRIVACY-STATS] save:', e && e.message); }
+}
+function recordBlocked(kind, rawUrl) {
+  try {
+    const est = privacyStatsMod.estimateSaved({ [kind]: 1 });
+    const delta = { [kind]: 1, savedBytes: est.bytes, savedMs: est.ms };
+    try {
+      const host = new URL(String(rawUrl || '')).hostname.toLowerCase();
+      if (host) delta.byHost = { [host]: 1 };
+    } catch { /* ignore */ }
+    privacyTotals = privacyStatsMod.mergeTotals(loadPrivacyTotals(), delta);
+    if (!privacySaveTimer) {
+      privacySaveTimer = setTimeout(savePrivacyTotals, 3000);
+      if (privacySaveTimer.unref) privacySaveTimer.unref();
+    }
+  } catch { /* ignore */ }
+}
+app.on('before-quit', () => { if (privacySaveTimer) { clearTimeout(privacySaveTimer); savePrivacyTotals(); } });
+
 // URL оболочки браузера (index.html) — открывается в главном окне
 function getAppUrl() {
   return pathToFileURL(path.join(__dirname, 'index.html')).href;
@@ -387,6 +427,10 @@ function getStartPageUrl() {
   const domainCfg = get('domain');
   const domain = (domainCfg && domainCfg.enabled) ? String(domainCfg.url || '').trim().replace(/\/+$/, '') : '';
   if (domain) url.searchParams.set('domain', domain);
+  const totals = loadPrivacyTotals();
+  if (totals && (totals.ads || totals.trackers || totals.scripts)) {
+    url.searchParams.set('stats', JSON.stringify({ a: totals.ads, t: totals.trackers, b: totals.savedBytes, m: totals.savedMs }));
+  }
   return url.href;
 }
 
@@ -1469,6 +1513,7 @@ function bumpCount(wcId, kind, rawUrl) {
   let c = blockedCounts.get(wcId);
   if (!c) { c = { ads: 0, trackers: 0, cookies: 0, scripts: 0, byHost: {} }; blockedCounts.set(wcId, c); }
   c[kind] = (c[kind] || 0) + 1;
+  recordBlocked(kind, rawUrl);
   // Детализация по доменам для панели щита (Brave-стиль), с капом.
   try {
     const host = new URL(String(rawUrl || '')).hostname.toLowerCase();

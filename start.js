@@ -291,6 +291,21 @@
     } catch (e) { /* офлайн — просто не показываем */ }
   }
 
+  // Статистика щита из ?stats= (передаёт оболочка). Без данных блок скрыт.
+  (function renderPrivacyStats() {
+    var raw = params.get('stats');
+    if (!raw || !window.MIX_PRIVACY_STATS) return;
+    try {
+      var st = JSON.parse(raw) || {};
+      var blocked = (Number(st.a) || 0) + (Number(st.t) || 0);
+      if (blocked <= 0) return;
+      document.getElementById('statBlocked').textContent = String(blocked);
+      document.getElementById('statSaved').textContent = window.MIX_PRIVACY_STATS.formatBytes(st.b, LANG);
+      document.getElementById('statTime').textContent = window.MIX_PRIVACY_STATS.formatSavedTime(st.m, LANG);
+      document.getElementById('privacyStats').hidden = false;
+    } catch (e) { /* ignore */ }
+  })();
+
   renderChips();
   renderLinks();
   loadTrending();

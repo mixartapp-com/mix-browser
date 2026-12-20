@@ -318,3 +318,25 @@
 /* Перенесённые inline-стили (start.html) */
 .si-1 { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0); }
 .si-2 { fill: var(--bg); }
+
+/* Статистика щита на новой вкладке (Brave-стиль) */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0 22px;
+}
+.stats[hidden] { display: none; }
+.stat {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.stat-num { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.stat-label { margin-top: 2px; font-size: 12px; color: var(--text-2); }
+@media (max-width: 640px) {
+  .stats { grid-template-columns: 1fr; }
+}
