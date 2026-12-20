@@ -21,6 +21,7 @@ const proxyConfigMod = require('./scripts/proxy-config');
 const { PRIVACY_PRESETS, normalizePrivacyProfile, normalizeReferrerPolicy, applyReferrerPolicy } = require('./scripts/referrer-policy');
 const { CHROME_MAJOR, buildUserAgent, chromeClientHints } = require('./scripts/ua');
 const { isAuthUrl } = require('./scripts/auth-policy');
+const { extractZip } = require('./scripts/crx');
 const fpPolicy = require('./scripts/fingerprint-policy');
 const containersMod = require('./scripts/containers');
 const namedSessionsMod = require('./scripts/named-sessions');
@@ -740,24 +741,10 @@ function extensionsSession(e) {
 async function extractCrx(crxBuf, destDir) {
   const header = parseCrxHeader(crxBuf);
   if (!header) throw new Error('invalid-crx');
-  fs.mkdirSync(destDir, { recursive: true });
-  const tmpZip = path.join(destDir + '.zip');
-  fs.writeFileSync(tmpZip, crxBuf.slice(8 + header.headerLength));
-  const extract = require('extract-zip');
-  // extract-zip v2: Promise API, без callback. Отсекаем path traversal в архиве
-  // (симлинки и ../) до записи файлов на диск.
+  // Распаковка через scripts/crx.js: проверка путей и symlink-записей до записи
+  // на диск (extract-zip уязвим и без upstream-фикса).
   try {
-    await extract(tmpZip, {
-      dir: destDir,
-      onEntry: (entry) => {
-        const name = String(entry.fileName || '').replace(/\\/g, '/');
-        if (name.startsWith('/') || name.split('/').includes('..')) throw new Error('unsafe-zip-entry');
-        // Symlink-записи отсекаем до извлечения (unix mode в externalFileAttributes):
-        // иначе extract-zip мог бы записать данные за пределы destDir.
-        const mode = entry.externalFileAttributes ? (entry.externalFileAttributes >>> 16) : 0;
-        if (mode && (mode & 0o170000) === 0o120000) throw new Error('unsafe-zip-entry');
-      },
-    });
+    await extractZip(crxBuf.slice(8 + header.headerLength), destDir);
     const walk = (dir) => {
       for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, f.name);
@@ -768,10 +755,8 @@ async function extractCrx(crxBuf, destDir) {
     walk(destDir);
   } catch (err) {
     try { fs.rmSync(destDir, { recursive: true, force: true }); } catch { /* ignore */ }
-    fs.rmSync(tmpZip, { force: true });
     throw err;
   }
-  fs.rmSync(tmpZip, { force: true });
 }
 
 function fetchCrx(url, depth = 0) {
