@@ -238,6 +238,7 @@ docker compose up -d
 npm run search:server   # запуск поискового сервера (порт 3456)
 npm run search:init     # инициализация индекса
 npm run search:crawl    # запуск краулерa (индексация веб-страниц)
+npm run search:bench    # бенчмарк ранжирования (MRR@10, recall@10, латентность)
 ```
 
 ### Запуск в Docker (доменная сеть)
