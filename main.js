@@ -29,6 +29,7 @@ const filterMod = require('./scripts/filter-lists');
 const translateUtils = require('./scripts/translate-utils');
 const versionCompare = require('./scripts/version-compare');
 const onionMod = require('./scripts/onion');
+const searchEnginesMod = require('./scripts/search-engines');
 const privacyStatsMod = require('./scripts/privacy-stats');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
@@ -312,6 +313,9 @@ const CONFIG_DEFAULTS = {
   // Публичный прод-деплой MIX Browser (MIX Search на https://suruuk.ru)
   homepage: 'https://suruuk.ru',
   searchServerUrl: 'https://suruuk.ru',
+  // Поисковые движки: встроенные (MIX Search по умолчанию) + свои шаблоны.
+  searchEngines: [],
+  defaultSearchEngine: 'mix',
   searchEnabled: true,
   searchSuggest: true,
   // Перевод страниц выключен, пока пользователь не укажет сервер LibreTranslate.
@@ -429,6 +433,10 @@ function getStartPageUrl() {
   const domainCfg = get('domain');
   const domain = (domainCfg && domainCfg.enabled) ? String(domainCfg.url || '').trim().replace(/\/+$/, '') : '';
   if (domain) url.searchParams.set('domain', domain);
+  try {
+    const engine = searchEnginesMod.resolveEngine(get('searchEngines') || [], get('defaultSearchEngine') || 'mix');
+    url.searchParams.set('template', searchEnginesMod.templateFor(engine, domain || server));
+  } catch { /* ignore */ }
   const totals = loadPrivacyTotals();
   if (totals && (totals.ads || totals.trackers || totals.scripts)) {
     url.searchParams.set('stats', JSON.stringify({ a: totals.ads, t: totals.trackers, b: totals.savedBytes, m: totals.savedMs }));
@@ -2090,6 +2098,8 @@ ipcMain.handle('browser:get-config', () => {
   searchSafeSearch: get('searchSafeSearch'),
   searchRegion: get('searchRegion'),
   searchServerUrl: get('searchServerUrl'),
+  searchEngines: searchEnginesMod.normalizeCustom(get('searchEngines')),
+  defaultSearchEngine: searchEnginesMod.resolveEngine(get('searchEngines'), get('defaultSearchEngine')).id,
   tabDensity: get('tabDensity'),
   tabSound: get('tabSound'),
   zenMode: get('zenMode'),
@@ -2205,6 +2215,11 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.searchSafeSearch !== undefined) set('searchSafeSearch', config.searchSafeSearch);
   if (config.searchRegion !== undefined) set('searchRegion', config.searchRegion);
   if (config.searchServerUrl !== undefined) set('searchServerUrl', config.searchServerUrl);
+  if (config.searchEngines !== undefined) set('searchEngines', searchEnginesMod.normalizeCustom(config.searchEngines));
+  if (config.defaultSearchEngine !== undefined) {
+    const engines = searchEnginesMod.normalizeCustom(get('searchEngines'));
+    set('defaultSearchEngine', searchEnginesMod.resolveEngine(engines, String(config.defaultSearchEngine || '')).id);
+  }
   if (config.tabDensity !== undefined) set('tabDensity', config.tabDensity);
   if (config.tabSound !== undefined) set('tabSound', config.tabSound);
   if (config.zenMode !== undefined) set('zenMode', !!config.zenMode);

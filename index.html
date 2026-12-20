@@ -576,6 +576,19 @@
       </div>
       <div class="section-title" id="sec-search">Поисковый движок</div>
       <div class="setting">
+        <label>Движок по умолчанию<small>Используется адресной строкой и стартовой страницей</small></label>
+        <select id="cfgDefaultSearchEngine"></select>
+      </div>
+      <div class="setting">
+        <label>Свои поисковые движки<small>Шаблон с {query}, например https://example.com/search?q={query}</small></label>
+        <div class="si-7 si-18">
+          <input type="text" id="cfgCustomEngineName" class="si-16" placeholder="Название" />
+          <input type="text" id="cfgCustomEngineTemplate" class="si-16" placeholder="https://example.com/search?q={query}" />
+          <button type="button" class="btn-ghost" id="btnAddSearchEngine">Добавить</button>
+        </div>
+        <div id="customEnginesList"></div>
+      </div>
+      <div class="setting">
         <label>Поисковик</label>
         <input type="text" id="cfgSearchEngine" placeholder="http://127.0.0.1:3456" />
       </div>
@@ -1122,6 +1135,6 @@
       </div>
     </div>
 
-<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="app.js"></script>
+<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="app.js"></script>
 </body>
 </html>

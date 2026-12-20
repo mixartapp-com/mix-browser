@@ -168,6 +168,11 @@
     }
     if (elBtnCheckNetPrivacy) elBtnCheckNetPrivacy.addEventListener('click', refreshNetPrivacy);
     const elCfgSearchSuggest = document.getElementById('cfgSearchSuggest');
+    const elCfgDefaultSearchEngine = document.getElementById('cfgDefaultSearchEngine');
+    const elCfgCustomEngineName = document.getElementById('cfgCustomEngineName');
+    const elCfgCustomEngineTemplate = document.getElementById('cfgCustomEngineTemplate');
+    const elBtnAddSearchEngine = document.getElementById('btnAddSearchEngine');
+    const elCustomEnginesList = document.getElementById('customEnginesList');
     const elCfgAiEndpoint = document.getElementById('cfgAiEndpoint');
     const elCfgAiKey = document.getElementById('cfgAiKey');
     const elCfgAiModel = document.getElementById('cfgAiModel');
@@ -5327,7 +5332,7 @@ elBtnCompressData.addEventListener('click', compressData);
 
       if (!/^https?:\/\//i.test(url)) {
         if (/^www\./i.test(url)) url = 'https://' + url;
-        else if (isSearchQuery(url)) { url = searchServer + '/?q=' + encodeURIComponent(url); isSearch = true; }
+        else if (isSearchQuery(url)) { url = buildSearchUrl(url); isSearch = true; }
         else url = 'https://' + url;
       }
       // .onion резолвится только через Tor: из обычной вкладки открываем новую
@@ -5374,6 +5379,77 @@ elBtnCompressData.addEventListener('click', compressData);
       const domain = (config && config.domain && config.domain.enabled) ? String(config.domain.url || '').trim().replace(/\/+$/, '') : '';
       if (domain) return domain;
       return String((config && config.searchServerUrl) || SEARCH_SERVER).trim().replace(/\/+$/, '');
+    }
+
+    // --- Поисковые движки (Brave-стиль): встроенные + свои шаблоны ---
+    let searchEnginesDraft = null;
+    function customEnginesDraft() {
+      if (!Array.isArray(searchEnginesDraft)) {
+        searchEnginesDraft = (config.searchEngines || []).map((e) => ({ id: e.id, name: e.name, template: e.template }));
+      }
+      return searchEnginesDraft;
+    }
+    function buildSearchUrl(query) {
+      const api = window.MIX_SEARCH_ENGINES;
+      if (!api) return getSearchBase() + '/?q=' + encodeURIComponent(query);
+      return api.buildSearchUrl(api.resolveEngine(customEnginesDraft(), config.defaultSearchEngine || 'mix'), query, getSearchBase());
+    }
+    function renderSearchEngines() {
+      const api = window.MIX_SEARCH_ENGINES;
+      if (!api) return;
+      const draft = customEnginesDraft();
+      const engines = api.allEngines(draft);
+      if (elCfgDefaultSearchEngine) {
+        const prev = elCfgDefaultSearchEngine.value;
+        const current = engines.some((e) => e.id === config.defaultSearchEngine) ? config.defaultSearchEngine : 'mix';
+        elCfgDefaultSearchEngine.textContent = '';
+        for (const e of engines) {
+          const o = document.createElement('option');
+          o.value = e.id;
+          o.textContent = e.name;
+          elCfgDefaultSearchEngine.appendChild(o);
+        }
+        // Не сбрасываем несохранённый выбор пользователя при перерисовке списка.
+        elCfgDefaultSearchEngine.value = engines.some((e) => e.id === prev) ? prev : current;
+      }
+      if (elCustomEnginesList) {
+        elCustomEnginesList.textContent = '';
+        for (const e of draft) {
+          const row = document.createElement('div');
+          row.className = 'engine-row';
+          const name = document.createElement('span');
+          name.className = 'engine-name';
+          name.textContent = e.name + ' — ' + e.template;
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'engine-del';
+          del.textContent = '✕';
+          del.setAttribute('aria-label', 'Удалить движок ' + e.name);
+          del.addEventListener('click', () => {
+            searchEnginesDraft = customEnginesDraft().filter((x) => x.id !== e.id);
+            renderSearchEngines();
+          });
+          row.append(name, del);
+          elCustomEnginesList.appendChild(row);
+        }
+      }
+    }
+    if (elBtnAddSearchEngine) {
+      elBtnAddSearchEngine.addEventListener('click', () => {
+        const api = window.MIX_SEARCH_ENGINES;
+        const name = elCfgCustomEngineName ? elCfgCustomEngineName.value.trim() : '';
+        const template = elCfgCustomEngineTemplate ? elCfgCustomEngineTemplate.value.trim() : '';
+        if (!api || !name || !api.isValidTemplate(template)) {
+          showShotToast('Укажите название и шаблон с {query} (http/https)');
+          return;
+        }
+        const id = ('custom-' + name).toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').slice(0, 32);
+        searchEnginesDraft = customEnginesDraft().filter((x) => x.id !== id);
+        searchEnginesDraft.push({ id, name, template });
+        if (elCfgCustomEngineName) elCfgCustomEngineName.value = '';
+        if (elCfgCustomEngineTemplate) elCfgCustomEngineTemplate.value = '';
+        renderSearchEngines();
+      });
     }
     function goBack() { const t = curTab(); if (t && t.webview) { try { t.webview.goBack(); } catch {} } }
     function goForward() { const t = curTab(); if (t && t.webview) { try { t.webview.goForward(); } catch {} } }
@@ -6195,6 +6271,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elCfgDownloadDir) elCfgDownloadDir.value = config.downloadDir || '';
       if (elCfgAskDownloadPath) elCfgAskDownloadPath.checked = config.askDownloadPath === true;
       elCfgSearchEngine.value = config.searchServerUrl || SEARCH_SERVER;
+      renderSearchEngines();
       if (elCfgSearchSuggest) elCfgSearchSuggest.checked = config.searchSuggest !== false;
       if (elCfgAiEndpoint) elCfgAiEndpoint.value = config.aiEndpoint || '';
       if (elCfgAiKey) elCfgAiKey.value = config.aiApiKey || '';
@@ -6294,6 +6371,8 @@ elBtnCompressData.addEventListener('click', compressData);
         downloadDir: elCfgDownloadDir ? elCfgDownloadDir.value.trim() : '',
         askDownloadPath: elCfgAskDownloadPath ? elCfgAskDownloadPath.checked : false,
         searchServerUrl: elCfgSearchEngine.value.trim() || SEARCH_SERVER,
+        searchEngines: customEnginesDraft(),
+        defaultSearchEngine: elCfgDefaultSearchEngine ? elCfgDefaultSearchEngine.value : 'mix',
         searchSuggest: elCfgSearchSuggest ? elCfgSearchSuggest.checked : true,
         aiEndpoint: elCfgAiEndpoint ? elCfgAiEndpoint.value.trim() : '',
         aiApiKey: elCfgAiKey ? elCfgAiKey.value : '',
@@ -6353,6 +6432,7 @@ elBtnCompressData.addEventListener('click', compressData);
       await mixApi.setConfig(newCfg);
       // Перечитываем авторитетную конфигурацию, а не верим `{ok:true}`.
       try { config = await mixApi.getConfig(); } catch (e2) {}
+      searchEnginesDraft = null;
       applyPlatformChrome();
       applyShellTheme(config.theme);
       applyUiLang(config.lang);

@@ -8,6 +8,8 @@
   var KEY_THEME = 'mix.start.theme';
   var KEY_SERVER = 'mix.start.server';
   var DOMAIN = (params.get('domain') || localStorage.getItem('mix.start.domain') || '').replace(/\/+$/, '');
+  // Шаблон выбранного поискового движка (оболочка передаёт его в ?template=).
+  var TEMPLATE = params.get('template') || '';
 
   try { localStorage.setItem(KEY_SERVER, SERVER); } catch (e) { /* ignore */ }
 
@@ -166,7 +168,7 @@
     if (!q) { input.focus(); return; }
     if (/^https?:\/\//i.test(q)) { location.href = q; return; }
     if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(q)) { location.href = 'https://' + q; return; }
-    location.href = (DOMAIN || SERVER) + '/?q=' + encodeURIComponent(q);
+    location.href = (TEMPLATE || ((DOMAIN || SERVER) + '/?q={query}')).replace(/\{query\}/g, encodeURIComponent(q));
   }
 
   form.addEventListener('submit', function (e) {

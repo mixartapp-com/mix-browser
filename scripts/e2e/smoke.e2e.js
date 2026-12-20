@@ -422,6 +422,27 @@ app.whenReady().then(async () => {
       await saveSettings();
     })()`);
     record('settings: fingerprint preset saved', !!(lastSetConfig && lastSetConfig.fingerprintProtection === 'strict'), { fp: lastSetConfig && lastSetConfig.fingerprintProtection });
+    // Поисковые движки: сборка URL по выбранному движку и сохранение настроек.
+    const engineUrls = await js(`(function(){
+      var mix = buildSearchUrl('a b');
+      config.defaultSearchEngine = 'google';
+      var google = buildSearchUrl('a b');
+      config.defaultSearchEngine = 'mix';
+      return { mix: mix, google: google };
+    })()`);
+    record('search engine builds urls', /\/\?q=a%20b$/.test(engineUrls.mix || '') && engineUrls.google === 'https://www.google.com/search?q=a%20b', engineUrls);
+    await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      document.getElementById('cfgDefaultSearchEngine').value = 'ddg';
+      document.getElementById('cfgCustomEngineName').value = 'E2E Engine';
+      document.getElementById('cfgCustomEngineTemplate').value = 'https://e2e.test/?q={query}';
+      document.getElementById('btnAddSearchEngine').click();
+      await saveSettings();
+    })()`);
+    record('settings: search engines saved', !!(lastSetConfig && lastSetConfig.defaultSearchEngine === 'ddg'
+      && Array.isArray(lastSetConfig.searchEngines) && lastSetConfig.searchEngines.some((e) => e.name === 'E2E Engine')),
+      { eng: lastSetConfig && lastSetConfig.defaultSearchEngine, list: lastSetConfig && (lastSetConfig.searchEngines || []).map((e) => e.id) });
     // Автозаполнение паролей: форма входа в реальной странице заполняется
     // логином/паролем из (заглушки) хранилища, временные атрибуты убраны.
     const afServer = http.createServer((req, res) => {
