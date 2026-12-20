@@ -1028,6 +1028,15 @@ AES-256-GCM со случайным IV и auth tag; ключ через OS safeS
 - [x] Версия 1.2.137 в `package.json` (version + build.extraMetadata) и UA в `capacitor.config.ts`.
 - [x] Проверки: `npm test` — как и до обновления, единственный сбой давний `scripts/test-search.js`; пересобраны установщики.
 
+## Партия 119 (ужесточение поиска и расширений) — выполнено в 1.2.138
+
+- [x] `extract-zip` (high, без upstream-фикса) заменён на `scripts/crx.js` поверх `yauzl`: проверка путей, symlink-записей и лимитов (10 000 записей / 512 МБ) до записи на диск; `npm audit --omit=dev` → 0 уязвимостей.
+- [x] `guest:settings` собран в тестируемую `guestSettings()` (`scripts/fingerprint-policy.js`); 5 новых юнит-тестов (щит, auth-URL, seed, oauthCompat).
+- [x] `related-search.js` переведён на общий стеммер морфологии; регрессионные тесты «поиском» ≡ «поиск».
+- [x] Бенчмарк ранжирования `npm run search:bench` (MRR@10, recall@10, латентность) на изолированном `MIX_DATA_DIR`.
+- [x] Удалён неиспользуемый корневой `sw.js` (у поисковика свой `public/sw.js`; `manifest.json` остаётся для мобильной сборки).
+- [x] Проверки: `npm test` — единственный сбой давний `scripts/test-search.js`; E2E 41/41 (включая сохранение пресета отпечатка).
+
 
 ## Предлагаемый порядок работ
 
