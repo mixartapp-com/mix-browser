@@ -226,6 +226,7 @@
           <div class="onboard-step"><span class="os-num">4</span><span class="os-text">⭐ в адресной строке — добавление в закладки</span></div>
         </div>
         <div class="modal-actions si-4">
+          <button class="btn-ghost" id="btnOnboardImport">Импортировать данные</button>
           <button class="btn-ghost" id="btnOnboardSkip">Закрыть</button>
           <button class="btn-primary" id="btnOnboardStart">Открыть домашнюю страницу</button>
         </div>
@@ -934,6 +935,14 @@
           <button class="ie-btn" id="iePasswordsImport">Импорт</button>
         </div>
         <div class="ie-status" id="ieStatus" aria-live="polite"></div>
+      </div>
+      <div class="setting">
+        <label>Импорт из другого браузера<small>Закладки и история из Chrome, Edge, Brave или Firefox, установленных на этом компьютере</small></label>
+        <div class="si-7 si-18">
+          <button type="button" class="btn-ghost" id="btnImportScan">Найти браузеры</button>
+        </div>
+        <div id="importSourcesList" class="import-sources"></div>
+        <div class="ie-status" id="importBrowserStatus" aria-live="polite"></div>
       </div>
       <div class="section-title" id="sec-extensions">Расширения</div>
       <div class="ie-grid">

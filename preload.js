@@ -204,6 +204,10 @@ contextBridge.exposeInMainWorld('mixAPI', {
   playlistRemove: (id) => ipcRenderer.invoke('browser:playlist-remove', { id }),
   playlistClear: () => ipcRenderer.invoke('browser:playlist-clear'),
 
+  // === Импорт из других браузеров ===
+  importBrowsersScan: () => ipcRenderer.invoke('browser:import-browsers-scan'),
+  importBrowsersApply: (source) => ipcRenderer.invoke('browser:import-browsers-apply', source),
+
   // === Фоновая синхронизация (WebDAV) ===
   autoSyncNow: () => ipcRenderer.invoke('browser:auto-sync-now'),
   autoSyncStatus: () => ipcRenderer.invoke('browser:auto-sync-status'),

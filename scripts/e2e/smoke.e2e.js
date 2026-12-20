@@ -98,6 +98,11 @@ ipcMain.handle('browser:playlist-add', (e, item) => {
 });
 ipcMain.handle('browser:playlist-remove', (e, { id } = {}) => { playlistStub = playlistStub.filter((x) => x.id !== id); return { ok: true, list: playlistStub }; });
 ipcMain.handle('browser:playlist-clear', () => { playlistStub = []; return { ok: true, list: [] }; });
+ipcMain.handle('browser:import-browsers-scan', () => ({ ok: true, sources: [
+  { id: 'chrome:Default', name: 'Google Chrome', bookmarks: true, history: true },
+  { id: 'firefox:x', name: 'Firefox (x)', bookmarks: true, history: false },
+] }));
+ipcMain.handle('browser:import-browsers-apply', () => ({ ok: true, added: { bookmarks: 3, history: 2 } }));
 ipcMain.handle('browser:auto-sync-now', () => ({ ok: true, added: { bookmarks: 2, history: 3, searchHistory: 1 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 }, encrypted: false, at: Date.now(), trigger: 'manual' }));
 ipcMain.handle('browser:auto-sync-status', () => ({ ok: null }));
 ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
@@ -596,6 +601,20 @@ app.whenReady().then(async () => {
       return { rows: rows, open: open, railActive: railActive, rows2: rows2, rows3: rows3 };
     })()`);
     record('playlist: panel, add, clear', pl.rows === 1 && pl.open && pl.rows2 === 2 && pl.rows3 === 0, pl);
+    // Импорт из другого браузера: скан и применение.
+    const imp = await js(`(async function(){
+      window.mixOpenSettings();
+      document.getElementById('btnImportScan').click();
+      await new Promise(function(r){ setTimeout(r, 150); });
+      var rows = document.querySelectorAll('#importSourcesList .import-source').length;
+      var btn = document.querySelector('#importSourcesList .import-source button');
+      if (btn) btn.click();
+      await new Promise(function(r){ setTimeout(r, 150); });
+      var status = document.getElementById('importBrowserStatus').textContent;
+      elModal.classList.remove('open');
+      return { rows: rows, status: status };
+    })()`);
+    record('import from another browser: scan and apply', imp.rows === 2 && /закладок 3/.test(imp.status) && /истории 2/.test(imp.status), imp);
     // Публичный перевод без сервера: переключатель сохраняется в main.
     await js(`(async function(){
       elModal.classList.add('open');

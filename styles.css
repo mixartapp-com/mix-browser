@@ -1670,3 +1670,9 @@ body.has-sidebar .webview-wrap { padding-left: 52px; }
 .pl-btn { border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 13px; padding: 2px 5px; border-radius: 6px; }
 .pl-btn:hover { color: var(--text); background: var(--surface-hover); }
 .pl-del:hover { color: var(--danger); }
+
+/* Импорт из других браузеров */
+.import-sources { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.import-source { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12px; }
+.import-source .import-name { flex: 1; min-width: 120px; color: var(--text); }
+.import-source .coe-cat { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }

@@ -31,6 +31,10 @@ const versionCompare = require('./scripts/version-compare');
 const onionMod = require('./scripts/onion');
 const searchEnginesMod = require('./scripts/search-engines');
 const playlistStore = require('./scripts/playlist-store');
+const importMod = require('./scripts/import-browsers');
+// node:sqlite есть в Node 24 (Electron); без него импорт истории из sqlite недоступен.
+let DatabaseSync = null;
+try { ({ DatabaseSync } = require('node:sqlite')); } catch { /* ignore */ }
 const privacyStatsMod = require('./scripts/privacy-stats');
 
 // --- Профили: выбираем каталог данных и session-партицию ДО создания Store и сессий ---
@@ -3360,6 +3364,109 @@ ipcMain.handle('browser:webdav-download', async (e, { passphrase } = {}) => {
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : 'download-failed' };
   }
+});
+
+// --- Импорт из других браузеров (Chrome/Edge/Brave/Firefox) ---
+// Профили Chromium-браузеров: Default и Profile N с файлами закладок/истории.
+function chromiumProfiles(base, browserName) {
+  const out = [];
+  let names = [];
+  try { names = fs.readdirSync(base); } catch { return out; }
+  for (const name of names) {
+    if (name !== 'Default' && !/^Profile \d+$/.test(name)) continue;
+    const dir = path.join(base, name);
+    const bookmarksFile = path.join(dir, 'Bookmarks');
+    const historyFile = path.join(dir, 'History');
+    if (!fs.existsSync(bookmarksFile) && !fs.existsSync(historyFile)) continue;
+    out.push({ id: browserName.toLowerCase().replace(/\s+/g, '-') + ':' + name, name: browserName + (name === 'Default' ? '' : ' (' + name + ')'), kind: 'chromium', bookmarksFile, historyFile });
+  }
+  return out;
+}
+function browserImportSources() {
+  const local = process.env.LOCALAPPDATA || '';
+  const roaming = process.env.APPDATA || '';
+  const list = [];
+  for (const [id, name, base] of [
+    ['chrome', 'Google Chrome', path.join(local, 'Google', 'Chrome', 'User Data')],
+    ['edge', 'Microsoft Edge', path.join(local, 'Microsoft', 'Edge', 'User Data')],
+    ['brave', 'Brave', path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data')],
+  ]) {
+    for (const p of chromiumProfiles(base, name)) { p.id = id + ':' + p.id.split(':').pop(); list.push(p); }
+  }
+  try {
+    const ffDir = path.join(roaming, 'Mozilla', 'Firefox', 'Profiles');
+    for (const name of fs.readdirSync(ffDir)) {
+      const placesFile = path.join(ffDir, name, 'places.sqlite');
+      if (!fs.existsSync(placesFile)) continue;
+      list.push({ id: 'firefox:' + name, name: 'Firefox (' + name + ')', kind: 'firefox', placesFile });
+      break;
+    }
+  } catch { /* ignore */ }
+  return list;
+}
+// sqlite чужого браузера может быть залочен: работаем с копией.
+function readSqliteRows(file, sql) {
+  if (!DatabaseSync || !file) return [];
+  const tmp = path.join(app.getPath('temp'), 'mix-import-' + process.pid + '-' + Date.now() + '.sqlite');
+  try {
+    fs.copyFileSync(file, tmp);
+    const db = new DatabaseSync(tmp, { readOnly: true });
+    try { return db.prepare(sql).all(); } finally { db.close(); }
+  } catch {
+    return [];
+  } finally {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+  }
+}
+ipcMain.handle('browser:import-browsers-scan', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const sources = browserImportSources().map((s) => ({
+    id: s.id,
+    name: s.name,
+    bookmarks: s.kind === 'firefox' ? !!DatabaseSync : !!s.bookmarksFile,
+    history: s.kind === 'firefox' ? !!DatabaseSync : (!!s.historyFile && !!DatabaseSync),
+  }));
+  return { ok: true, sources };
+});
+ipcMain.handle('browser:import-browsers-apply', async (e, { id, bookmarks: wantBookmarks, history: wantHistory } = {}) => {
+  if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
+  const src = browserImportSources().find((s) => s.id === id);
+  if (!src) return { ok: false, error: 'not-found' };
+  let items = [];
+  let hist = [];
+  if (src.kind === 'firefox') {
+    if (wantBookmarks) {
+      const rows = readSqliteRows(src.placesFile, 'SELECT p.url AS url, b.title AS title, "" AS folder FROM moz_bookmarks b JOIN moz_places p ON p.id = b.fk WHERE b.type = 1 AND p.url LIKE "http%"');
+      items = importMod.firefoxBookmarks(rows);
+    }
+    if (wantHistory) {
+      const rows = readSqliteRows(src.placesFile, 'SELECT url, title, visit_count AS visits, last_visit_date AS lastVisit FROM moz_places WHERE visit_count > 0 AND url LIKE "http%"');
+      hist = importMod.historyRows(rows, (x) => Math.round((Number(x) || 0) / 1000));
+    }
+  } else {
+    if (wantBookmarks && src.bookmarksFile) {
+      try { items = importMod.chromiumBookmarks(JSON.parse(fs.readFileSync(src.bookmarksFile, 'utf8'))); } catch { items = []; }
+    }
+    if (wantHistory && src.historyFile) {
+      const rows = readSqliteRows(src.historyFile, 'SELECT url, title, visit_count AS visits, last_visit_time AS lastVisit FROM urls WHERE visit_count > 0 AND url LIKE "http%"');
+      hist = importMod.historyRows(rows, importMod.chromiumTimeToMs);
+    }
+  }
+  let existingBm = [];
+  try { existingBm = profileSync.flattenBookmarks(ieExportBookmarksData().items); } catch { existingBm = []; }
+  const toAdd = importMod.mergeBookmarks(existingBm, items);
+  const existingHist = new Set((browserHistory.data || []).map((h) => h.url));
+  const histAdd = hist.filter((h) => !existingHist.has(h.url));
+  let addedBookmarks = 0;
+  let addedHistory = 0;
+  for (const it of toAdd) {
+    try { const r = bookmarks.addBookmark(it.url, it.title, 'root'); if (r && r.success) addedBookmarks++; } catch { /* ignore */ }
+  }
+  for (const h of histAdd) {
+    try { const r = browserHistory.importEntry({ ...h, visitCount: h.visits }); if (r && r.ok) addedHistory++; } catch { /* ignore */ }
+  }
+  if (addedBookmarks) { try { broadcastToShells('bookmarks:changed'); } catch { /* ignore */ } }
+  return { ok: true, added: { bookmarks: addedBookmarks, history: addedHistory } };
 });
 
 // --- Фоновая автосинхронизация (WebDAV по расписанию) ---

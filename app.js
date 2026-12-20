@@ -1584,6 +1584,66 @@
       elOnboardStart.addEventListener('click', () => { closeOnboard(); setActiveTab(tabs[0]?.id); });
       elOnboardSkip.addEventListener('click', closeOnboard);
 
+      // Импорт из других браузеров (онбординг ведёт в настройки → Импорт/Экспорт)
+      const elOnboardImport = document.getElementById('btnOnboardImport');
+      const elImportScan = document.getElementById('btnImportScan');
+      const elImportSourcesList = document.getElementById('importSourcesList');
+      const elImportBrowserStatus = document.getElementById('importBrowserStatus');
+      if (elOnboardImport) elOnboardImport.addEventListener('click', () => {
+        closeOnboard();
+        window.mixOpenSettings();
+        if (elImportScan) elImportScan.click();
+        const sec = document.getElementById('sec-data');
+        if (sec && sec.scrollIntoView) sec.scrollIntoView();
+      });
+      if (elImportScan) elImportScan.addEventListener('click', async () => {
+        if (!mixApi.importBrowsersScan) return;
+        elImportBrowserStatus.textContent = 'Ищем установленные браузеры…';
+        let res = null;
+        try { res = await mixApi.importBrowsersScan(); } catch (e2) { res = null; }
+        const sources = (res && res.sources) || [];
+        elImportSourcesList.textContent = '';
+        elImportBrowserStatus.textContent = sources.length ? '' : 'Браузеры с закладками или историей не найдены';
+        for (const s of sources) {
+          const row = document.createElement('div');
+          row.className = 'import-source';
+          const name = document.createElement('span');
+          name.className = 'import-name';
+          name.textContent = s.name;
+          const bmLabel = document.createElement('label');
+          bmLabel.className = 'coe-cat';
+          const bmCb = document.createElement('input');
+          bmCb.type = 'checkbox';
+          bmCb.checked = !!s.bookmarks;
+          bmCb.disabled = !s.bookmarks;
+          bmLabel.append(bmCb, document.createTextNode(' Закладки'));
+          const hsLabel = document.createElement('label');
+          hsLabel.className = 'coe-cat';
+          const hsCb = document.createElement('input');
+          hsCb.type = 'checkbox';
+          hsCb.checked = !!s.history;
+          hsCb.disabled = !s.history;
+          hsLabel.append(hsCb, document.createTextNode(' История'));
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ie-btn';
+          btn.textContent = 'Импортировать';
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            elImportBrowserStatus.textContent = 'Импорт из ' + s.name + '…';
+            let r = null;
+            try { r = await mixApi.importBrowsersApply({ id: s.id, bookmarks: bmCb.checked, history: hsCb.checked }); } catch (e2) { r = null; }
+            elImportBrowserStatus.textContent = r && r.ok
+              ? 'Импортировано: закладок ' + ((r.added && r.added.bookmarks) || 0) + ', записей истории ' + ((r.added && r.added.history) || 0)
+              : 'Не удалось импортировать';
+            btn.disabled = false;
+            loadBookmarks().catch(() => { /* ignore */ });
+          });
+          row.append(name, bmLabel, hsLabel, btn);
+          elImportSourcesList.appendChild(row);
+        }
+      });
+
       // Tor
       elBtnTor.addEventListener('click', toggleTor);
 
