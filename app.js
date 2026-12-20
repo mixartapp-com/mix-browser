@@ -4247,8 +4247,9 @@ elBtnCompressData.addEventListener('click', compressData);
       el.openDevTools = () => mixApi.wcv.action(wcvId, 'openDevTools');
       el.closeDevTools = () => mixApi.wcv.action(wcvId, 'closeDevTools');
       el.isDevToolsOpened = () => false;
-      el.setAudioMuted = (m) => mixApi.wcv.action(wcvId, 'setAudioMuted', m);
-      el.isAudioMuted = () => false;
+      let audioMuted = false;
+      el.setAudioMuted = (m) => { audioMuted = !!m; mixApi.wcv.action(wcvId, 'setAudioMuted', m); };
+      el.isAudioMuted = () => audioMuted;
       el.findInPage = (text, opts) => mixApi.wcv.action(wcvId, 'findInPage', { text, opts });
       el.stopFindInPage = (a) => mixApi.wcv.action(wcvId, 'stopFindInPage', a);
       el.print = () => mixApi.wcv.action(wcvId, 'print');
@@ -5008,6 +5009,27 @@ elBtnCompressData.addEventListener('click', compressData);
       return '';
     }
 
+    function toggleTabMute(id) {
+      const t = tabs.find(x => x.id === id);
+      if (!t || !t.webview) return;
+      let muted;
+      try {
+        muted = !t.webview.isAudioMuted();
+        t.webview.setAudioMuted(muted);
+      } catch (e2) { return; }
+      t.muted = muted;
+      renderTabs();
+    }
+    // Клик по индикатору звука на вкладке переключает мьют (capture: раньше
+    // активации вкладки).
+    elTabsBar.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('.audio-badge[data-audio-tab]');
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toggleTabMute(b.dataset.audioTab);
+    }, true);
+
     function renderTabs() {
       elTabsBar.className = 'tabs-bar density-' + (config.tabDensity || 'comfortable') + (pinnedOnlyMode ? ' pinned-filter-on' : '');
       elTabsBar.innerHTML = '';
@@ -5047,9 +5069,10 @@ elBtnCompressData.addEventListener('click', compressData);
         const faviconHtml = t.favicon
           ? `<img class="favicon" src="${escapeAttr(t.favicon)}" alt="" width="14" height="14">`
           : `<span class="favicon" aria-hidden="true">🌐</span>`;
-        // Индикатор звука: вкладка играет / приглушена.
+        // Индикатор звука: вкладка играет / приглушена (клик переключает мьют).
+        const muteLabel = t.muted ? 'Включить звук' : 'Выключить звук';
         const audioBadge = (t.audible || t.muted)
-          ? `<span class="audio-badge" aria-hidden="true" title="${t.muted ? 'Звук приглушён' : 'Воспроизводится'}">${t.muted ? '🔇' : '🔊'}</span>`
+          ? `<button type="button" class="audio-badge" data-audio-tab="${escapeAttr(t.id)}" title="${muteLabel}" aria-label="${muteLabel}">${t.muted ? '🔇' : '🔊'}</button>`
           : '';
 
         div.innerHTML = `${groupBadge}${containerBadge}${torBadge}${pinIcon}${faviconHtml}<span class="tab-title">${titleText}</span>${sleepBadge}${splitBadge}${audioBadge}${incognitoBadge}${pdfBadge}${closeBtn}`;
@@ -5396,18 +5419,12 @@ elBtnCompressData.addEventListener('click', compressData);
         elTabContextMenu.classList.remove('open');
       },
       muteTab() {
-        const t = tabs.find(x => x.id === contextMenuTabId);
+        const id = contextMenuTabId;
         elTabContextMenu.classList.remove('open');
-        if (t && t.webview) {
-          const muted = !t.webview.isAudioMuted();
-          try { t.webview.setAudioMuted(muted); } catch (e2) { /* ignore */ }
-          t.muted = muted;
-          const lbl = document.getElementById('muteLabel');
-          if (lbl) lbl.textContent = muted ? 'Включить звук' : 'Выключить звук';
-          const icon = t.webview.parentElement;
-          (void icon);
-          renderTabs();
-        }
+        toggleTabMute(id);
+        const lbl = document.getElementById('muteLabel');
+        const t = tabs.find(x => x.id === id);
+        if (lbl && t) lbl.textContent = t.muted ? 'Включить звук' : 'Выключить звук';
       },
       closeTab() {
         if (!contextMenuTabId) return;

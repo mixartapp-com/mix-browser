@@ -1676,3 +1676,7 @@ body.has-sidebar .webview-wrap { padding-left: 52px; }
 .import-source { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12px; }
 .import-source .import-name { flex: 1; min-width: 120px; color: var(--text); }
 .import-source .coe-cat { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
+
+/* Индикатор звука вкладки (кликабельный) */
+.audio-badge { border: 0; background: transparent; padding: 0 2px; font-size: 12px; line-height: 1; cursor: pointer; border-radius: 4px; }
+.audio-badge:hover { background: var(--surface-hover); }

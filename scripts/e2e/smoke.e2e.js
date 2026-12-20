@@ -637,6 +637,22 @@ app.whenReady().then(async () => {
       return { rows: rows, text: text };
     })()`);
     record('address wallet list renders', addrUi.rows === 1 && /Дом/.test(addrUi.text) && /Москва/.test(addrUi.text), addrUi);
+    // Мьют вкладки: кликабельный индикатор звука.
+    const mute = await js(`(async function(){
+      var id = await newTab('data:text/html,<title>MUTE</title>');
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var t = tabs.find(function(x){ return x.id === id; });
+      t.muted = false; t.audible = true; renderTabs();
+      var badge = document.querySelector('.audio-badge[data-audio-tab="' + id + '"]');
+      var before = badge ? badge.textContent : '';
+      if (badge) badge.click();
+      await new Promise(function(r){ setTimeout(r, 80); });
+      var afterMuted = t.webview.isAudioMuted();
+      var badgeAfter = document.querySelector('.audio-badge[data-audio-tab="' + id + '"]');
+      closeTab(id);
+      return { before: before, afterMuted: afterMuted, badgeAfter: badgeAfter ? badgeAfter.textContent : '' };
+    })()`);
+    record('tab mute indicator toggles', mute.before === '🔊' && mute.afterMuted === true && mute.badgeAfter === '🔇', mute);
     // Публичный перевод без сервера: переключатель сохраняется в main.
     await js(`(async function(){
       elModal.classList.add('open');
