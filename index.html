@@ -685,6 +685,18 @@
         <label>Сетевая приватность<small id="netPrivacyStatus">Проверка…</small></label>
         <button type="button" class="btn-ghost" id="btnCheckNetPrivacy">Проверить</button>
       </div>
+      <div class="setting privacy-report">
+        <label>Отчёт о приватности<small>Сколько щит заблокировал за всё время и по каким сайтам</small></label>
+        <div class="pr-cards">
+          <div class="pr-card"><span class="pr-num" id="prAds">0</span><span class="pr-label">реклама</span></div>
+          <div class="pr-card"><span class="pr-num" id="prTrackers">0</span><span class="pr-label">трекеры</span></div>
+          <div class="pr-card"><span class="pr-num" id="prSaved">0</span><span class="pr-label">трафика сэкономлено</span></div>
+          <div class="pr-card"><span class="pr-num" id="prTime">0</span><span class="pr-label">времени сэкономлено</span></div>
+        </div>
+        <div class="pr-days" id="prDays" aria-hidden="true"></div>
+        <div class="pr-sites" id="prSites"></div>
+        <button type="button" class="btn-ghost" id="btnPrivacyReset">Сбросить статистику</button>
+      </div>
       <div class="section-title" id="sec-security">Безопасность</div>
       <div class="setting">
         <label>Автозаполнение паролей<small>Подставлять сохранённые логин/пароль в формы входа (только при разблокированном хранилище)</small></label>
@@ -1135,6 +1147,6 @@
       </div>
     </div>
 
-<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="app.js"></script>
+<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="scripts/privacy-stats.js"></script><script src="app.js"></script>
 </body>
 </html>

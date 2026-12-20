@@ -194,6 +194,10 @@ contextBridge.exposeInMainWorld('mixAPI', {
   // === Аналитика (дашборд в настройках) ===
   analytics: () => ipcRenderer.invoke('browser:analytics'),
 
+  // === Статистика щита (отчёт о приватности) ===
+  privacyTotals: () => ipcRenderer.invoke('browser:privacy-totals'),
+  privacyReset: () => ipcRenderer.invoke('browser:privacy-reset'),
+
   // === Фоновая синхронизация (WebDAV) ===
   autoSyncNow: () => ipcRenderer.invoke('browser:auto-sync-now'),
   autoSyncStatus: () => ipcRenderer.invoke('browser:auto-sync-status'),

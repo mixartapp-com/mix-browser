@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sanitizeTotals, mergeTotals, estimateSaved, formatBytes, formatSavedTime, MAX_HOSTS } = require('../scripts/privacy-stats');
+const { sanitizeTotals, mergeTotals, estimateSaved, formatBytes, formatSavedTime, dayKey, topSites, MAX_HOSTS } = require('../scripts/privacy-stats');
 
 test('privacy-stats: sanitize junk', () => {
   assert.deepEqual(sanitizeTotals(null).ads, 0);
@@ -56,4 +56,20 @@ test('privacy-stats: formatSavedTime', () => {
   assert.equal(formatSavedTime(59 * 60000, 'en'), '59 min');
   assert.equal(formatSavedTime(60 * 60000, 'en'), '1 h');
   assert.equal(formatSavedTime(125 * 60000, 'ru'), '2 ч 5 мин');
+});
+
+test('privacy-stats: perDay sanitize and merge', () => {
+  const t = sanitizeTotals({ perDay: { '2026-12-20': { ads: 2, trackers: 1 }, 'bad': { ads: 1 }, '2026-12-19': { ads: 0 }, '2026-12-18': 'junk' } });
+  assert.deepEqual(t.perDay, { '2026-12-20': { ads: 2, trackers: 1 } });
+  const merged = mergeTotals(t, { perDay: { '2026-12-20': { ads: 1, scripts: 3 }, '2026-12-21': { trackers: 2 } } });
+  assert.equal(merged.perDay['2026-12-20'].ads, 3);
+  assert.equal(merged.perDay['2026-12-20'].scripts, 3);
+  assert.equal(merged.perDay['2026-12-21'].trackers, 2);
+});
+
+test('privacy-stats: dayKey and topSites', () => {
+  assert.match(dayKey(new Date(2026, 11, 20).getTime()), /^2026-12-20$/);
+  const sites = topSites({ byHost: { a: 2, b: 5, c: 2 } }, 2);
+  assert.deepEqual(sites, [{ host: 'b', count: 5 }, { host: 'a', count: 2 }]);
+  assert.deepEqual(topSites(null, 5), []);
 });

@@ -3688,6 +3688,61 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     if (elBtnAnalyticsRefresh) elBtnAnalyticsRefresh.addEventListener('click', () => renderAnalytics().catch(() => {}));
 
+    // --- Отчёт о приватности (Brave-стиль): итоги щита за всё время ---
+    async function renderPrivacyReport() {
+      const api = window.MIX_PRIVACY_STATS;
+      if (!api || !mixApi.privacyTotals) return;
+      let raw = null;
+      try { raw = await mixApi.privacyTotals(); } catch (e2) { raw = null; }
+      if (!raw) return;
+      const t = api.sanitizeTotals(raw);
+      const lang = (config && config.lang) || 'ru';
+      const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setText('prAds', String(t.ads));
+      setText('prTrackers', String(t.trackers));
+      setText('prSaved', api.formatBytes(t.savedBytes, lang));
+      setText('prTime', api.formatSavedTime(t.savedMs, lang));
+      const daysEl = document.getElementById('prDays');
+      if (daysEl) {
+        daysEl.textContent = '';
+        const keys = [];
+        const today = new Date();
+        for (let i = 13; i >= 0; i--) keys.push(api.dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - i).getTime()));
+        const vals = keys.map((k) => { const v = t.perDay[k] || {}; return (v.ads || 0) + (v.trackers || 0); });
+        const max = Math.max(1, ...vals);
+        keys.forEach((k, i) => {
+          const bar = document.createElement('div');
+          bar.className = 'pr-day';
+          bar.title = k + ': ' + vals[i];
+          bar.style.height = Math.max(4, Math.round((vals[i] / max) * 100)) + '%';
+          daysEl.appendChild(bar);
+        });
+      }
+      const sitesEl = document.getElementById('prSites');
+      if (sitesEl) {
+        sitesEl.textContent = '';
+        const sites = api.topSites(t, 8);
+        if (!sites.length) sitesEl.textContent = 'Нет данных';
+        for (const s of sites) {
+          const row = document.createElement('div');
+          row.className = 'pr-site';
+          const h = document.createElement('span');
+          h.className = 'pr-host';
+          h.textContent = s.host;
+          const c = document.createElement('span');
+          c.className = 'pr-count';
+          c.textContent = String(s.count);
+          row.append(h, c);
+          sitesEl.appendChild(row);
+        }
+      }
+    }
+    const elBtnPrivacyReset = document.getElementById('btnPrivacyReset');
+    if (elBtnPrivacyReset) elBtnPrivacyReset.addEventListener('click', async () => {
+      try { await mixApi.privacyReset(); } catch (e2) { /* ignore */ }
+      renderPrivacyReport().catch(() => {});
+    });
+
     // --- Диспетчер задач вкладок (Shift+Esc) ---
     let tmTimer = null;
     function taskManagerOpen() { return !!(elTaskManagerModal && elTaskManagerModal.classList.contains('open')); }
@@ -6342,6 +6397,7 @@ elBtnCompressData.addEventListener('click', compressData);
       renderNamedSessions();
       initContainersDraft();
       renderAnalytics().catch(() => {});
+      renderPrivacyReport().catch(() => {});
       renderShortcutSettings();
       if (mixApi.appVersion) {
         mixApi.appVersion().then((v) => {

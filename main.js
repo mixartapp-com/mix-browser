@@ -406,6 +406,7 @@ function recordBlocked(kind, rawUrl) {
   try {
     const est = privacyStatsMod.estimateSaved({ [kind]: 1 });
     const delta = { [kind]: 1, savedBytes: est.bytes, savedMs: est.ms };
+    delta.perDay = { [privacyStatsMod.dayKey()]: { [kind]: 1 } };
     try {
       const host = new URL(String(rawUrl || '')).hostname.toLowerCase();
       if (host) delta.byHost = { [host]: 1 };
@@ -3548,6 +3549,17 @@ function readSearchAnalyticsFile() {
   } catch { /* ignore */ }
   try { return searchAnalytics._read(); } catch { return {}; }
 }
+ipcMain.handle('browser:privacy-totals', (e) => {
+  if (!isTrustedShellSender(e)) return null;
+  return loadPrivacyTotals();
+});
+ipcMain.handle('browser:privacy-reset', (e) => {
+  if (!isTrustedShellSender(e)) return { ok: false };
+  privacyTotals = privacyStatsMod.sanitizeTotals(null);
+  if (privacySaveTimer) { clearTimeout(privacySaveTimer); privacySaveTimer = null; }
+  savePrivacyTotals();
+  return { ok: true };
+});
 ipcMain.handle('browser:analytics', (e) => {
   if (!isTrustedShellSender(e)) return { error: 'forbidden' };
   try {

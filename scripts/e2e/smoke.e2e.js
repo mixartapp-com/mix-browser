@@ -82,6 +82,13 @@ ipcMain.handle('browser:analytics', () => ({
   emptyTop: [{ query: 'нет', count: 2 }],
   browser: { history: 100, bookmarks: 7, downloads: 1, blocked: { ads: 10, trackers: 5, cookies: 2, scripts: 1 } },
 }));
+let privacyResetCalled = 0;
+ipcMain.handle('browser:privacy-totals', () => ({
+  ads: 7, trackers: 5, cookies: 1, scripts: 2, savedBytes: 2 * 1024 * 1024, savedMs: 600000,
+  byHost: { 'ads.e2e.test': 4, 'trk.e2e.test': 2 },
+  perDay: { [require('../privacy-stats').dayKey()]: { ads: 2, trackers: 1 } },
+}));
+ipcMain.handle('browser:privacy-reset', () => { privacyResetCalled++; return { ok: true }; });
 ipcMain.handle('browser:auto-sync-now', () => ({ ok: true, added: { bookmarks: 2, history: 3, searchHistory: 1 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 }, encrypted: false, at: Date.now(), trigger: 'manual' }));
 ipcMain.handle('browser:auto-sync-status', () => ({ ok: null }));
 ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
@@ -543,6 +550,25 @@ app.whenReady().then(async () => {
       return { cards: cards, hasSearches: text.indexOf('42Поисков') !== -1, bars: bars, shield18: shield18 };
     })()`);
     record('analytics dashboard: cards, bars, blocked totals', an && an.cards === 7 && an.hasSearches && an.bars === 2 && an.shield18, an);
+    // Отчёт о приватности: карточки, топ доменов, 14 дней, сброс.
+    const pr = await js(`(async function(){
+      elModal.classList.add('open');
+      renderConfig();
+      await new Promise(function(r){ setTimeout(r, 150); });
+      var cards = {
+        ads: document.getElementById('prAds').textContent,
+        trackers: document.getElementById('prTrackers').textContent,
+        saved: document.getElementById('prSaved').textContent,
+        time: document.getElementById('prTime').textContent,
+      };
+      var sites = document.querySelectorAll('#prSites .pr-site').length;
+      var days = document.querySelectorAll('#prDays .pr-day').length;
+      document.getElementById('btnPrivacyReset').click();
+      await new Promise(function(r){ setTimeout(r, 80); });
+      return { cards: cards, sites: sites, days: days };
+    })()`);
+    record('privacy report: cards, sites, days, reset', pr.cards.ads === '7' && pr.cards.trackers === '5'
+      && pr.sites === 2 && pr.days === 14 && privacyResetCalled >= 1, { ...pr, reset: privacyResetCalled });
     // Публичный перевод без сервера: переключатель сохраняется в main.
     await js(`(async function(){
       elModal.classList.add('open');

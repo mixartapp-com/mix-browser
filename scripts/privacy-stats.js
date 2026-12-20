@@ -3,6 +3,7 @@
 // странице. Хранится в userData/privacy-stats.json, пишется с задержкой.
 
 const MAX_HOSTS = 500;
+const MAX_DAYS = 400;
 
 // Оценка экономии на один заблокированный запрос: средний вес рекламного/
 // трекерного ресурса и время его загрузки. Это прикидка (как и у Brave),
@@ -16,7 +17,37 @@ function num(v) {
 }
 
 function emptyTotals() {
-  return { ads: 0, trackers: 0, cookies: 0, scripts: 0, savedBytes: 0, savedMs: 0, byHost: {}, since: Date.now() };
+  return { ads: 0, trackers: 0, cookies: 0, scripts: 0, savedBytes: 0, savedMs: 0, byHost: {}, perDay: {}, since: Date.now() };
+}
+
+// Локальная дата в виде YYYY-MM-DD (для дневной статистики).
+function dayKey(ts) {
+  const d = ts ? new Date(ts) : new Date();
+  const p = (n) => (n < 10 ? '0' + n : String(n));
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+const DAY_FIELDS = ['ads', 'trackers', 'cookies', 'scripts'];
+
+// Дневная статистика: только валидные даты, только непустые дни, свежие MAX_DAYS.
+function sanitizePerDay(raw) {
+  const entries = [];
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
+      const day = {};
+      let any = false;
+      for (const f of DAY_FIELDS) {
+        const n = num(v[f]);
+        if (n) { day[f] = n; any = true; }
+      }
+      if (any) entries.push([k, day]);
+    }
+  }
+  entries.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
+  const out = {};
+  for (const [k, v] of entries.slice(0, MAX_DAYS)) out[k] = v;
+  return out;
 }
 
 const SUM_KEYS = ['ads', 'trackers', 'cookies', 'scripts', 'savedBytes', 'savedMs'];
@@ -36,6 +67,7 @@ function sanitizeTotals(raw) {
       if (h && v) { out.byHost[h] = v; count++; }
     }
   }
+  out.perDay = sanitizePerDay(raw.perDay);
   return out;
 }
 
@@ -49,8 +81,25 @@ function mergeTotals(prev, delta) {
       out.byHost[host] = (out.byHost[host] || 0) + n;
     }
   }
+  const perDay = { ...base.perDay };
+  for (const [k, v] of Object.entries(d.perDay)) {
+    const day = { ...(perDay[k] || {}) };
+    for (const f of DAY_FIELDS) day[f] = (day[f] || 0) + (v[f] || 0);
+    perDay[k] = day;
+  }
+  out.perDay = sanitizePerDay(perDay);
   out.since = base.since;
   return out;
+}
+
+// Топ заблокированных доменов для отчёта о приватности.
+function topSites(totals, limit) {
+  const t = sanitizeTotals(totals);
+  const max = Math.max(1, Math.min(100, limit || 10));
+  return Object.entries(t.byHost)
+    .map(([host, count]) => ({ host, count }))
+    .sort((a, b) => b.count - a.count || a.host.localeCompare(b.host))
+    .slice(0, max);
 }
 
 // Экономия по числу заблокированных ресурсов (куки трафик не экономят).
@@ -82,6 +131,6 @@ function formatSavedTime(ms, lang) {
   return ru ? h + ' ч ' + m + ' мин' : h + ' h ' + m + ' min';
 }
 
-const privacyStatsApi = { MAX_HOSTS, emptyTotals, sanitizeTotals, mergeTotals, estimateSaved, formatBytes, formatSavedTime };
+const privacyStatsApi = { MAX_HOSTS, MAX_DAYS, emptyTotals, sanitizeTotals, mergeTotals, estimateSaved, formatBytes, formatSavedTime, dayKey, topSites };
 if (typeof module !== 'undefined' && module.exports) module.exports = privacyStatsApi;
 if (typeof window !== 'undefined') window.MIX_PRIVACY_STATS = privacyStatsApi;
