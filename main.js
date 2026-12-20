@@ -33,6 +33,7 @@ const searchEnginesMod = require('./scripts/search-engines');
 const playlistStore = require('./scripts/playlist-store');
 const importMod = require('./scripts/import-browsers');
 const addressMod = require('./scripts/address-autofill');
+const forgetMod = require('./scripts/forget-policy');
 // node:sqlite есть в Node 24 (Electron); без него импорт истории из sqlite недоступен.
 let DatabaseSync = null;
 try { ({ DatabaseSync } = require('node:sqlite')); } catch { /* ignore */ }
@@ -345,6 +346,10 @@ const CONFIG_DEFAULTS = {
   dockPanels: false,
   // Боковая панель (Brave Sidebar) с быстрым доступом к панелям.
   showSidebar: true,
+  // «Забыть сайт»: очистка данных origin при уходе. Посайтовые отметки важнее
+  // глобального переключателя.
+  forgetOnLeave: false,
+  forgetSites: {},
   newTabMode: 'start',
 
   syncDir: '',
@@ -2116,6 +2121,8 @@ ipcMain.handle('browser:get-config', () => {
   showBookmarksBar: get('showBookmarksBar'),
   dockPanels: get('dockPanels'),
   showSidebar: get('showSidebar') !== false,
+  forgetOnLeave: get('forgetOnLeave') === true,
+  forgetSites: forgetMod.normalizeSites(get('forgetSites')),
   newTabMode: get('newTabMode'),
   // Аварийный откат на старый <webview> доступен только через --legacy-webview.
   legacyWebview: process.argv.includes('--legacy-webview'),
@@ -2237,6 +2244,8 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.showBookmarksBar !== undefined) set('showBookmarksBar', !!config.showBookmarksBar);
   if (config.dockPanels !== undefined) set('dockPanels', !!config.dockPanels);
   if (config.showSidebar !== undefined) set('showSidebar', !!config.showSidebar);
+  if (config.forgetOnLeave !== undefined) set('forgetOnLeave', !!config.forgetOnLeave);
+  if (config.forgetSites !== undefined) set('forgetSites', forgetMod.normalizeSites(config.forgetSites));
   if (config.newTabMode !== undefined) set('newTabMode', config.newTabMode === 'home' ? 'home' : 'start');
 
   if (config.syncDir !== undefined) set('syncDir', String(config.syncDir || '').trim());
@@ -4255,20 +4264,23 @@ ipcMain.handle('browser:permission-clear', (e, { origin } = {}) => {
 });
 
 // Удаление куки/хранилищ конкретного сайта (Информация о сайте → Очистить данные).
-ipcMain.handle('browser:clear-site-data', async (e, { origin } = {}) => {
+ipcMain.handle('browser:clear-site-data', async (e, { origin, silent } = {}) => {
   if (!isTrustedShellSender(e)) return { ok: false, error: 'forbidden' };
   const o = normalizeOrigin(origin);
   if (!o) return { ok: false, error: 'bad-origin' };
   const isEn = get('lang') === 'en';
-  const res = await dialog.showMessageBox({
-    type: 'warning',
-    title: isEn ? 'Clear site data' : 'Очистить данные сайта',
-    message: isEn ? `Clear cookies and storage for ${o}?` : `Удалить куки и хранилища для ${o}?`,
-    buttons: isEn ? ['Clear', 'Cancel'] : ['Очистить', 'Отмена'],
-    defaultId: 1,
-    cancelId: 1,
-  });
-  if (res.response !== 0) return { ok: false, canceled: true };
+  // silent: автоматическая очистка по настройке «Забыть сайт» — без диалога.
+  if (!silent) {
+    const res = await dialog.showMessageBox({
+      type: 'warning',
+      title: isEn ? 'Clear site data' : 'Очистить данные сайта',
+      message: isEn ? `Clear cookies and storage for ${o}?` : `Удалить куки и хранилища для ${o}?`,
+      buttons: isEn ? ['Clear', 'Cancel'] : ['Очистить', 'Отмена'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (res.response !== 0) return { ok: false, canceled: true };
+  }
   try {
     const ses = session.fromPartition(profiles.partitionFor(ACTIVE_PROFILE.id));
     await ses.clearStorageData({

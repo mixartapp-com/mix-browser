@@ -106,6 +106,8 @@ ipcMain.handle('browser:import-browsers-apply', () => ({ ok: true, added: { book
 ipcMain.handle('browser:address-list', () => [{ id: 'a1', label: 'Дом', city: 'Москва', street: 'Ленина 1', zip: '101000', country: 'Россия' }]);
 ipcMain.handle('browser:address-set', () => ({ ok: true, id: 'a1', list: [] }));
 ipcMain.handle('browser:address-delete', () => ({ ok: true, list: [] }));
+let clearSiteCalls = [];
+ipcMain.handle('browser:clear-site-data', (e, { origin, silent } = {}) => { clearSiteCalls.push({ origin, silent: !!silent }); return { ok: true }; });
 ipcMain.handle('browser:auto-sync-now', () => ({ ok: true, added: { bookmarks: 2, history: 3, searchHistory: 1 }, conflicts: { bookmarks: 0, history: 0, searchHistory: 0 }, encrypted: false, at: Date.now(), trigger: 'manual' }));
 ipcMain.handle('browser:auto-sync-status', () => ({ ok: null }));
 ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => ({
@@ -653,6 +655,41 @@ app.whenReady().then(async () => {
       return { before: before, afterMuted: afterMuted, badgeAfter: badgeAfter ? badgeAfter.textContent : '' };
     })()`);
     record('tab mute indicator toggles', mute.before === '🔊' && mute.afterMuted === true && mute.badgeAfter === '🔇', mute);
+    // «Забыть сайт»: тумблер в щите сохраняет отметку, закрытие вкладки чистит origin.
+    const forgetToggle = await js(`(async function(){
+      var id = await newTab('data:text/html,<title>F</title>');
+      var t = tabs.find(function(x){ return x.id === id; });
+      activeTabId = id;
+      t.url = 'https://toggle.test/';
+      var el = document.getElementById('shForget');
+      el.checked = true;
+      el.dispatchEvent(new Event('change'));
+      await new Promise(function(r){ setTimeout(r, 60); });
+      var on = !!(config.forgetSites && config.forgetSites['https://toggle.test']);
+      t.url = 'https://toggle.test/';
+      el.checked = false;
+      el.dispatchEvent(new Event('change'));
+      await new Promise(function(r){ setTimeout(r, 60); });
+      var off = !(config.forgetSites && config.forgetSites['https://toggle.test']);
+      closeTab(id);
+      return { on: on, off: off };
+    })()`);
+    record('shields forget toggle saves site', forgetToggle.on && forgetToggle.off, forgetToggle);
+    const forgetSrv = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end('<title>FORGET</title>ok'); });
+    await new Promise((r) => forgetSrv.listen(0, '127.0.0.1', r));
+    const forgetOrigin = 'http://127.0.0.1:' + forgetSrv.address().port;
+    clearSiteCalls = [];
+    await js(`(async function(){
+      config.forgetSites = { '${forgetOrigin}': true };
+      var id = await newTab('${forgetOrigin}/');
+      await new Promise(function(r){ setTimeout(r, 700); });
+      closeTab(id);
+      await new Promise(function(r){ setTimeout(r, 150); });
+      config.forgetSites = {};
+      return true;
+    })()`);
+    record('forget-site clears on tab close', clearSiteCalls.length === 1 && clearSiteCalls[0].origin === forgetOrigin && clearSiteCalls[0].silent === true, { calls: clearSiteCalls });
+    try { forgetSrv.close(); } catch { /* ignore */ }
     // Публичный перевод без сервера: переключатель сохраняется в main.
     await js(`(async function(){
       elModal.classList.add('open');

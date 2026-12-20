@@ -236,7 +236,7 @@ contextBridge.exposeInMainWorld('mixAPI', {
   permissionSet: (origin, permission, granted) => ipcRenderer.invoke('browser:permission-set', { origin, permission, granted }),
   permissionList: (origin) => ipcRenderer.invoke('browser:permission-list', { origin }),
   permissionClear: (origin) => ipcRenderer.invoke('browser:permission-clear', { origin }),
-  clearSiteData: (origin) => ipcRenderer.invoke('browser:clear-site-data', { origin }),
+  clearSiteData: (origin, silent) => ipcRenderer.invoke('browser:clear-site-data', { origin, silent: !!silent }),
 
   // === Подсказки поиска (MIX Search, через main) ===
   suggest: (query) => ipcRenderer.invoke('browser:suggest', { query }),

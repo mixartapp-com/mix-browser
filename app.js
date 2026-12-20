@@ -119,6 +119,7 @@
     const elCfgDockPanels = document.getElementById('cfgDockPanels');
     const elCfgShowSidebar = document.getElementById('cfgShowSidebar');
     const elCfgClearOnExit = document.getElementById('cfgClearOnExit');
+    const elCfgForgetOnLeave = document.getElementById('cfgForgetOnLeave');
     const elCfgCoeCookies = document.getElementById('cfgCoeCookies');
     const elCfgCoeCache = document.getElementById('cfgCoeCache');
     const elCfgCoeSiteData = document.getElementById('cfgCoeSiteData');
@@ -394,6 +395,7 @@
     const elShFingerprint = document.getElementById('shFingerprint');
     const elShHttpsUpgrade = document.getElementById('shHttpsUpgrade');
     const elShAggressive = document.getElementById('shAggressive');
+    const elShForget = document.getElementById('shForget');
     const elShCookieMode = document.getElementById('shCookieMode');
     const elShieldsPickElement = document.getElementById('shieldsPickElement');
     const elShieldsReset = document.getElementById('shieldsReset');
@@ -3664,6 +3666,7 @@ elBtnCompressData.addEventListener('click', compressData);
       if (elShFingerprint) elShFingerprint.checked = eff.fingerprint !== false;
       if (elShHttpsUpgrade) elShHttpsUpgrade.checked = eff.httpsUpgrade !== false;
       if (elShAggressive) elShAggressive.checked = eff.aggressive === true;
+      if (elShForget && d.origin) elShForget.checked = !!(config.forgetSites && config.forgetSites[d.origin]);
       if (elShCookieMode) elShCookieMode.value = eff.cookieModeSite || 'default';
     }
     function refreshShieldsBadge() {
@@ -3731,6 +3734,17 @@ elBtnCompressData.addEventListener('click', compressData);
     shieldToggle(elShFingerprint, 'fingerprint');
     shieldToggle(elShHttpsUpgrade, 'httpsUpgrade');
     shieldToggle(elShAggressive, 'aggressive');
+
+    // «Забыть сайт»: посайтовая отметка хранится в конфиге, не в щите.
+    if (elShForget) elShForget.addEventListener('change', async () => {
+      const t = curTab();
+      const origin = t ? originOfUrl(t.url) : '';
+      if (!origin) return;
+      config.forgetSites = { ...(config.forgetSites || {}) };
+      if (elShForget.checked) config.forgetSites[origin] = true;
+      else delete config.forgetSites[origin];
+      try { await mixApi.setConfig({ forgetSites: config.forgetSites }); } catch (e2) { /* ignore */ }
+    });
 
     // --- «Заблокировать элемент»: пикер в гостевой странице ---
     // Строит короткий CSS-селектор для элемента (#id, .класс, путь с nth-of-type).
@@ -4325,6 +4339,12 @@ elBtnCompressData.addEventListener('click', compressData);
         const t = tabs.find(x => x.id === id);
         if (t && t.sleeping) return; // фоновая навигация about:blank у спящей вкладки
         if (t) t.url = u;
+        // «Забыть сайт»: при уходе на другой origin очищаем данные прошлого.
+        if (t) {
+          const newOrigin = originOfUrl(u);
+          if (t.origin && newOrigin && t.origin !== newOrigin) maybeForgetOrigin(t.origin);
+          if (newOrigin) t.origin = newOrigin;
+        }
         if (t) t._previewUrl = null; // новый кадр страницы — старая миниатюра превью недействительна
         // Уход со стартовой страницы = действие пользователя: возобновляем сохранение сессии.
         if (sessionSavePaused && u !== startupPageUrl && !/^about:/i.test(u)) {
@@ -4527,7 +4547,7 @@ elBtnCompressData.addEventListener('click', compressData);
       // вкладке и при старте окна поверх ещё не загрузившегося гостя.
       // Во время загрузки достаточно самого гостя и спиннера на вкладке.
       if (elEmpty) elEmpty.hidden = true;
-      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, tor, incognito, containerId: cid, proxyMode: torTab ? 'tor' : (customProxyTab ? 'custom' : null), zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
+      const tab = { id, webview: wv, title: 'Новая вкладка', url: initialUrl, origin: originOfUrl(initialUrl), tor, incognito, containerId: cid, proxyMode: torTab ? 'tor' : (customProxyTab ? 'custom' : null), zoom: 1, loading: !!(initialUrl && initialUrl.startsWith('http')), readerMode: false, sleeping: false, lastActiveAt: Date.now() };
       tabs.push(tab);
       renderTabs();
       setActiveTab(id);
@@ -4567,6 +4587,9 @@ elBtnCompressData.addEventListener('click', compressData);
         if (closedTabsStack.length > 20) closedTabsStack.shift();
       }
       const wasSplit = splitTabId === id;
+      // «Забыть сайт»: закрыли последнюю вкладку origin — очищаем его данные.
+      const leavingOrigin = t.origin || originOfUrl(t.url);
+      if (leavingOrigin && !tabs.some((x) => x.id !== id && (x.origin || originOfUrl(x.url)) === leavingOrigin)) maybeForgetOrigin(leavingOrigin);
       t.webview.remove();
       tabs.splice(idx, 1);
       if (wasSplit) { splitTabId = null; elWrap.classList.remove('split-view'); }
@@ -5935,6 +5958,17 @@ elBtnCompressData.addEventListener('click', compressData);
       try { const v = JSON.parse(localStorage.getItem(ZOOM_SITES_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
     }
     function originOfUrl(u) { try { const o = new URL(String(u || '')).origin; return o === 'null' ? '' : o; } catch { return ''; } }
+
+    // --- «Забыть сайт»: очистка данных origin при уходе ---
+    function forgetEnabledFor(origin) {
+      const api = window.MIX_FORGET;
+      if (!api) return false;
+      return api.shouldForget({ globalOn: config.forgetOnLeave === true, sites: config.forgetSites || {}, origin: origin });
+    }
+    function maybeForgetOrigin(origin) {
+      if (!origin || !forgetEnabledFor(origin)) return;
+      try { mixApi.clearSiteData(origin, true); } catch (e2) { /* ignore */ }
+    }
     function storedZoomFor(u) { const z = zoomSites()[originOfUrl(u)]; return (typeof z === 'number' && isFinite(z)) ? z : 1; }
     function rememberZoom(u, zoom) {
       const origin = originOfUrl(u);
@@ -6636,6 +6670,7 @@ elBtnCompressData.addEventListener('click', compressData);
       elCfgDnt.checked = config.dnt === true;
       elCfgAnonymizeIP.checked = config.anonymizeIP === true;
       if (elCfgClearOnExit) elCfgClearOnExit.checked = config.clearOnExit === true;
+      if (elCfgForgetOnLeave) elCfgForgetOnLeave.checked = config.forgetOnLeave === true;
       const coeCats = config.clearOnExitCategories || {};
       if (elCfgCoeCookies) elCfgCoeCookies.checked = coeCats.cookies !== false;
       if (elCfgCoeCache) elCfgCoeCache.checked = coeCats.cache !== false;
@@ -6739,6 +6774,7 @@ elBtnCompressData.addEventListener('click', compressData);
         referrerPolicy: elCfgReferrerPolicy ? elCfgReferrerPolicy.value : 'default',
         fingerprintProtection: elCfgFingerprintProtection ? elCfgFingerprintProtection.value : 'standard',
         clearOnExit: elCfgClearOnExit ? elCfgClearOnExit.checked : false,
+        forgetOnLeave: elCfgForgetOnLeave ? elCfgForgetOnLeave.checked : false,
         clearOnExitCategories: {
           cookies: elCfgCoeCookies ? elCfgCoeCookies.checked : true,
           cache: elCfgCoeCache ? elCfgCoeCache.checked : true,

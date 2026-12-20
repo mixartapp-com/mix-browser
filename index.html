@@ -715,6 +715,10 @@
         <div class="toggle"><input type="checkbox" id="cfgClearOnExit"/><div class="slider"></div></div>
       </div>
       <div class="setting">
+        <label>Забывать сайты при уходе<small>Куки и хранилища сайта очищаются при переходе на другой сайт или закрытии вкладки</small></label>
+        <div class="toggle"><input type="checkbox" id="cfgForgetOnLeave"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
         <label>Что очищать при выходе<small>Категории для «Очищать при выходе»</small></label>
         <div class="coe-cats" id="coeCats">
           <label class="coe-cat"><input type="checkbox" id="cfgCoeCookies"/> Куки</label>
@@ -1166,6 +1170,7 @@
       <label class="sh-row"><span>Фингерпринт-защита</span><span class="toggle"><input type="checkbox" id="shFingerprint"/><span class="slider"></span></span></label>
       <label class="sh-row"><span>HTTPS-апгрейд</span><span class="toggle"><input type="checkbox" id="shHttpsUpgrade"/><span class="slider"></span></span></label>
       <label class="sh-row"><span>Агрессивный режим<small>Сторонние ping/CSP-репорты, чистка меток везде</small></span><span class="toggle"><input type="checkbox" id="shAggressive"/><span class="slider"></span></span></label>
+      <label class="sh-row"><span>Забывать сайт при уходе<small>Куки и хранилища очищаются, когда вы покидаете сайт</small></span><span class="toggle"><input type="checkbox" id="shForget"/><span class="slider"></span></span></label>
       <label class="sh-row"><span>Куки</span>
         <select id="shCookieMode" aria-label="Режим кук для сайта">
           <option value="default">По настройкам браузера</option>
@@ -1199,6 +1204,6 @@
       </div>
     </div>
 
-<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="scripts/privacy-stats.js"></script><script src="scripts/address-autofill.js"></script><script src="app.js"></script>
+<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="scripts/privacy-stats.js"></script><script src="scripts/address-autofill.js"></script><script src="scripts/forget-policy.js"></script><script src="app.js"></script>
 </body>
 </html>
