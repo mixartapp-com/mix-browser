@@ -25,6 +25,7 @@
     "search:server:public": "set MIX_SEARCH_HOST=0.0.0.0&& set MIX_ENABLE_HTTPS=true&& node search-engine/server.js",
     "search:crawl": "node search-engine/crawler.js",
     "search:bench": "node scripts/bench-ranking.js",
+    "mem:bench": "electron scripts/memory-bench.js",
     "search:init": "node search-engine/init-index.js",
     "search:cert": "node -e \"const {generateSelfSignedCert}=require('./search-engine/https-cert'); generateSelfSignedCert();\"",
     "analytics:report": "node scripts/generate-analytics-report.js",
