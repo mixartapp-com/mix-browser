@@ -5999,16 +5999,28 @@ elBtnCompressData.addEventListener('click', compressData);
       t.loading = false;
       t.lastActiveAt = Date.now();
       try { t.webview.style.display = 'none'; } catch (e2) { /* ignore */ }
-      try { t.webview.src = 'about:blank'; } catch (e2) { /* ignore */ }
+      const wcvId = t.webview.dataset && t.webview.dataset.wcvId;
+      if (wcvId && mixApi.wcv) {
+        // Полный discard: процесс вкладки уничтожается, view пересоздастся при пробуждении.
+        t.discarded = true;
+        try { mixApi.wcv.action(wcvId, 'discard'); } catch (e2) { /* ignore */ }
+      } else {
+        try { t.webview.src = 'about:blank'; } catch (e2) { /* ignore */ }
+      }
       renderTabs();
       saveSessionState();
       return true;
     }
 
-    function wakeHibernatedTab(t) {
+    async function wakeHibernatedTab(t) {
       if (!t || !t.sleeping || !t.webview) return false;
       t.sleeping = false;
       t.lastActiveAt = Date.now();
+      const wcvId = t.webview.dataset && t.webview.dataset.wcvId;
+      if (t.discarded && wcvId && mixApi.wcv) {
+        t.discarded = false;
+        try { await mixApi.wcv.action(wcvId, 'wake'); } catch (e2) { /* ignore */ }
+      }
       try { t.webview.loadURL(t.url); } catch (e2) {
         try { t.webview.src = t.url; } catch (e3) { /* ignore */ }
       }

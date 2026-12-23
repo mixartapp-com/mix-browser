@@ -788,17 +788,19 @@ app.whenReady().then(async () => {
       hibernateTab(a, { force: true });
       await new Promise(function(r){ setTimeout(r, 700); });
       var sleep = await mixApi.wcv.action(wcvId, 'state');
-      wakeHibernatedTab(a);
+      var sleepUrl = sleep ? sleep.url : 'discarded';
+      var sleepVisible = sleep ? sleep.visible : false;
+      await wakeHibernatedTab(a);
       await new Promise(function(r){ setTimeout(r, 1200); });
       var wake = await mixApi.wcv.action(wcvId, 'state');
       setActiveTab(a.id);
       await new Promise(function(r){ setTimeout(r, 400); });
       var wake2 = await mixApi.wcv.action(wcvId, 'state');
-      return { wcvId: wcvId, dataUrl: String(dataUrl).slice(0, 22), pdfLen: pdf ? (pdf.length || pdf.byteLength || 0) : 0, sleepUrl: sleep.url, sleepVisible: sleep.visible, wakeUrl: wake.url, wakeVisible: wake2.visible };
+      return { wcvId: wcvId, dataUrl: String(dataUrl).slice(0, 22), pdfLen: pdf ? (pdf.length || pdf.byteLength || 0) : 0, sleepUrl: sleepUrl, sleepVisible: sleepVisible, wakeUrl: wake ? wake.url : null, wakeVisible: !!(wake2 && wake2.visible) };
     })()`);
     // capturePage в офскрин-окне может вернуть пустое изображение (компоузер не рисует);
     // проверяем PDF и hibernation, dataUrl оставляем в деталях.
-    record('WebContentsView pdf/hibernate', adv.pdfLen > 100 && adv.sleepUrl === 'about:blank' && !adv.sleepVisible && adv.wakeVisible, adv);
+    record('WebContentsView pdf/hibernate', adv.pdfLen > 100 && (adv.sleepUrl === 'about:blank' || adv.sleepUrl === 'discarded') && !adv.sleepVisible && adv.wakeVisible, adv);
 
     win.webContents.send('wcv:event', { id: adv.wcvId, event: 'contextmenu', payload: { x: 10, y: 10 } });
     await new Promise((r) => setTimeout(r, 500));

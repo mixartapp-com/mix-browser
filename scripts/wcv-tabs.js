@@ -29,55 +29,63 @@ function registerWcvIpc(deps) {
     return tabs.get(id) || null;
   }
 
+  // Создаёт (или пересоздаёт после discard) WebContentsView вкладки и подписки
+  // на события гостя. entry живёт, пока жива вкладка; view можно уничтожить.
+  function attachView(entry, partition, incognito) {
+    const part = partition || (incognito ? 'mix-incognito-' + Date.now() : getPartition());
+    const ses = session.fromPartition(part, { cache: !incognito });
+    try { configureSession(ses); } catch { /* ignore */ }
+    // guestPreload: путь или функция «путь|undefined» (зависит от настройки
+    // в момент создания вкладки). Document-start shim нужен не только
+    // <webview>: без window.chrome/userAgentData вход через Google режется.
+    const preloadPath = typeof guestPreload === 'function' ? guestPreload() : guestPreload;
+    const view = new WebContentsView({
+      webPreferences: {
+        session: ses,
+        ...(preloadPath ? { preload: preloadPath } : {}),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false,
+      },
+    });
+    entry.view = view;
+    entry.discarded = false;
+    entry.win.contentView.addChildView(view);
+    view.setBounds(entry.bounds || { x: 0, y: 0, width: 1, height: 1 });
+    try { view.setVisible(false); } catch { /* ignore */ }
+
+    const wc = view.webContents;
+    const fwd = (name, map) => wc.on(name, (...args) => send(entry, name, map ? map(...args) : {}));
+    fwd('did-navigate', (ev, url) => ({ url }));
+    fwd('page-title-updated', (ev, title) => ({ title }));
+    fwd('page-favicon-updated', (ev, favicons) => ({ favicons }));
+    fwd('did-change-theme-color', (ev, themeColor) => ({ themeColor }));
+    fwd('media-started-playing');
+    fwd('media-paused');
+    fwd('will-navigate');
+    fwd('did-finish-load');
+    fwd('did-fail-load', (ev, errorCode, errorDescription, validatedURL, isMainFrame) => ({ errorCode, errorDescription, validatedURL, isMainFrame }));
+    fwd('dom-ready');
+    fwd('found-in-page', (ev, result) => ({ result }));
+    fwd('context-menu', (ev, params) => ({ x: params.x, y: params.y, linkURL: params.linkURL, selectionText: params.selectionText, isEditable: params.isEditable }));
+    wc.on('app-command', (ev, cmd) => {
+      if (cmd === 'browser-backward') send(entry, 'mousedown', { button: 3 });
+      else if (cmd === 'browser-forward') send(entry, 'mousedown', { button: 4 });
+    });
+    return wc;
+  }
+
   ipcMain.handle('wcv:create', (e, { partition, incognito } = {}) => {
     if (!isTrustedShellSender(e)) return { error: 'forbidden' };
     try {
       const win = BrowserWindow.fromWebContents(e.sender);
       if (!win) return { error: 'no-window' };
-      const part = partition || (incognito ? 'mix-incognito-' + Date.now() : getPartition());
-      const ses = session.fromPartition(part, { cache: !incognito });
-      try { configureSession(ses); } catch { /* ignore */ }
-      // guestPreload: путь или функция «путь|undefined» (зависит от настройки
-      // в момент создания вкладки). Document-start shim нужен не только
-      // <webview>: без window.chrome/userAgentData вход через Google режется.
-      const preloadPath = typeof guestPreload === 'function' ? guestPreload() : guestPreload;
-      const view = new WebContentsView({
-        webPreferences: {
-          session: ses,
-          ...(preloadPath ? { preload: preloadPath } : {}),
-          sandbox: true,
-          contextIsolation: true,
-          nodeIntegration: false,
-          webSecurity: true,
-          spellcheck: false,
-        },
-      });
       const id = 'wcv-' + (++seq);
-      const entry = { id, view, win, shell: e.sender };
+      const entry = { id, win, shell: e.sender, partition, incognito: !!incognito, bounds: null };
       tabs.set(id, entry);
-      win.contentView.addChildView(view);
-      view.setBounds({ x: 0, y: 0, width: 1, height: 1 });
-      try { view.setVisible(false); } catch { /* ignore */ }
-
-      const wc = view.webContents;
-      const fwd = (name, map) => wc.on(name, (...args) => send(entry, name, map ? map(...args) : {}));
-      fwd('did-navigate', (ev, url) => ({ url }));
-      fwd('page-title-updated', (ev, title) => ({ title }));
-      fwd('page-favicon-updated', (ev, favicons) => ({ favicons }));
-      fwd('did-change-theme-color', (ev, themeColor) => ({ themeColor }));
-      fwd('media-started-playing');
-      fwd('media-paused');
-      fwd('will-navigate');
-      fwd('did-finish-load');
-      fwd('did-fail-load', (ev, errorCode, errorDescription, validatedURL, isMainFrame) => ({ errorCode, errorDescription, validatedURL, isMainFrame }));
-      fwd('dom-ready');
-      fwd('found-in-page', (ev, result) => ({ result }));
-      fwd('context-menu', (ev, params) => ({ x: params.x, y: params.y, linkURL: params.linkURL, selectionText: params.selectionText, isEditable: params.isEditable }));
-      wc.on('app-command', (ev, cmd) => {
-        if (cmd === 'browser-backward') send(entry, 'mousedown', { button: 3 });
-        else if (cmd === 'browser-forward') send(entry, 'mousedown', { button: 4 });
-      });
-
+      const wc = attachView(entry, partition, !!incognito);
       return { id, webContentsId: wc.id };
     } catch (err) {
       return { error: err && err.message ? err.message : 'create-failed' };
@@ -87,6 +95,8 @@ function registerWcvIpc(deps) {
   ipcMain.handle('wcv:set-bounds', (e, { id, bounds } = {}) => {
     const t = entryFor(e, id);
     if (!t) return false;
+    if (bounds) t.bounds = bounds;
+    if (!t.view) return true;
     try {
       const b = bounds || {};
       const width = Math.max(0, Math.round(Number(b.width) || 0));
@@ -104,12 +114,14 @@ function registerWcvIpc(deps) {
   ipcMain.handle('wcv:hide', (e, { id } = {}) => {
     const t = entryFor(e, id);
     if (!t) return false;
+    if (!t.view) return true;
     try { t.view.setVisible(false); t.visible = false; return true; } catch { return false; }
   });
 
   ipcMain.handle('wcv:close', (e, { id } = {}) => {
     const t = entryFor(e, id);
     if (!t) return false;
+    if (!t.view) { tabs.delete(id); return true; }
     try { t.win.contentView.removeChildView(t.view); } catch { /* ignore */ }
     try { t.view.webContents.close(); } catch { /* ignore */ }
     tabs.delete(id);
@@ -118,13 +130,29 @@ function registerWcvIpc(deps) {
 
   ipcMain.handle('wcv:navigate', (e, { id, url } = {}) => {
     const t = entryFor(e, id);
-    if (!t) return false;
+    if (!t || !t.view) return false;
     try { t.view.webContents.loadURL(String(url)).catch(() => {}); return true; } catch { return false; }
   });
 
   ipcMain.handle('wcv:action', async (e, { id, action, arg } = {}) => {
     const t = entryFor(e, id);
     if (!t) return null;
+    // Полный discard: процесс вкладки уничтожается, entry остаётся.
+    if (action === 'discard') {
+      if (!t.view) return true;
+      try { t.win.contentView.removeChildView(t.view); } catch { /* ignore */ }
+      try { t.view.webContents.close(); } catch { /* ignore */ }
+      t.view = null;
+      t.discarded = true;
+      t.visible = false;
+      return true;
+    }
+    if (action === 'wake') {
+      if (!t.discarded) return true;
+      try { attachView(t, t.partition, t.incognito); } catch { return false; }
+      return true;
+    }
+    if (!t.view) return null;
     const wc = t.view.webContents;
     try {
       switch (action) {
@@ -153,13 +181,13 @@ function registerWcvIpc(deps) {
 
   ipcMain.handle('wcv:execute', async (e, { id, code, userGesture } = {}) => {
     const t = entryFor(e, id);
-    if (!t) return null;
+    if (!t || !t.view) return null;
     try { return await t.view.webContents.executeJavaScript(String(code || ''), !!userGesture); } catch { return null; }
   });
 
   ipcMain.handle('wcv:capture', async (e, { id, rect, maxWidth } = {}) => {
     const t = entryFor(e, id);
-    if (!t) return { error: 'no-tab' };
+    if (!t || !t.view) return { error: 'no-tab' };
     const wc = t.view.webContents;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const usable = (img) => !!img && !img.isEmpty() && img.getSize().width > 1 && img.getSize().height > 1;
