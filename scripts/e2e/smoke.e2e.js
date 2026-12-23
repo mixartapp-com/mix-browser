@@ -914,6 +914,25 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 800));
     record('WebContentsView window.open', popupUrl === 'https://example.org/popup', { popupUrl });
 
+    // Экономия памяти: при превышении лимита фоновые вкладки усыпляются.
+    const mem = await js(`(async function(){
+      config.memorySaver = true;
+      config.memoryLimitMB = 50;
+      var a = await newTab('data:text/html,<title>MA</title>');
+      var b = await newTab('data:text/html,<title>MB</title>');
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var ta = tabs.find(function(x){ return x.id === a; });
+      var tb = tabs.find(function(x){ return x.id === b; });
+      ta.lastActiveAt = Date.now() - 10 * 60 * 1000;
+      tb.lastActiveAt = Date.now() - 10 * 60 * 1000;
+      var victims = await enforceMemoryLimit();
+      var slept = tabs.filter(function(x){ return x.sleeping; }).map(function(x){ return x.id; });
+      closeTab(a); closeTab(b);
+      config.memoryLimitMB = 0;
+      return { victims: victims, slept: slept };
+    })()`);
+    record('memory pressure hibernates background tabs', mem.victims.length >= 1 && mem.slept.indexOf(mem.victims[0]) >= 0, mem);
+
     await js(`closeTab('${dlTab}'); closeTab('${popTab}'); config.useWebContentsView = false;`);
     dlServer.closeAllConnections && dlServer.closeAllConnections();
     await new Promise((r) => dlServer.close(r));

@@ -6,6 +6,7 @@ const https = require('node:https');
 const tls = require('node:tls');
 const fs = require('node:fs');
 const zlib = require('node:zlib');
+const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { fork } = require('node:child_process');
 // Своё хранилице на config.json (electron-store v12 — чистый ESM, main у нас CJS).
@@ -342,6 +343,10 @@ const CONFIG_DEFAULTS = {
   // восстанавливаем только если пользователь включил это в настройках.
   restoreSession: false,
   memorySaver: true,
+  // Лимит памяти (МБ): 0 = авто (~60% ОЗУ); при превышении фоновые вкладки
+  // усыпляются. Агрессивный режим сокращает порог простоя.
+  memoryLimitMB: 0,
+  memoryAggressive: false,
   showBookmarksBar: false,
   dockPanels: false,
   // Боковая панель (Brave Sidebar) с быстрым доступом к панелям.
@@ -2118,6 +2123,8 @@ ipcMain.handle('browser:get-config', () => {
   dnsOverHttps: get('dnsOverHttps'),
   restoreSession: get('restoreSession'),
   memorySaver: get('memorySaver'),
+  memoryLimitMB: Number(get('memoryLimitMB')) || 0,
+  memoryAggressive: get('memoryAggressive') === true,
   showBookmarksBar: get('showBookmarksBar'),
   dockPanels: get('dockPanels'),
   showSidebar: get('showSidebar') !== false,
@@ -2241,6 +2248,8 @@ ipcMain.handle('browser:set-config', (e, config) => {
   if (config.firstRun !== undefined) set('firstRun', !!config.firstRun);
   if (config.restoreSession !== undefined) set('restoreSession', !!config.restoreSession);
   if (config.memorySaver !== undefined) set('memorySaver', !!config.memorySaver);
+  if (config.memoryLimitMB !== undefined) set('memoryLimitMB', Math.min(65536, Math.max(0, parseInt(config.memoryLimitMB, 10) || 0)));
+  if (config.memoryAggressive !== undefined) set('memoryAggressive', !!config.memoryAggressive);
   if (config.showBookmarksBar !== undefined) set('showBookmarksBar', !!config.showBookmarksBar);
   if (config.dockPanels !== undefined) set('dockPanels', !!config.dockPanels);
   if (config.showSidebar !== undefined) set('showSidebar', !!config.showSidebar);
@@ -2394,7 +2403,7 @@ ipcMain.handle('browser:process-metrics', (e, { ids } = {}) => {
     }
     let cpu = 0, memoryMB = 0;
     for (const m of byPid.values()) { cpu += m.cpu; memoryMB += m.memoryMB; }
-    return { byId, total: { cpu: Math.round(cpu * 10) / 10, memoryMB, processes: byPid.size } };
+    return { byId, total: { cpu: Math.round(cpu * 10) / 10, memoryMB, processes: byPid.size, systemMemoryMB: Math.round(os.totalmem() / 1048576) } };
   } catch (err) {
     return { error: err && err.message ? err.message : 'metrics-failed' };
   }

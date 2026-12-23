@@ -111,6 +111,8 @@
     const elAutocomplete = document.getElementById('addressAutocomplete');
     const elCfgRestoreSession = document.getElementById('cfgRestoreSession');
     const elCfgMemorySaver = document.getElementById('cfgMemorySaver');
+    const elCfgMemoryLimitMB = document.getElementById('cfgMemoryLimitMB');
+    const elCfgMemoryAggressive = document.getElementById('cfgMemoryAggressive');
     const elCfgTheme = document.getElementById('cfgTheme');
     const elCfgLang = document.getElementById('cfgLang');
     const elBtnLangPacksOpen = document.getElementById('btnLangPacksOpen');
@@ -6014,16 +6016,48 @@ elBtnCompressData.addEventListener('click', compressData);
       return true;
     }
 
+    // Лимит памяти: усыпляем самые старые фоновые вкладки, пока суммарная
+    // память процессов выше лимита. Возвращает список усыплённых id.
+    let lastSystemMemoryMB = 0;
+    async function enforceMemoryLimit() {
+      if (!config || config.memorySaver === false) return [];
+      if (!mixApi.processMetrics || !window.MIX_MEMORY) return [];
+      const list = tabs.map((t) => ({ t, wcId: wcIdOfTab(t) })).filter((x) => x.wcId);
+      if (!list.length) return [];
+      let metrics = null;
+      try { metrics = await mixApi.processMetrics(list.map((x) => x.wcId)); } catch (e2) { metrics = null; }
+      if (!metrics || metrics.error) return [];
+      const total = metrics.total || {};
+      if (total.systemMemoryMB) lastSystemMemoryMB = total.systemMemoryMB;
+      const limitMB = MIX_MEMORY.effectiveLimitMB(config.memoryLimitMB, lastSystemMemoryMB);
+      const victims = MIX_MEMORY.chooseVictims(tabs, {
+        totalMB: total.memoryMB || 0,
+        limitMB,
+        activeId: activeTabId,
+        splitId: splitTabId,
+        now: Date.now(),
+        minIdleMs: config.memoryAggressive ? 60 * 1000 : 5 * 60 * 1000,
+        maxVictims: config.memoryAggressive ? 5 : 3,
+      });
+      for (const id of victims) {
+        const t = tabs.find((x) => x.id === id);
+        if (t) hibernateTab(t);
+      }
+      return victims;
+    }
+
     function startMemorySaver() {
       stopMemorySaver();
       if (!config || config.memorySaver === false) return;
       memorySaverTimer = setInterval(() => {
         if (!config || config.memorySaver === false) return;
+        const idleMs = config.memoryAggressive ? 5 * 60 * 1000 : MEMORY_SAVER_IDLE_MS;
         const now = Date.now();
         for (const t of tabs) {
           if (t.id === activeTabId || t.id === splitTabId || t.sleeping || t.audible || t.pinned || t.pdfViewer) continue;
-          if (t.lastActiveAt && now - t.lastActiveAt >= MEMORY_SAVER_IDLE_MS) hibernateTab(t);
+          if (t.lastActiveAt && now - t.lastActiveAt >= idleMs) hibernateTab(t);
         }
+        enforceMemoryLimit().catch(() => { /* ignore */ });
       }, MEMORY_SAVER_INTERVAL);
     }
     function stopMemorySaver() { if (memorySaverTimer) { clearInterval(memorySaverTimer); memorySaverTimer = null; } }
@@ -6681,6 +6715,8 @@ elBtnCompressData.addEventListener('click', compressData);
       syncClearOnExitCatsDisabled();
       elCfgRestoreSession.checked = config.restoreSession === true;
       if (elCfgMemorySaver) elCfgMemorySaver.checked = config.memorySaver !== false;
+      if (elCfgMemoryLimitMB) elCfgMemoryLimitMB.value = String(config.memoryLimitMB || 0);
+      if (elCfgMemoryAggressive) elCfgMemoryAggressive.checked = config.memoryAggressive === true;
       if (elCfgTheme) elCfgTheme.value = config.theme === 'light' ? 'light' : 'dark';
       if (elCfgLang) {
         const langs = (window.MIX_I18N && MIX_I18N.languages) ? MIX_I18N.languages() : [{ code: 'ru', name: 'Русский' }, { code: 'en', name: 'English' }];
@@ -6785,6 +6821,8 @@ elBtnCompressData.addEventListener('click', compressData);
         },
         restoreSession: elCfgRestoreSession.checked,
         memorySaver: elCfgMemorySaver ? elCfgMemorySaver.checked : true,
+        memoryLimitMB: elCfgMemoryLimitMB ? (parseInt(elCfgMemoryLimitMB.value, 10) || 0) : 0,
+        memoryAggressive: elCfgMemoryAggressive ? elCfgMemoryAggressive.checked : false,
         theme: elCfgTheme ? elCfgTheme.value : 'dark',
         lang: elCfgLang ? elCfgLang.value : 'ru',
         verticalTabs: elCfgVerticalTabs ? elCfgVerticalTabs.checked : false,

@@ -545,6 +545,14 @@
         <div class="toggle"><input type="checkbox" id="cfgMemorySaver"/><div class="slider"></div></div>
       </div>
       <div class="setting">
+        <label>Лимит памяти браузера, МБ<small>0 — авто (около 60% ОЗУ). При превышении фоновые вкладки усыпляются</small></label>
+        <input type="text" id="cfgMemoryLimitMB" inputmode="numeric" placeholder="0 (авто)" />
+      </div>
+      <div class="setting">
+        <label>Агрессивная экономия памяти<small>Усыплять неактивные вкладки уже через 5 минут и под давлением памяти — через минуту</small></label>
+        <div class="toggle"><input type="checkbox" id="cfgMemoryAggressive"/><div class="slider"></div></div>
+      </div>
+      <div class="setting">
         <label>Тема оформления</label>
         <select id="cfgTheme">
           <option value="dark">Тёмная</option>
@@ -1204,6 +1212,6 @@
       </div>
     </div>
 
-<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="scripts/privacy-stats.js"></script><script src="scripts/address-autofill.js"></script><script src="scripts/forget-policy.js"></script><script src="app.js"></script>
+<script src="mix-icons.js"></script><script src="i18n.js"></script><script src="totp.js"></script><script src="scripts/history-groups.js"></script><script src="scripts/shot-editor.js"></script><script src="scripts/onion.js"></script><script src="scripts/search-engines.js"></script><script src="scripts/privacy-stats.js"></script><script src="scripts/address-autofill.js"></script><script src="scripts/forget-policy.js"></script><script src="scripts/memory-policy.js"></script><script src="app.js"></script>
 </body>
 </html>
