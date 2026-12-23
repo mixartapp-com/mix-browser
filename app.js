@@ -6064,6 +6064,23 @@ elBtnCompressData.addEventListener('click', compressData);
     }
     function stopMemorySaver() { if (memorySaverTimer) { clearInterval(memorySaverTimer); memorySaverTimer = null; } }
 
+    // Окно свёрнуто/скрыто: фоновые вкладки всё равно не видны, держать их
+    // страницы в памяти незачем. Звучащие и закреплённые не трогаем.
+    function hibernateHiddenWindowTabs(hidden) {
+      if (!config || config.memorySaver === false) return [];
+      const isHidden = hidden === undefined ? document.hidden : !!hidden;
+      if (!isHidden) return [];
+      const out = [];
+      for (const t of tabs) {
+        if (t.id === activeTabId || t.id === splitTabId || t.sleeping || t.audible || t.pinned || t.pdfViewer) continue;
+        if (hibernateTab(t)) out.push(t.id);
+      }
+      return out;
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) hibernateHiddenWindowTabs(true);
+    });
+
     // --- Перевод страниц (LibreTranslate через main; по умолчанию выключен) ---
     // Извлекаем текстовые узлы в самой странице и держим ссылки на них в window цели,
     // чтобы применить перевод вторым вызовом executeJavaScript.

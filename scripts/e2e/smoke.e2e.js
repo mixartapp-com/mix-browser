@@ -932,6 +932,20 @@ app.whenReady().then(async () => {
       return { victims: victims, slept: slept };
     })()`);
     record('memory pressure hibernates background tabs', mem.victims.length >= 1 && mem.slept.indexOf(mem.victims[0]) >= 0, mem);
+    // Свёрнутое окно: фоновые вкладки усыпляются сразу, активная — нет.
+    const memHidden = await js(`(async function(){
+      config.memorySaver = true;
+      var a = await newTab('data:text/html,<title>HA</title>');
+      var b = await newTab('data:text/html,<title>HB</title>');
+      await new Promise(function(r){ setTimeout(r, 400); });
+      var slept = hibernateHiddenWindowTabs(true);
+      var ta = tabs.find(function(x){ return x.id === a; });
+      var tb = tabs.find(function(x){ return x.id === b; });
+      var out = { slept: slept, aSleep: !!ta.sleeping, bSleep: !!tb.sleeping };
+      closeTab(a); closeTab(b);
+      return out;
+    })()`);
+    record('hidden window hibernates background tabs', memHidden.slept.length >= 1 && memHidden.aSleep === true && memHidden.bSleep === false, memHidden);
 
     await js(`closeTab('${dlTab}'); closeTab('${popTab}'); config.useWebContentsView = false;`);
     dlServer.closeAllConnections && dlServer.closeAllConnections();
