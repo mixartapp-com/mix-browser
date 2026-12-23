@@ -1,31 +1,40 @@
 {
   "name": "mix-browser",
   "productName": "MIX Browser",
-  "version": "1.2.2",
+  "version": "1.2.139",
   "description": "Кроссплатформенный приватный браузер с собственным поисковым движком (Brave Search + DuckDuckGo + Яндекс 스타일) и Tor-шифрованием. Windows, Linux, Android, iOS.",
   "main": "main.js",
-  "author": "MIX Team",
+  "author": {
+    "name": "MIX Team",
+    "email": "team@suruuk.ru"
+  },
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "test": "node scripts/test-search.js",
+    "test": "node --test --test-concurrency=1",
+    "e2e": "electron scripts/e2e/smoke.e2e.js",
+    "test:unit": "node --test tests/profiles.test.js tests/auto-updater.test.js tests/shell-static.test.js tests/url-cleaner.test.js tests/profile-sync.test.js tests/socks-agent.test.js tests/passwords.test.js tests/ua.test.js tests/media-external.test.js tests/internet-search.test.js tests/ai-provider.test.js tests/instant-answers.test.js tests/cookie-policy.test.js tests/vault.test.js tests/crash-report.test.js tests/bm25.test.js tests/crawler.test.js tests/fts-index.test.js tests/lang-pack.test.js tests/totp.test.js tests/clear-on-exit.test.js tests/proxy-config.test.js tests/lang-packs-builtin.test.js tests/search-filters.test.js tests/history-groups.test.js tests/referrer-policy.test.js tests/reading-list.test.js tests/config-store.test.js tests/auth-policy.test.js tests/containers.test.js tests/filter-lists.test.js tests/translate-utils.test.js tests/ai-answers.test.js tests/onion.test.js tests/learning-to-rank.test.js tests/privacy-stats.test.js tests/search-engines.test.js tests/playlist-store.test.js tests/import-browsers.test.js tests/address-autofill.test.js tests/forget-policy.test.js tests/memory-policy.test.js",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder",
-    "dist:win": "electron-builder --win",
-    "dist:linux": "electron-builder --linux",
-    "dist:mac": "electron-builder --mac",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:win:signed": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sign-build.ps1",
+    "dist:linux": "electron-builder --linux --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
     "search:server": "node search-engine/server.js",
     "search:server:public": "set MIX_SEARCH_HOST=0.0.0.0&& set MIX_ENABLE_HTTPS=true&& node search-engine/server.js",
     "search:crawl": "node search-engine/crawler.js",
+    "search:bench": "node scripts/bench-ranking.js",
+    "mem:bench": "electron scripts/memory-bench.js",
     "search:init": "node search-engine/init-index.js",
     "search:cert": "node -e \"const {generateSelfSignedCert}=require('./search-engine/https-cert'); generateSelfSignedCert();\"",
     "analytics:report": "node scripts/generate-analytics-report.js",
+    "search:train": "node scripts/train-ranker.js",
     "mobile:init": "npx cap init",
     "mobile:add:android": "npx cap add android",
     "mobile:add:ios": "npx cap add ios",
-    "mobile:copy": "npx cap copy",
-    "mobile:sync": "npx cap sync",
+    "mobile:copy": "node scripts/mobile-web.js && npx cap copy",
+    "mobile:sync": "node scripts/mobile-web.js && npx cap sync",
     "mobile:open:android": "npx cap open android",
     "mobile:open:ios": "npx cap open ios",
     "deploy:public:win": "scripts\\deploy-public.bat",
@@ -33,21 +42,26 @@
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
-    "electron-store": "^8.1.0",
-    "express": "^4.19.2",
     "cheerio": "^1.0.0-rc.12",
     "cors": "^2.8.5",
-    "helmet": "^7.1.0",
-    "natural": "^6.1.0"
+    "express": "^5.3.0",
+    "helmet": "^9.0.0",
+    "natural": "^8.2.6",
+    "yauzl": "^2.10.0"
   },
   "devDependencies": {
-    "electron": "^28.2.0",
-    "electron-builder": "^24.6.3",
-    "electron-updater": "^6.1.0",
-    "@capacitor/core": "^6.0.0",
-    "@capacitor/cli": "^6.0.0",
-    "@capacitor/android": "^6.0.0",
-    "@capacitor/ios": "^6.0.0"
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2"
+  },
+  "overrides": {
+    "css-what": "^8.1.0",
+    "glob@^7.0.0": "^14.0.9",
+    "semver@^7.0.0": "^7.8.6"
   },
   "build": {
     "appId": "com.mix.browser",
@@ -59,15 +73,23 @@
       "main.js",
       "preload.js",
       "index.html",
+      "app.js",
+      "guest-preload.js",
+      "i18n.js",
+      "styles.css",
+      "start.css",
       "start.html",
+      "totp.js",
       "mix-icons.js",
+      "lang-packs/**",
       "package.json",
       "search-engine/**",
       "scripts/**",
-      "assets/**"
+      "assets/**",
+      "start.js"
     ],
     "extraMetadata": {
-      "version": "1.2.2"
+      "version": "1.2.139"
     },
     "nsis": {
       "oneClick": false,
@@ -87,14 +109,16 @@
         {
           "target": "nsis",
           "arch": [
-            "x64",
-            "ia32"
+            "x64"
           ]
         },
         "portable"
       ],
-      "publisherName": "MIX Team",
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.png",
+      "signtoolOptions": {
+        "publisherName": "MIX Team",
+        "rfc3161TimeStampServer": "http://timestamp.digicert.com"
+      }
     },
     "linux": {
       "target": [
@@ -105,8 +129,7 @@
             "arm64"
           ]
         },
-        "deb",
-        "rpm"
+        "deb"
       ],
       "icon": "assets/icon.png",
       "category": "Network",
@@ -116,11 +139,12 @@
         "x-scheme-handler/https"
       ],
       "desktop": {
-        "Name": "MIX Browser",
-        "Comment": "Приватный браузер с собственным поиском и Tor-шифрованием",
-        "Exec": "mix-browser %U",
-        "MimeType": "text/html;x-scheme-handler/http;x-scheme-handler/https;"
-      }
+        "entry": {
+          "Name": "MIX Browser",
+          "Comment": "Приватный браузер с собственным поиском и Tor-шифрованием"
+        }
+      },
+      "maintainer": "MIX Team <team@suruuk.ru>"
     },
     "mac": {
       "target": [
@@ -133,12 +157,12 @@
   "capacitor": {
     "appId": "com.mix.browser",
     "appName": "MIX Browser",
-    "webDir": ".",
+    "webDir": "www",
     "bundledWebRuntime": false,
     "server": {
       "androidScheme": "https",
       "cleartext": false,
-      "hostname": "mix-browser.local"
+      "hostname": "suruuk.ru"
     },
     "plugins": {
       "SplashScreen": {
@@ -149,5 +173,6 @@
         "spinnerColor": "#38bdf8"
       }
     }
-  }
+  },
+  "homepage": "https://suruuk.ru"
 }

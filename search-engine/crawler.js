@@ -1,98 +1,143 @@
-// --- Безопасность: фильтрация хостов ---
-const ALLOWED_HOSTS = ['127.0.0.1', 'localhost', 'mix-browser.local'];
-const BLOCKED_HOSTS = ['web.archive.org', 'archive.org', 'recon.db', 'recon-tools.org'];
-
-function safeFetch(input) {
-  try {
-    const url = new URL(input, 'http://localhost');
-    if (BLOCKED_HOSTS.some((h) => url.hostname === h)) {
-      console.warn('[SEC] Блокировка хоста:', url.hostname);
-      return null;
-    }
-    // Можно добавить проверку ALLOWED_HOSTS, но оставим пока открытым доступ к localhost
-    return input; // возврат входного параметра как placeholder для последующего real fetch
-  } catch (e) {
-    console.warn('[SEC] Ошибка safeFetch:', e.message);
-    return null;
-  }
-}
-// End security module
-
+// Crawler: queue-driven BFS with robots.txt, depth/page limits and an SSRF guard.
 const http = require('node:http');
 const https = require('node:https');
 const urlModule = require('node:url');
 const fs = require('node:fs');
 const {
   load, save,
-  upsertPage, indexPage, addToQueue, getCrawlQueue, setCrawlQueue,
+  upsertPage, addToQueue, getCrawlQueue, setCrawlQueue, getAllPages,
 } = require('./database');
+const { indexPage } = require('./indexer');
 const config = require('./config');
 
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+
 const seeds = fs.existsSync(config.SEEDS_PATH)
-  ? fs.readFileSync(config.SEEDS_PATH, 'utf-8').split('\n').map(s => s.trim()).filter(Boolean)
+  ? fs.readFileSync(config.SEEDS_PATH, 'utf-8').split('\n').map((s) => s.trim()).filter(Boolean)
   : [];
 
 const visited = new Set();
 const domainCount = {};
 let isRunning = false;
-
+let runPageCount = 0; // страниц обработано в ТЕКУЩЕМ запуске (лимит — на запуск)
 const robotsCache = {};
 
-// Нативный fetch с поддержкой HTTPS
-function nativeFetch(url, timeout = 15000) {
+function getDomain(url) {
+  try { return urlModule.parse(url).hostname; } catch { return ''; }
+}
+
+// --- SSRF guard: не ходим в приватные диапазоны без явного разрешения ---
+function isPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  if (h === '::1' || h === '::' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = parseInt(m[1], 10);
+  const b = parseInt(m[2], 10);
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+function privateCrawlAllowed() {
+  return process.env.MIX_ALLOW_PRIVATE_CRAWL === '1' || config.ALLOW_PRIVATE_CRAWL === true;
+}
+
+function nativeFetch(url, timeout = 15000, redirects = 0) {
   return new Promise((resolve, reject) => {
-    const parsed = urlModule.parse(url);
+    let parsed;
+    try { parsed = new URL(url); } catch { return reject(new Error('bad-url')); }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return reject(new Error('bad-protocol'));
+    if (!privateCrawlAllowed() && isPrivateHost(parsed.hostname)) return reject(new Error('private-host-blocked'));
+
     const mod = parsed.protocol === 'https:' ? https : http;
-    const req = mod.get(url, {
+    const req = mod.get(parsed, {
       headers: {
         'User-Agent': config.USER_AGENT,
         'Accept': 'text/html,application/xhtml+xml',
+        'Accept-Encoding': 'identity',
+        'Connection': 'close',
       },
       timeout,
     }, (res) => {
-      let data = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => {
-        resolve({ status: res.statusCode, headers: res.headers, text: data });
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && redirects < MAX_REDIRECTS) {
+        res.resume();
+        return nativeFetch(new URL(res.headers.location, parsed).href, timeout, redirects + 1).then(resolve, reject);
+      }
+      let size = 0;
+      const chunks = [];
+      res.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > MAX_RESPONSE_BYTES) { req.destroy(); reject(new Error('too-large')); return; }
+        chunks.push(chunk);
       });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
     });
     req.on('error', reject);
-    req.on('timeout', () => {
-      req.destroy();
-      reject(new Error('timeout'));
-    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
   });
+}
+
+// --- robots.txt: группы User-agent с Allow/Disallow/Crawl-delay ---
+function parseRobots(text, uaName = 'MIXBot') {
+  const groups = [];
+  let cur = null;
+  let collectingAgents = false;
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*/, '').trim();
+    if (!line) continue;
+    const idx = line.indexOf(':');
+    if (idx === -1) continue;
+    const key = line.slice(0, idx).trim().toLowerCase();
+    const val = line.slice(idx + 1).trim();
+    if (key === 'user-agent') {
+      if (!cur || !collectingAgents) { cur = { agents: [], rules: [], delay: 0 }; groups.push(cur); collectingAgents = true; }
+      cur.agents.push(val.toLowerCase());
+    } else if (key === 'allow' || key === 'disallow') {
+      if (cur) { cur.rules.push({ type: key, path: val }); collectingAgents = false; }
+    } else if (key === 'crawl-delay') {
+      if (cur) { cur.delay = Math.max(cur.delay, parseFloat(val) || 0); collectingAgents = false; }
+    }
+  }
+  const ua = String(uaName || '').toLowerCase();
+  const applicable = groups.filter((g) => g.agents.some((a) => a === '*' || ua.includes(a) || a.includes(ua)));
+  const rules = [];
+  let delay = 0;
+  for (const g of applicable) { rules.push(...g.rules); delay = Math.max(delay, g.delay); }
+  return { rules, delay };
+}
+
+function robotsAllows(parsed, pathname) {
+  const target = pathname || '/';
+  let best = null;
+  for (const r of (parsed && parsed.rules) || []) {
+    if (!r.path || !target.startsWith(r.path)) continue;
+    if (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.type === 'allow')) best = r;
+  }
+  return !best || best.type === 'allow';
 }
 
 async function canFetch(url) {
   try {
-    const parsed = urlModule.parse(url);
-    const base = `${parsed.protocol}//${parsed.host}`;
-    if (robotsCache[base] !== undefined) return robotsCache[base];
-    const robotsUrl = `${base}/robots.txt`;
-    try {
-      const res = await nativeFetch(robotsUrl, 5000);
-      if (res.status === 200) {
-        const text = res.text;
-        const disallow = [];
-        let currentAgent = '*';
-        for (const line of text.split('\n')) {
-          const trimmed = line.trim();
-          if (trimmed.startsWith('User-agent:')) {
-            currentAgent = trimmed.split(':')[1].trim();
-          } else if (trimmed.startsWith('Disallow:') && (currentAgent === '*' || currentAgent === 'MIXBot')) {
-            disallow.push(trimmed.split(':')[1].trim());
-          }
-        }
-        const pathPart = parsed.pathname || '/';
-        const blocked = disallow.some(d => d && pathPart.startsWith(d));
-        robotsCache[base] = !blocked;
-        return !blocked;
-      }
-    } catch {}
-    robotsCache[base] = true;
-    return true;
+    const parsed = new URL(url);
+    const base = parsed.origin;
+    if (!robotsCache[base]) {
+      let pr = { rules: [], delay: 0 };
+      try {
+        const res = await nativeFetch(base + '/robots.txt', 5000);
+        if (res.status === 200) pr = parseRobots(res.text);
+      } catch { /* no robots → allow */ }
+      robotsCache[base] = pr;
+    }
+    const pr = robotsCache[base];
+    const wait = Math.min(10, pr.delay) * 1000;
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    return robotsAllows(pr, parsed.pathname + parsed.search);
   } catch {
     return true;
   }
@@ -112,15 +157,11 @@ function normalizeUrl(link, baseUrl) {
 
 function isHttp(url) { return /^https?:\/\//i.test(url); }
 
-/**
- * Извлечение URL из sitemap.xml для быстрого засева индекса домена
- */
 async function fetchSitemap(baseUrl) {
   try {
     const parsed = urlModule.parse(baseUrl);
     const base = `${parsed.protocol}//${parsed.host}`;
-    const sitemapUrl = `${base}/sitemap.xml`;
-    const res = await nativeFetch(sitemapUrl, 10000);
+    const res = await nativeFetch(`${base}/sitemap.xml`, 10000);
     if (res.status !== 200) return [];
     const urls = [];
     const matches = res.text.match(/<loc>([^<]+)<\/loc>/gi) || [];
@@ -133,16 +174,12 @@ async function fetchSitemap(baseUrl) {
     return [];
   }
 }
-function getDomain(url) {
-  try { return urlModule.parse(url).hostname; } catch { return ''; }
-}
 
 async function fetchPage(url) {
   try {
     const res = await nativeFetch(url, 15000);
     if (res.status !== 200) return null;
-    const ct = res.headers['content-type'] || '';
-    if (!ct.includes('text/html')) return null;
+    if (!String(res.headers['content-type'] || '').includes('text/html')) return null;
     return res.text;
   } catch {
     return null;
@@ -170,83 +207,57 @@ function extractData(html, url) {
   return { title, description, content, links };
 }
 
+// Обрабатывает одну страницу и ставит найденные ссылки в очередь с глубиной.
 async function crawl(url, depth = 0, maxDepth = config.MAX_CRAWL_DEPTH) {
-  if (isRunning === false) return;
-  if (depth > maxDepth) return;
-  if (visited.has(url)) return;
+  if (!isRunning) return { ok: false, reason: 'stopped' };
+  if (depth > maxDepth) return { ok: false, reason: 'depth' };
+  if (visited.has(url)) return { ok: false, reason: 'visited' };
+
+  const maxPages = Number(config.MAX_CRAWL_PAGES) || 500;
+  if (runPageCount >= maxPages) { isRunning = false; return { ok: false, reason: 'max-pages' }; }
+
   const domain = getDomain(url);
-  if (!domain) return;
-  domainCount[domain] = (domainCount[domain] || 0) + 1;
-  if (domainCount[domain] > config.MAX_PAGES_PER_DOMAIN) return;
+  if (!domain) return { ok: false, reason: 'bad-url' };
+  if ((domainCount[domain] || 0) >= (config.MAX_PAGES_PER_DOMAIN || 50)) return { ok: false, reason: 'domain-limit' };
+  if (!(await canFetch(url))) return { ok: false, reason: 'robots' };
 
   visited.add(url);
+  runPageCount++;
+  domainCount[domain] = (domainCount[domain] || 0) + 1;
 
-  const ok = await canFetch(url);
-  if (!ok) return;
-
-  let html;
-  try {
-    html = await fetchPage(url);
-  } catch (e) {
-    console.log(`[CRAWL] Ошибка ${url}: ${e.message}`);
-    return;
-  }
-  if (!html) return;
+  const html = await fetchPage(url);
+  if (!html) return { ok: false, reason: 'fetch' };
 
   let data;
   try {
     data = extractData(html, url);
-  } catch (e) {
-    console.log(`[CRAWL] Ошибка парсинга ${url}: ${e.message}`);
-    return;
+  } catch {
+    return { ok: false, reason: 'parse' };
   }
 
   const wordCount = (data.content.match(/\S+/g) || []).length;
-  const now = Date.now();
-
   upsertPage({
     url, title: data.title, description: data.description, content: data.content,
     domain, language: 'ru', region: config.DEFAULT_REGION, status_code: 200, content_type: 'text/html',
-    crawled_at: now, rank_score: 0, word_count, outbound_links: JSON.stringify(data.links.slice(0, 50)),
+    crawled_at: Date.now(), rank_score: 0, word_count: wordCount, outbound_links: JSON.stringify(data.links.slice(0, 50)),
   });
+  try {
+    indexPage({ url, title: data.title, description: data.description, content: data.content, domain, word_count: wordCount });
+  } catch {
+    return { ok: false, reason: 'index' };
+  }
 
-  // Sitemap для_seed на глубине 0
   if (depth === 0 && config.FOLLOW_SITEMAP) {
     try {
-      const sitemapUrls = await fetchSitemap(url);
-      const queue = getCrawlQueue();
-      for (const su of sitemapUrls) {
-        if (!visited.has(su) && !queue.find(q => q.url === su)) {
-          addToQueue(su, 1);
-        }
-      }
-      setCrawlQueue(queue);
-      save();
-    } catch {}
+      for (const su of await fetchSitemap(url)) addToQueue(su, 1);
+    } catch { /* ignore */ }
   }
-
-  indexPage({
-    url, title: data.title, description: data.description, content: data.content,
-    domain, word_count: wordCount,
-  });
-
-  console.log(`[CRAWL] [${depth}] ${url} (words: ${wordCount})`);
-
-  if (depth < maxDepth && data.links.length > 0) {
-    for (const link of data.links) {
-      addToQueue(link, depth + 1);
-    }
-  }
-
-  await new Promise((r) => setTimeout(r, config.CRAWL_DELAY_MS));
-
   if (depth < maxDepth) {
-    for (const link of data.links) {
-      if (visited.has(link)) continue;
-      if (getDomain(link) !== domain) continue;
-      await crawl(link, depth + 1, maxDepth);
-    }
+    for (const link of data.links) addToQueue(link, depth + 1);
   }
+  save();
+  console.log(`[CRAWL] [${depth}] ${url} (words: ${wordCount})`);
+  return { ok: true };
 }
 
 async function startCrawl(options = {}) {
@@ -255,48 +266,50 @@ async function startCrawl(options = {}) {
     return;
   }
   isRunning = true;
+  runPageCount = 0;
+  for (const k of Object.keys(domainCount)) delete domainCount[k];
   load();
   const maxDepth = options.maxDepth !== undefined ? options.maxDepth : config.MAX_CRAWL_DEPTH;
   const seedUrls = options.seeds || seeds;
 
-  let queue = getCrawlQueue();
-  queue = [];
+  const queue = getCrawlQueue();
+  // Уже обработанные URL не перекачиваем после перезапуска.
+  for (const q of queue) if (q.status === 'done') visited.add(q.url);
   for (const s of seedUrls) addToQueue(s, 0);
   setCrawlQueue(queue);
   save();
 
-  console.log(`[CRAWL] Начало краулинга. Семена: ${seedUrls.length}, глубина: ${maxDepth}`);
+  const maxPages = Number(config.MAX_CRAWL_PAGES) || 500;
+  console.log(`[CRAWL] Начало. Семена: ${seedUrls.length}, глубина: ${maxDepth}, лимит: ${maxPages}`);
 
+  // Сохранение батчами: save() переписывает весь индекс (десятки МБ), на каждой
+  // записи очереди это превращало хвост из domain-limit skip'ов в часы работы.
+  let sinceSave = 0;
   while (isRunning) {
-    const queue = getCrawlQueue();
-    const next = queue.find(q => q.status === 'pending');
+    if (runPageCount >= maxPages) break;
+    const q = getCrawlQueue();
+    const next = q.find((x) => x.status === 'pending');
     if (!next) break;
 
     next.status = 'crawling';
     next.last_attempt = Date.now();
-    setCrawlQueue(getCrawlQueue());
-    save();
 
-    try {
-      await crawl(next.url, 0, maxDepth);
-      next.status = 'done';
-      setCrawlQueue(getCrawlQueue());
-      save();
-    } catch (e) {
+    let result = { ok: false, reason: 'error' };
+    try { result = await crawl(next.url, next.depth || 0, maxDepth); } catch { result = { ok: false, reason: 'error' }; }
+
+    if (result.ok) next.status = 'done';
+    else if (result.reason === 'fetch' || result.reason === 'error') {
       next.attempts = (next.attempts || 0) + 1;
-      if (next.attempts < 3) {
-        next.status = 'pending';
-      } else {
-        next.status = 'error';
-      }
-      setCrawlQueue(getCrawlQueue());
-      save();
-    }
+      next.status = next.attempts < 3 ? 'pending' : 'error';
+    } else next.status = 'skipped';
+
+    if (result.ok || ++sinceSave >= 20) { save(); sinceSave = 0; }
+    if (config.CRAWL_DELAY_MS) await new Promise((r) => setTimeout(r, config.CRAWL_DELAY_MS));
   }
 
   isRunning = false;
   save();
-  console.log('[CRAWL] Завершено. Проиндексировано страниц: ' + visited.size);
+  console.log('[CRAWL] Завершено. Страниц: ' + visited.size);
 }
 
 function stopCrawl() {
@@ -305,10 +318,25 @@ function stopCrawl() {
 
 function getCrawlStats() {
   load();
-  const { getAllPages } = require('./database');
   const pages = getAllPages();
   const queue = getCrawlQueue();
-  return { pages: pages.length, queue, visited: visited.size };
+  const byStatus = {};
+  for (const q of queue) byStatus[q.status] = (byStatus[q.status] || 0) + 1;
+  return { pages: pages.length, queue: queue.length, byStatus, visited: visited.size, seeds: seeds.length };
 }
 
-module.exports = { startCrawl, stopCrawl, getCrawlStats, crawl, fetchPage: fetchPage, extractData, fetchSitemap };
+module.exports = {
+  startCrawl, stopCrawl, getCrawlStats, crawl,
+  fetchPage, extractData, fetchSitemap,
+  isPrivateHost, parseRobots, robotsAllows,
+};
+
+// CLI: node search-engine/crawler.js (env: MIX_CRAWL_MAX_PAGES, MIX_CRAWL_DEPTH, MIX_CRAWL_DELAY_MS)
+if (require.main === module) {
+  if (process.env.MIX_CRAWL_MAX_PAGES) config.MAX_CRAWL_PAGES = Number(process.env.MIX_CRAWL_MAX_PAGES);
+  if (process.env.MIX_CRAWL_DELAY_MS) config.CRAWL_DELAY_MS = Number(process.env.MIX_CRAWL_DELAY_MS);
+  const maxDepth = process.env.MIX_CRAWL_DEPTH ? Number(process.env.MIX_CRAWL_DEPTH) : undefined;
+  startCrawl({ maxDepth })
+    .then(() => process.exit(0))
+    .catch((e) => { console.error('[CRAWL] Ошибка:', e && e.message); process.exit(1); });
+}

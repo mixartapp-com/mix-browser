@@ -63,3 +63,6 @@ exports.BUILD_MARKER = {
   CONSOLE_SUPPRESS: 'console.suppressLogs', // выключение console.log в prod
 }
 // End of security.config.js
+
+// Aggregated config (also referenced as securityConfig)
+exports.securityConfig = { ALLOWED_HOSTS: exports.ALLOWED_HOSTS, BLOCKED_HOSTS: exports.BLOCKED_HOSTS, CSP_SCRIPT: exports.CSP_SCRIPT, CSP_STYLE: exports.CSP_STYLE, CSP_IMG: exports.CSP_IMG, CSP_CONNECT: exports.CSP_CONNECT, PRIVACY: exports.PRIVACY, DEPENDENCY_AUDIT: exports.DEPENDENCY_AUDIT, BUILD_MARKER: exports.BUILD_MARKER };

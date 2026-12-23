@@ -13,13 +13,13 @@ class SearchCache {
     this.enabled = config.CACHE_ENABLED !== false;
   }
 
-  _makeKey(query, region, limit, offset, safe) {
-    return `${query}|${region || 'default'}|${limit || 10}|${offset || 0}|${safe || 'moderate'}`;
+  _makeKey(query, region, limit, offset, safe, filtersKey) {
+    return `${query}|${region || 'default'}|${limit || 10}|${offset || 0}|${safe || 'moderate'}|${filtersKey || ''}`;
   }
 
-  get(query, region, limit, offset, safe) {
+  get(query, region, limit, offset, safe, filtersKey) {
     if (!this.enabled) return null;
-    const key = this._makeKey(query, region, limit, offset, safe);
+    const key = this._makeKey(query, region, limit, offset, safe, filtersKey);
     const entry = this.entries.get(key);
     if (!entry) return null;
     if (Date.now() > entry.expiry) {
@@ -29,9 +29,9 @@ class SearchCache {
     return entry.data;
   }
 
-  set(query, region, limit, offset, safe, data) {
+  set(query, region, limit, offset, safe, data, filtersKey) {
     if (!this.enabled) return;
-    const key = this._makeKey(query, region, limit, offset, safe);
+    const key = this._makeKey(query, region, limit, offset, safe, filtersKey);
 
     // Если кэш переполнен, удаляем сарующую запись
     if (this.entries.size >= this.maxEntries && !this.entries.has(key)) {

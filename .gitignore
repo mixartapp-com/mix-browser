@@ -9,6 +9,12 @@ out/
 # Data files
 search-engine/data/
 *.log
+logs/
+*.pid
+
+# Generated TLS certs (never commit private keys)
+certs/
+search-engine/certs/
 
 # OS files
 .DS_Store
@@ -26,6 +32,7 @@ desktop.ini
 *.asar.unpacked
 
 # Capacitor
+www/
 android/
 ios/
 ios/App/
@@ -33,6 +40,10 @@ android/app/
 
 # Misc
 *.tmp
+.superpowers/
 *.temp
 .env
 .env.local
+
+# Playwright MCP artifacts
+.playwright-mcp/

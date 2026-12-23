@@ -4,14 +4,8 @@
  */
 
 const { getAllPages, getTermIndex } = require('./database');
+const { tokenize } = require('./tokenizer');
 const config = require('./config');
-
-function tokenize(text) {
-  if (!text) return [];
-  const lower = text.toLowerCase();
-  const words = lower.match(/[а-яёa-z0-9]+/g) || [];
-  return words.filter(w => w.length >= 2);
-}
 
 function getRelatedSearches(query, limit = 8) {
   const words = tokenize(query);

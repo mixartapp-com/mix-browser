@@ -1,5 +1,5 @@
 (function () {
-  window.MIX_ICONS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  window.MIX_ICONS_SVG = `<svg xmlns="http://www.w3.org/2000/svg" class="mix-icons-sprite" aria-hidden="true">
     <defs>
       <linearGradient id="mix-g1" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
       <linearGradient id="mix-g2" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e2e8f0"/><stop offset="1" stop-color="#64748b"/></linearGradient>
@@ -219,23 +219,19 @@
   </svg>`;
 
   // --- Icons8 3D Fluency (PNG) — https://icons8.com/icons/3d-fluency ---
+  // Единый линейный набор из index.html: иконки наследуют цвет кнопки.
   window.applyIcon = function (el, id) {
     if (!el) return;
-    el.innerHTML = '<img src="assets/mix-icons/' + id + '.png" class="mix-icon" width="24" height="24" alt="">';
+    el.innerHTML = '<svg class="ui-icon" aria-hidden="true"><use href="#ui-' + id + '"></use></svg>';
   };
 
-  // Иконки из своего SVG-набора — для тех, где нет PNG в 3D Fluency
-  window.applyIconSvg = function (el, id) {
-    if (!el) return;
-    el.innerHTML = '<svg class="mix-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"><use href="#mix-icon-' + id + '"></use></svg>';
-  };
+  window.applyIconSvg = window.applyIcon;
 
   window.renderIcons = function () {
     var d = document.createElement('div');
     d.className = 'mix-icons-defs';
     d.innerHTML = window.MIX_ICONS_SVG;
     document.body.appendChild(d);
-    document.head.insertAdjacentHTML('beforeend', '<style>.mix-icon{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;vertical-align:-4px;object-fit:contain;}</style>');
     // Icons8 3D Fluency — PNG по контексту кнопок
     applyIcon(elBtnBack, 'back');
     applyIcon(elBtnForward, 'forward');
@@ -259,7 +255,7 @@
 
   // Кнопка "+" новая вкладка — иконка Icons8 3D Fluency (PNG)
   document.querySelectorAll('.new-tab').forEach((el) => {
-    if (el) el.innerHTML = '<img src="assets/mix-icons/plus.png" class="mix-icon" width="20" height="20" alt="">';
+    if (el) el.innerHTML = '<svg class="ui-icon" aria-hidden="true"><use href="#ui-plus"></use></svg>';
   });
   if (document.readyState === 'complete') window.renderIcons();
   else document.addEventListener('DOMContentLoaded', window.renderIcons);

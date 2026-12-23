@@ -69,6 +69,7 @@ function extractVideosFromPage(page) {
 }
 
 function searchVideos(query, options = {}) {
+  const t0 = Date.now();
   const {
     region = config.DEFAULT_REGION,
     limit = 20,
@@ -118,7 +119,7 @@ function searchVideos(query, options = {}) {
     offset,
     limit,
     safe,
-    searchTimeMs: Date.now(),
+    searchTimeMs: Date.now() - t0,
   };
 }
 
