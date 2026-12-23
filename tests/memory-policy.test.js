@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseLimitMB, autoLimitMB, effectiveLimitMB, chooseVictims } = require('../scripts/memory-policy');
+const { parseLimitMB, autoLimitMB, effectiveLimitMB, chooseVictims, isHeavyUrl, idleThresholdMs } = require('../scripts/memory-policy');
 
 test('memory: limit parsing', () => {
   assert.equal(parseLimitMB(0, 100), 0);
@@ -52,4 +52,17 @@ test('memory: max victims and idle gate', () => {
   const tabs = [tab('a', { lastActiveAt: now - 1000 }), tab('b', { lastActiveAt: now - 5000 }), tab('c', { lastActiveAt: now - 9000 })];
   assert.deepEqual(chooseVictims(tabs, { totalMB: 900, limitMB: 100, now, minIdleMs: 2000, maxVictims: 2 }), ['c', 'b']);
   assert.deepEqual(chooseVictims(tabs, { totalMB: 900, limitMB: 100, now, minIdleMs: 60000 }), []);
+});
+
+test('memory: heavy sites get a shorter idle threshold', () => {
+  assert.equal(isHeavyUrl('https://www.youtube.com/watch?v=1'), true);
+  assert.equal(isHeavyUrl('https://m.vk.com/feed'), true);
+  assert.equal(isHeavyUrl('https://x.com/home'), true);
+  assert.equal(isHeavyUrl('https://instagram.com/'), true);
+  assert.equal(isHeavyUrl('https://example.com/'), false);
+  assert.equal(isHeavyUrl('not a url'), false);
+  assert.equal(idleThresholdMs('https://youtube.com/', 30 * 60 * 1000), 10 * 60 * 1000);
+  assert.equal(idleThresholdMs('https://youtube.com/', 5 * 60 * 1000), 5 * 60 * 1000);
+  assert.equal(idleThresholdMs('https://example.com/', 30 * 60 * 1000), 30 * 60 * 1000);
+  assert.equal(idleThresholdMs('https://youtube.com/', 0), 10 * 60 * 1000);
 });

@@ -6051,10 +6051,12 @@ elBtnCompressData.addEventListener('click', compressData);
       if (!config || config.memorySaver === false) return;
       memorySaverTimer = setInterval(() => {
         if (!config || config.memorySaver === false) return;
-        const idleMs = config.memoryAggressive ? 5 * 60 * 1000 : MEMORY_SAVER_IDLE_MS;
+        const baseIdle = config.memoryAggressive ? 5 * 60 * 1000 : MEMORY_SAVER_IDLE_MS;
         const now = Date.now();
         for (const t of tabs) {
           if (t.id === activeTabId || t.id === splitTabId || t.sleeping || t.audible || t.pinned || t.pdfViewer) continue;
+          // Для тяжёлых сайтов (YouTube, VK, соцсети) порог короче.
+          const idleMs = window.MIX_MEMORY ? MIX_MEMORY.idleThresholdMs(t.url, baseIdle) : baseIdle;
           if (t.lastActiveAt && now - t.lastActiveAt >= idleMs) hibernateTab(t);
         }
         enforceMemoryLimit().catch(() => { /* ignore */ });

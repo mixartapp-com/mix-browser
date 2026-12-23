@@ -7,6 +7,14 @@
 
 const DEFAULT_MAX_VICTIMS = 3;
 
+// Тяжёлые сайты (медиа/ленты) растут в памяти быстрее обычных страниц, поэтому
+// для них порог усыпления короче.
+const HEAVY_HOSTS = [
+  'youtube.com', 'youtu.be', 'rutube.ru', 'kinopoisk.ru', 'vk.com',
+  'x.com', 'twitter.com', 'instagram.com', 'facebook.com', 'tiktok.com',
+];
+const HEAVY_IDLE_MS = 10 * 60 * 1000;
+
 function num(v) {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -48,6 +56,23 @@ function chooseVictims(tabs, opts) {
   return list.slice(0, max).map((t) => t.id);
 }
 
-const memoryApi = { DEFAULT_MAX_VICTIMS, parseLimitMB, autoLimitMB, effectiveLimitMB, chooseVictims };
+function isHeavyUrl(url) {
+  try {
+    const h = new URL(String(url || '')).hostname.toLowerCase().replace(/^www\./, '');
+    return HEAVY_HOSTS.some((x) => h === x || h.endsWith('.' + x));
+  } catch {
+    return false;
+  }
+}
+
+// Порог простоя для вкладки: тяжёлым сайтам он короче базового.
+function idleThresholdMs(url, baseMs, heavyMs) {
+  const base = num(baseMs);
+  const heavy = num(heavyMs) || HEAVY_IDLE_MS;
+  if (!isHeavyUrl(url)) return base;
+  return base ? Math.min(base, heavy) : heavy;
+}
+
+const memoryApi = { DEFAULT_MAX_VICTIMS, HEAVY_HOSTS, HEAVY_IDLE_MS, parseLimitMB, autoLimitMB, effectiveLimitMB, chooseVictims, isHeavyUrl, idleThresholdMs };
 if (typeof module !== 'undefined' && module.exports) module.exports = memoryApi;
 if (typeof window !== 'undefined') window.MIX_MEMORY = memoryApi;
